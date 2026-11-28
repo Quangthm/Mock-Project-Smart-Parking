@@ -2,6 +2,14 @@
 
 Ngày hợp nhất: **18/11/2026 — Asia/Saigon**. Phạm vi: SPARK-340, Backend SPARK-368, Frontend SPARK-369, QA SPARK-370. Branch `feat/SPARK-340-admin-platform-policies`.
 
+> **Trạng thái hiện tại (28/11/2026):** Đã triển khai P1-R1 khóa PayOS Admin (`fc63535f`), EX-06 dropdown tên Tenant/Parking Site (`7e35e5d8`), và merge với `origin/develop` `cbcd29d8` (`4a394fa5`), đồng thời push lên `origin/feat/SPARK-340-admin-platform-policies` trong **Draft PR #119** (`develop` ← `feat/SPARK-340-admin-platform-policies`). Xem [mốc Draft PR #119 (28/11/2026)](#draft-pr-119-20261128). Các ghi chú 23–24/11 ngay bên dưới là checkpoint lịch sử trước khi áp dụng patch P1-R1.
+
+Latest takeover24/11/2026: see [Tech Lead handoff checkpoint](#tech-lead-handoff-20261124). P1-R1 accepted PayOS-only static lock; CP-EX02 prepared a clean integration worktree and stopped before merge. No lock patch yet. User reports SPARK-244 complete, so its exclusive Docker window is no longer an asserted blocker; runtime has not been re-inspected in this handoff.
+
+Cập nhật gần nhất: **23/11/2026** — [khôi phục runtime localhost từ SPARK-244 sang SPARK-340 và verification mới](#runtime-20261123). Kết quả mới này chưa kiểm chứng branch sau khi đồng bộ develop hiện tại.
+
+Scope planning update23/11: PM permits deferring Admin provider/bank-adapter management when it cannot fit MVP. See [proposed integration lock plan](#pm-integration-deferral-plan). This is an assessed implementation plan, not an already-applied API/UI lock or waiver of retained Payment security/recipient correctness.
+
 Đây là report chung thay thế các report/review/evidence/handoff rời của task. API design chính, quyết định storage đã duyệt, collection/environment Postman, guide dựng môi trường và session tiếp tục giữ vai trò riêng. Không có source/runtime change hay test run mới trong lần hợp nhất tài liệu này.
 
 ## Mục lục
@@ -17,19 +25,24 @@ Ngày hợp nhất: **18/11/2026 — Asia/Saigon**. Phạm vi: SPARK-340, Backen
 - [PR draft nội bộ — chưa submit](#pr-draft)
 - [Danh mục nguồn gốc và khôi phục lịch sử](#source-archive)
 - [Quy tắc cập nhật report này](#future-updates)
+- [Runtime localhost và verification 23/11/2026](#runtime-20261123)
+- [Phương án defer/lock Admin integrations theo PM](#pm-integration-deferral-plan)
+- [Tech Lead/reviewer và planning quản lý tiến độ](#tech-lead-planning)
+- [Tech Lead handoff 24/11/2026](#tech-lead-handoff-20261124)
+- [Triển khai P1-R1, EX-06, merge develop và Draft PR #119 (28/11/2026)](#draft-pr-119-20261128)
 
 <a id="current-status"></a>
 ## 1. Trạng thái và quyết định hiện hành
 
 | Phần | Trạng thái được chốt |
 |---|---|
-| P1 — Contracts | API design v1.6 approved; approved design không tự chứng minh runtime đã hoạt động. |
-| P2/P3 — BE/FE | Implementation đã triển khai và qua các lượt sửa/review trong phạm vi task. |
+| P1 — Contracts | API design v1.6 approved; P1-R1 amendment (25/11/2026) defer PayOS Admin config (`[NonController]` trả 404 + FE Deferred card). Approved design không tự chứng minh runtime đã hoạt động. |
+| P2/P3 — BE/FE | Implementation đã triển khai, bổ sung P1-R1 PayOS Admin lock (`fc63535f`), EX-06 named tenant/site dropdowns (`7e35e5d8`) và merge với `develop` `cbcd29d8` (`4a394fa5`). |
 | P4 | **Tạm đóng có điều kiện theo user**. FAIL/SKIP/NOT RUN/BLOCKED giữ nguyên, không đổi thành PASS. |
 | P5 | **CLOSED — scoped implementation review accepted** ngày18/11 sau independent round2 đóng F-A/F-B/F-C, không phát hiện P1/P2 mới trong phần sửa. |
-| P6 / trước PR | Branch đã công bố cho tester; **chờ kiểm thử đầy đủ và sign-off trước khi mở PR**. |
-| Remote PR / merge | Chưa tạo PR, chưa merge. PR draft chỉ là nội dung tham khảo trong report này. |
-| Live rollout | **NOT READY**: target DB DDL/inventory/import, live HTTP mới và durability trên target chưa hoàn tất. |
+| P6 / trước PR | Đã mở **Draft PR #119**; **chờ tester/UAT kiểm thử lại trên cây đã merge và sign-off trước khi chuyển ready-for-review/merge**. |
+| Remote PR / merge | **Draft PR #119** (`https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/119`, `develop` ← `feat/SPARK-340-admin-platform-policies`), chưa merge. |
+| Live rollout | **Lịch sử pre-P1-R1 (23/11):** local FIXTURE runtime đã xác minh additive DDL và 58 requests trước khi khóa PayOS. **Sau P1-R1/merge (`4a394fa5`):** live runtime/UAT chưa chạy lại trong lượt đồng bộ doc này; PayOS Admin API/UI hiện DEFERRED (50 active Postman requests), trong khi `MISSING_BINDING` cũ và U19/SPARK-273 vẫn còn mở. |
 | Parent SPARK-340 | Vẫn active; chưa Done hoặc ready-to-merge. Session không chuyển completed. |
 
 Source được independent reviewer xác minh tại `fb4d2ce41683ff727efd8b48bd6ebaff8ee9d098`. Commit tài liệu trước hợp nhất: `1bedfdae1b25218d0c7b728fa57087cec1ce8dab`. Các số kiểm thử bên dưới là evidence lịch sử được xác minh, **không phải run mới do việc gộp file**.
@@ -1861,3 +1874,1080 @@ Có thể đọc source bất kỳ mà không đổi working tree bằng `git sh
 ## 12. Quy tắc cập nhật từ đây
 
 Chỉ cập nhật report này cho SPARK-340/370: thêm mốc ngày/commit/commands, actual counts, per-case UAT và verdict. Chèn JSON sanitized trong fenced block hoặc details của chính mốc run, phân biệt history/current và PASS/FAIL/SKIP/NOT RUN/BLOCKED. Không tạo lại các dated report/evidence files đã gom. Raw Newman export/private environment/key files giữ ngoài Git; không trỏ CLI export vào file Markdown này. Session chỉ ghi checkpoint và link tới section tương ứng. API contracts/approved decisions và executable collection/tests tiếp tục ở các vị trí gốc.
+
+<a id="runtime-20261123"></a>
+## 13. Khôi phục runtime localhost và verification — 23 November 2026
+
+User yêu cầu chuyển Docker đang phục vụ SPARK-244 về checkout SPARK-340 trước lượt kiểm tra cuối. Source/docs baseline:81822a0171538c09fdbe4ba292b39efc1b178908, branch feat/SPARK-340-admin-platform-policies. Đây là run mới trên source hiện tại, không phải copy số cũ. Không thay source/API contract trong lượt này; các finding thấp đã deferred vẫn giữ nguyên.
+
+### Runtime và thay đổi local
+
+- Lúc bắt đầu, tất cả app/infra container dừng; app labels/FE bind mount trỏ sang SmartParking-244. Khởi động schema Compose trên volume có sẵn; rebuild/recreate cả6 app bằng scripts/run-app-service.ps1 -Service All -NoLogWindow từ checkout SPARK-340. Không down -v, drop DB hoặc reset volume.
+- Năm backend healthy và HTTP /health200 tại5035/5045/5055/5065/5068; frontend HTTP200 tại http://localhost:5173. App working_dir và FE /app mount đã trỏ về Mock-Project-Smart-Parking. Payment key mount vẫn smartpark-app_payment-data-protection-keys,1 key file; không in XML hoặc sinh key thay thế để làm test xanh.
+- Payment DB localhost thiếu checkout_signing_bindings. User phê duyệt riêng backup và áp đúng scripts/database/upgrades/20261117-payment-checkout-signing-bindings.sql vào smartpark_payment trong smartpark-schema-payment-db-1. Custom-format pg_dump78359bytes được lưu ngoài Git trong private local backup directory và kiểm tra TOC trước DDL. Table + unique index tồn tại sau COMMIT;0 binding rows mới; payment_orders13 trước/13 sau. Không import key/mapping hoặc sửa trạng thái/amounts giao dịch.
+- Owner login với credential trong .env SPARK-340 trả401; credential local hiện có của SPARK-244 đăng nhập thành công. Chỉ đồng bộ SMARTPARK_OWNER_PASSWORD trong ignored .env, sau khi backup file cũ ngoài Git, rồi recreate UserService qua runner -NoBuild. Không reset mật khẩu/account trong DB; không đưa credential vào report/argv/log.
+- Inventory CLI được build từ branch và chạy --inventory bên trong Payment container, dùng key ring mounted sẵn, chỉ đọc. Quét đủ1 trang:1 MISSING_BINDING; không import. Checkout cũ này cần Payment owner đối soát bằng chứng/key thật hoặc quyết định reconciliation; không suy key từ thời gian/current options. Local FIXTURE hoạt động không đồng nghĩa rollout legacy PayOS hoàn tất.
+
+### Kết quả thực chạy
+
+| Gate | Kết quả |
+|---|---|
+| dotnet build SmartParking.slnx --nologo -m:1 |0 errors /60 warnings |
+| dotnet test SmartParking.slnx --no-build --nologo -m:1 |1190 passed /0 failed /114 skipped /1304 total |
+| Real PG PaymentIntegrationPostgresConcurrencyTests |9 passed /0 failed /0 skipped; generated temp DBs |
+| Real PG PlatformPolicyPostgresConcurrencyTests |3 passed /0 failed /0 skipped; generated temp DBs |
+| npm --prefix FE run build |exit0 |
+| node --test tests/frontend/*.test.cjs |261 passed /0 failed /0 skipped |
+| Admin FE + Postman script focused tests |33 passed /0 failed /0 skipped |
+| Newman current collection |58 defined /52 HTTP executed /6 downstream NOT RUN |
+| Assertions on executed requests |79 passed /1 failed /2 skipped |
+| Newman execution errors |0 request errors /0 test-script errors /0 prerequest-script errors |
+| F8 live negatives |create/update x true/false:4 HTTP400 with field/code assertions passing |
+| SITE provenance |4 assertions passed,0 skipped; actual SITE_OVERRIDE observed |
+| Synthetic Payment configuration durability |PUT, restart and force-recreate checks passed; restored FIXTURE |
+
+Newman remains PARTIAL/FAIL, not full PASS: the sole failure is terms HTTP503 OWNER_UNAVAILABLE from the missing commercial producer under SPARK-273. Six linked-snapshot downstream requests were not executed. Two skips on executed requests: optional real SANDBOX credentials absent, and the early SCHEDULED-list check before a schedule existed; folder05 later created and verified its scheduled fixture. Newman aggregate assertion total88 also includes six skipped prerequest assertions for requests not sent; it must not be described as88 executed assertions or58 HTTP requests.
+
+The durability check used synthetic credentials only and did not initiate checkout or call PayOS. It verifies masked/configured fields survive both restart and force-recreate with the same key volume; optional real-provider SANDBOX integration remains SKIP. The original FIXTURE mode/base URL and unconfigured credential flags were restored in finally and verified. Policy draft/activation/scheduling mutations performed by the full collection remain test history on localhost.
+
+Initial sandbox attempts are disclosed: localhost sockets were denied; the first BE run aborted because VSTest could not connect to testhost (no assertions completed). Retried outside sandbox; the successful results above are the rerun. No PASS inferred from aborted processes. A direct PG Operation diagnostic rerun also passed3/3; this does not increase unique test coverage.
+
+### Trước commit/push/PR
+
+Fetched origin/develop at42c93194. Source branch at81822a01 has14 commits unique to this branch and is missing77 commits from current develop; common ancestor055da4591ee9a1822eb9870dc261c9685ca3258b. No merge/rebase was performed in this runtime task. These results do not validate the future combined tree. Synchronize develop and rerun affected checks before claiming PR readiness.
+
+P4 conditional handoff and P5 scoped implementation-review closure remain as previously decided; U19/SPARK-273, U06/U11/U20 per-case tester evidence and tester-group sign-off are not silently promoted to PASS. No new in-scope P1/P2 product defect identified by this run, but deferred low findings remain. No new commit/push, PR/merge or global deployment in this runtime verification. Unrelated SPARK-238 working-tree change is preserved.
+
+<details>
+<summary>Sanitized actual run evidence23/11/2026</summary>
+
+```json
+{
+  "gates": {
+    "date": "2026-11-23",
+    "gates": [
+      {
+        "name": "build",
+        "exitCode": 0,
+        "command": "dotnet build SmartParking.slnx --nologo -m:1",
+        "totals": {
+          "failed": 0,
+          "passed": 0,
+          "skipped": 0,
+          "total": 0
+        },
+        "errors": 0,
+        "warnings": 60
+      },
+      {
+        "name": "backend",
+        "exitCode": 0,
+        "command": "dotnet test SmartParking.slnx --no-build --nologo -m:1",
+        "totals": {
+          "failed": 0,
+          "passed": 1190,
+          "skipped": 114,
+          "total": 1304
+        }
+      },
+      {
+        "name": "pgPayment",
+        "exitCode": 0,
+        "command": "dotnet test tests/Services/SmartParking.PaymentService.Tests --no-build --nologo --filter FullyQualifiedName~PaymentIntegrationPostgresConcurrencyTests",
+        "totals": {
+          "failed": 0,
+          "passed": 9,
+          "skipped": 0,
+          "total": 9
+        }
+      },
+      {
+        "name": "pgOperation",
+        "exitCode": 0,
+        "command": "dotnet test tests/Services/SmartParking.OperationService.Tests --no-build --nologo --filter FullyQualifiedName~PlatformPolicyPostgresConcurrencyTests",
+        "totals": {
+          "failed": 0,
+          "passed": 3,
+          "skipped": 0,
+          "total": 3
+        }
+      }
+    ],
+    "sandboxAttempt": "Initial full test run aborted: vstest could not connect to testhost under sandbox. Retried outside sandbox; no test verdict inferred from abort."
+  },
+  "frontend": {
+    "buildExit": 0,
+    "passed": 261,
+    "failed": 0,
+    "skipped": 0
+  },
+  "focusedNode": {
+    "passed": 33,
+    "failed": 0,
+    "skipped": 0
+  },
+  "inventory": {
+    "date": "2026-11-23",
+    "mode": "READ_ONLY",
+    "pages": 1,
+    "candidates": 1,
+    "states": [
+      {
+        "state": "MISSING_BINDING",
+        "count": 1
+      }
+    ],
+    "importApplied": false
+  },
+  "durability": {
+    "date": "2026-11-23",
+    "syntheticCredentialsOnly": true,
+    "providerCheckoutInvoked": false,
+    "checks": [
+      {
+        "step": "after PUT",
+        "passed": true
+      },
+      {
+        "step": "after restart",
+        "passed": true
+      },
+      {
+        "step": "after force-recreate",
+        "passed": true
+      }
+    ],
+    "restored": true
+  },
+  "http": {
+    "date": "2026-11-23",
+    "defined": 58,
+    "executed": 52,
+    "stats": {
+      "iterations": {
+        "total": 1,
+        "pending": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 58,
+        "pending": 0,
+        "failed": 0
+      },
+      "scripts": {
+        "total": 61,
+        "pending": 0,
+        "failed": 0
+      },
+      "prerequests": {
+        "total": 58,
+        "pending": 0,
+        "failed": 0
+      },
+      "requests": {
+        "total": 52,
+        "pending": 0,
+        "failed": 0
+      },
+      "tests": {
+        "total": 52,
+        "pending": 0,
+        "failed": 0
+      },
+      "assertions": {
+        "total": 88,
+        "pending": 0,
+        "failed": 1
+      },
+      "testScripts": {
+        "total": 52,
+        "pending": 0,
+        "failed": 0
+      },
+      "prerequestScripts": {
+        "total": 9,
+        "pending": 0,
+        "failed": 0
+      }
+    },
+    "assertions": {
+      "passed": 79,
+      "failed": 1,
+      "skipped": 2
+    },
+    "outcomes": [
+      {
+        "name": "Operations policies - Anonymous -> 401",
+        "status": 401,
+        "assertions": [
+          {
+            "name": "anonymous is rejected with 401",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Operations policies - Driver -> 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "driver is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Operations policies - Owner -> 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "owner is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Operations policies - Admin -> 200",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "admin is authorized with 200",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Payment integration - Anonymous -> 401",
+        "status": 401,
+        "assertions": [
+          {
+            "name": "anonymous is rejected with 401",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Payment integration - Driver -> 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "driver is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Payment integration - Owner -> 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "owner is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Payment integration - Admin -> 200",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "admin is authorized with 200",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Notification integration - Anonymous -> 401",
+        "status": 401,
+        "assertions": [
+          {
+            "name": "anonymous is rejected with 401",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Notification integration - Driver -> 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "driver is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Notification integration - Owner -> 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "owner is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Notification integration - Admin -> 200",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "admin is authorized with 200",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Catalogue - 14 canonical keys with null vs configured bounds",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and success envelope",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "catalogue exposes exactly the 14 canonical policy keys",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "ARRIVAL_LATE_TOLERANCE carries the configured 15..30 bound",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "all other keys have a null bound in the maintained platform catalogue",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "anti-abuse keys are not owner-overridable",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "the ten time and count keys are owner-overridable",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Create platform draft",
+        "status": 201,
+        "assertions": [
+          {
+            "name": "status 201 and success envelope",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "draft response exposes id, version, DRAFT status and updatedAt",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "List revisions - DRAFT contains created draft",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "DRAFT filter contains the draft created by this run",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "every returned item is DRAFT",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "List revisions - SQL pagination",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and pagination echoes request",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Read revision by id - 200",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and id matches the created draft",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Read revision by id - 404",
+        "status": 404,
+        "assertions": [
+          {
+            "name": "unknown revision returns 404",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "F8 - create rejects site enablement true",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "site-only enablement is rejected with field validation",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "F8 - create rejects site enablement false",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "site-only enablement is rejected with field validation",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "F8 - update rejects site enablement true",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "site-only enablement is rejected with field validation",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "F8 - update rejects site enablement false",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "site-only enablement is rejected with field validation",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Update draft with If-Match - success",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 with update message",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "update returns the same draft id and DRAFT status",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "concurrency token advanced after the successful save",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Update draft with stale If-Match - 409",
+        "status": 409,
+        "assertions": [
+          {
+            "name": "stale concurrency token is rejected with 409 RESOURCE_VERSION_CONFLICT",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Activate revision - immediate",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "activation succeeds",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "List revisions - status CURRENT",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and CURRENT items are non-empty",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "CURRENT filter contains the revision activated by this run",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "List revisions - status SCHEDULED",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and items array",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "SKIPPED: no scheduled revision exists yet; folder 05 proves SCHEDULED activation explicitly",
+            "skipped": true,
+            "passed": false
+          }
+        ]
+      },
+      {
+        "name": "List revisions - status SUPERSEDED",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and SUPERSEDED items are non-empty",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "SUPERSEDED filter contains the predecessor closed by activation",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Effective policies - PLATFORM provenance",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and platform scope",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "platform self-resolution reports inherited=false and source=PLATFORM_DEFAULT",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "platform does not decide arrival-late enablement",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "platform effective revision matches the revision activated by this run",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Effective policies - SITE provenance",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 for site-scoped evaluation",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "inherited site values report source=PLATFORM_DEFAULT",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "overridden site values report source=SITE_OVERRIDE",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "every site value has a consistent provenance shape",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Get payment integration - secrets masked",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and provider is PAYOS",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "credentials are reported as booleans, never raw values",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "client id is masked",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "capabilities are declared",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "response text carries no raw apiKey or checksumKey property",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Switch to FIXTURE mode - success",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "fixture mode is accepted",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Disallowed BaseUrl - 400 INVALID_PAYMENT_BASE_URL",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "off-allowlist base url is rejected",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Invalid mode - 400 VALIDATION_FAILED",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "unknown mode is rejected",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Blank credential - 400 VALIDATION_FAILED",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "blank credential is rejected",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Configure SANDBOX credentials - masked (optional)",
+        "status": 400,
+        "assertions": [
+          {
+            "name": "SKIPPED: payment_test_client_id/payment_test_api_key/payment_test_checksum_key are blank; no SANDBOX credentials supplied",
+            "skipped": true,
+            "passed": false
+          }
+        ]
+      },
+      {
+        "name": "Get notification integrations - 4 fixed channels ACTIVE",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 with success envelope",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "four fixed channel enums are returned",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "each channel maps to its local fixture provider",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "every channel is ACTIVE and ready",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Accept reservation terms - capture accepted snapshot",
+        "status": 503,
+        "assertions": [
+          {
+            "name": "terms review succeeds",
+            "skipped": false,
+            "passed": false,
+            "error": "expected response to have status code 200 but got 503"
+          }
+        ]
+      },
+      {
+        "name": "Create replacement platform draft - change payment hold",
+        "status": 201,
+        "assertions": [
+          {
+            "name": "replacement draft is created",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Activate replacement platform revision",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "replacement revision activates immediately",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Effective platform reflects the changed revision",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and platform scope after activation",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "platform effective policy moved to the replacement revision",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "platform effective value reflects the changed payment hold",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Create scheduled draft - future effectiveFrom fixture",
+        "status": 201,
+        "assertions": [
+          {
+            "name": "scheduled draft is created",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Activate scheduled revision - future effectiveFrom",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "future activation returns SCHEDULED",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "List revisions - SCHEDULED contains scheduled revision",
+        "status": 200,
+        "assertions": [
+          {
+            "name": "status 200 and SCHEDULED items are non-empty",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "SCHEDULED filter contains the revision scheduled by this run",
+            "skipped": false,
+            "passed": true
+          },
+          {
+            "name": "every returned item is SCHEDULED",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Create overlapping draft - same future effectiveFrom",
+        "status": 201,
+        "assertions": [
+          {
+            "name": "overlapping draft is created",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Activate overlapping revision - 409 OVERLAPPING_POLICY_INTERVAL",
+        "status": 409,
+        "assertions": [
+          {
+            "name": "overlapping activation is rejected with 409 OVERLAPPING_POLICY_INTERVAL",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Owner cannot create platform draft - 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "owner write is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Driver cannot create platform draft - 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "driver write is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Owner cannot update platform draft - 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "owner write is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Driver cannot update platform draft - 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "driver write is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Owner cannot activate platform revision - 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "owner write is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "name": "Driver cannot activate platform revision - 403",
+        "status": 403,
+        "assertions": [
+          {
+            "name": "driver write is forbidden with 403",
+            "skipped": false,
+            "passed": true
+          }
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "source": "Accept reservation terms - capture accepted snapshot",
+        "message": "expected response to have status code 200 but got 503"
+      }
+    ]
+  }
+}
+```
+
+</details>
+
+<a id="payos-receiving-parties"></a>
+## 14. PayOS receiving-party separation — review23 November2026
+
+User clarifies two recipient groups: (1) platform collects Driver platform-product fees and Owner business subscription fees; (2) Owner collects Driver reservation/parking/checkout fees for the owned lot. These are business intents to reconcile with the approved contracts, not evidence that all subscription products already exist. Driver monthly/yearly parking products in BR-MON are lot products and must not be silently equated with a platform subscription.
+
+Source inspection confirms a routing gap:
+
+- AdminPaymentIntegrationController only exposes admin-authorized /api/v1/admin/integrations/payment; no Owner merchant-key-management controller was found in Payment API. The current Admin form manages one active integration configuration.
+- IPaymentIntegrationSettings.GetCurrentSnapshot/Save select no tenant/receiver/profile. PaymentIntegrationSettingsStore is a singleton with one reserved PaymentIntegrationPolicyId; history is GLOBAL. LIVE/SANDBOX isolation is environment/mode isolation, not recipient isolation.
+- PaymentOrder has TenantId/SiteId/OrderType, but InitiatePaymentCheckoutCommandHandler constructs PaymentInitiateRequest without a trusted recipient/profile/purpose selection. PayOsAdapter.InitiatePaymentAsync calls parameterless GetSnapshot, which reads the shared current settings. Provider status-query and cancellation paths also obtain that current snapshot.
+- CheckoutSigningBindings binds exact mode/version/checksum to an order, protecting historical signature verification, but its Binding payload has no merchant/profile/receiver identity. The prior F6/F7 repair does not by itself establish separate platform/Owner collection or cross-tenant merchant authorization.
+- Current Payment OrderType values are PARKING_FEE, MONTHLY_PASS_FEE, OVERNIGHT_FEE and RESERVATION_FEE. No dedicated Owner business subscription or Driver platform subscription order type exists in this enum; do not claim those end-to-end payment products are implemented.
+
+Impact: the code cannot currently enforce the two recipient groups described by the user. A real checkout uses the shared active credentials rather than resolving the intended recipient from authoritative order facts. This is a pre-live correctness/design gate, not evidence of an actual misdirected payment; no provider charge/checkout was performed for this review. Earlier green suites test the single-configuration contract and cannot prove multi-merchant separation.
+
+Proposed direction, NOT YET APPROVED/IMPLEMENTED: Payment-owned platform and Owner-business merchant profiles with explicit mode isolation, server-side recipient/profile resolution from trusted order/product/lot ownership, scoped Admin/Owner management interfaces, and immutable original merchant/profile identity for checkout/webhook/query/cancel/refund reconciliation. Missing Owner credentials must fail closed rather than fall back to platform keys or another Owner. Driver/FE must not choose an arbitrary payee/profile. Decide whether Owner profiles are per tenant or lot and define key rotation/recovery/migration before changing schema/contracts. Updating the Admin settings contract does not authorize rebuilding all platform-subscription billing under SPARK-340.
+
+Next: reconcile the recipient model with Payment/service-boundary and relevant product owners; review an API/storage/authorization/migration proposal under the existing architecture-direction approval gate. No source, credentials, schema, runtime or financial data changed in this review. Existing historical P5 acceptance is for the previous scoped contract; it is not approval of this new multi-recipient design. No commit/push/PR.
+
+<a id="pm-integration-deferral-plan"></a>
+## 15. PM-permitted Admin integration deferral — assessed lock plan,23 November2026
+
+**Status: PROPOSED implementation plan; source/runtime not locked by this assessment.** PM wording supplied by the user: the two Admin integration/secret-isolation acceptance items may be deferred out of MVP if time is insufficient, primarily for provider/bank adapters. This is permission to narrow the feature delivery; it does not mean the API is already unavailable or the old acceptance evidence has changed. Final scope/lock implementation must be recorded explicitly when accepted. Original task files and approved historical contract remain historical sources; document the scope amendment rather than silently editing their past claims.
+
+### Proposed MVP boundary
+
+- Keep SPARK-340 platform operational policies: typed14-key catalogue, defaults/bounds, valid zero/null/site-enablement semantics, PLATFORM/SITE effective provenance, draft/update/history/If-Match, activation/scheduling and Owner/Admin composed-invariant guards. Keep F8 and Owner override compatibility. Keep snapshot non-retroactivity AC; U19 remains dependent on SPARK-273 rather than erased by the integration deferral.
+- Defer Admin PayOS credential/mode/BaseUrl management and its integration status console. Defer Owner merchant onboarding, platform-vs-Owner merchant profiles/routing design and platform/business subscription billing from this implementation pass; section14 remains an open Payment/product design handoff, not a feature silently added to SPARK-340.
+- Recommended consistent interpretation if PM defers the whole integration AC group: also defer the Admin Notification adapter-status panel/API. This is an explicit scope recommendation; PM's provider/bank wording does not individually name Notification. If the intended reduction is PayOS-only, retain Notification as a separately accepted read-only slice and update its tests accordingly.
+- Retain actual Payment checkout/webhook/reconciliation and business notification delivery. Disabling a configuration screen is independent of enabling/disabling the provider runtime. Retained code must still protect secrets and respect domain/tenant permissions under the shared coding guide.
+
+### Source inventory and disposition
+
+| Surface / verified dependency | Proposed action | Boundary |
+|---|---|---|
+| FE/src/roles/admin/system/SystemConfig.tsx; IntegrationSettingsView.tsx | Show an honest deferred/unavailable integration section or hide the tab; never mount the working integration view in the MVP-disabled state | Current view useEffect calls both Payment and Notification GETs, so disabling only the Save button is insufficient. No API calls or credential fields in the disabled section. |
+| FE/src/lib/adminIntegrationApi.ts | Retain as inactive code initially; remove imports from active MVP UI paths | Do not replace real API errors with fake HEALTHY/success data; hard deletion is a separate unused-code cleanup after dependency checks. |
+| Payment AdminPaymentIntegrationController: GET/PUT /api/v1/admin/integrations/payment | Lock the server surface as well as FE; recommend default-off release configuration and unavailable route404 | Authentication alone does not implement deferral. The disabled path must not call Save, query/probe the provider, allocate history versions or mutate mode/credential state. |
+| Payment GetPaymentIntegrationQueryHandler / UpdatePaymentIntegrationCommandHandler | Retain behind the disabled Admin entrypoint for easy recovery | Current production callers found by search are the Admin controller; retained internal classes are not proof the user feature is enabled. Do not comment out validation/masking. |
+| Notification AdminNotificationIntegrationController and GetAdminNotificationIntegrationsQuery | Lock together with its FE panel if the whole Admin integration group is deferred | Do not disable ordinary notifications, channels, messaging consumers, auth or audit merely because this inspection endpoint is deferred. |
+| PaymentIntegrationSettingsStore / IPaymentIntegrationSettings / integration history | KEEP runtime registrations, hydration, encryption/redaction, mode snapshots and history | PayOsAdapter GetSnapshot calls GetCurrentSnapshot; removing the singleton/history would break checkout or encourage unsafe fallback. Stored configuration can take precedence over env, so env changes alone are not a safe reset/migration plan. |
+| PayOsAdapter / gateway ports / checkout and webhook handlers | KEEP | Preserve persistence-before-outbound, signature/amount/order verification, replay guards and fail-closed behavior. No fallback to another Owner/Platform credential. |
+| CheckoutSigningBindings / dedicated binding table / approved upgrade DDL / DataProtection volume | KEEP | The table has already been applied to localhost with approval; protected bindings and keys remain necessary for historical callbacks. No drop, table rollback, key deletion or history pruning as scope cleanup. |
+| Offline repair/inventory CLI | Retain as operator-only maintenance; no new UI, auto-run or additional expansion | Not a required Admin MVP UAT feature. Existing1 MISSING_BINDING stays a Payment-owner reconciliation item; deferral does not repair it or authorize an import. |
+| Existing devices/parameters mock tabs in SystemConfig | Inspect labeling/navigation so the MVP screen does not claim working provider/device/financial configuration | Existing mock controls are not permission to implement those features. Avoid unrelated UI redesign or deleting pre-existing modules during this lock. |
+
+### Recommended lock semantics (to implement after plan confirmation)
+
+Use one clearly named Admin-integration-management capability/release setting, default OFF, independently of PayOs mode, checkout enablement or notification delivery. Prefer an existing repository configuration/gating pattern after reconciling develop; do not add a package, broad global middleware or a new business authorization model solely for this lock. Wire all consumers explicitly if a setting is introduced (.env.example/Compose/host runners as applicable), with no credentials in the feature setting. A client-side flag is not security enforcement.
+
+With the feature OFF, recommend the deferred API routes are unavailable404 and the UI does not mount/call them. Preserve ordinary auth policies for any future explicit enablement; do not weaken Admin checks to make a locked endpoint accessible. Tests must prove disabled routes cannot read/write configuration and cannot invoke provider HTTP, including valid Admin requests. Do not create a new public capabilities API merely to advertise a temporary deferral.
+
+Hard removal alternatives: deleting only the Admin UI/controllers/DTO handlers after call-site checks is possible, but creates greater restore/review cost and still does not permit deleting shared runtime settings, bindings or keys. Recommended first pass is a small reversible surface lock with retained runtime internals, not deleting every class containing Integration or PayOs.
+
+### Test and evidence changes planned
+
+- Keep policy catalogue/lifecycle/effective/RBAC/F8/temporal/composed-invariant tests. Keep checkout, signatures, masking/redaction, encryption/key durability, replay/idempotency and real-PG safety regressions for retained Payment code.
+- Add focused OFF-state FE tests: no integration form, no getPaymentIntegration/getNotificationIntegrations/updatePaymentIntegration calls, no fake Save success, policies/effective tabs still usable. Add real API route-discovery/HTTP OFF tests with valid Admin and negative-role requests; require no configuration/history change and zero outbound. Decide whether to exercise an optional explicit ON test profile separately; historical ON tests must not fail simply because release defaults are OFF.
+- Current Postman collection has58 requests: Operation RBAC4 + Payment/Notification RBAC8 + lifecycle18 + Payment6 + Notification1 + snapshot10 + scheduling/writeRBAC11. If both integration surfaces are deferred,15 existing positive/RBAC requests leave active MVP scope, giving43 retained requests before adding lock-negative cases. If PayOS-only is deferred,10 requests leave, giving48 before new lock cases. These are planned inventory counts, not executed test results.
+- Do not delete the whole mixed RBAC folder or the mixed admin-platform-policies frontend suite. Preserve Operation cases, adjust only integration expectations, and make positive integration tests explicitly scoped to an enabled deferred-feature profile or remove them from the active release collection. Avoid silently skipping them while reporting the entire prior collection PASS.
+- Mark removed integration acceptance/UAT cases DEFERRED with the PM scope decision and reason once applied. DEFERRED is neither PASS nor an unexplained test failure. Preserve historical58-request evidence unchanged in section13; a future scoped collection run gets its own dated section in this same report.
+- Update API contract status, PM scope/traceability, Admin UI copy, Postman guide and tester prompt sections in this report together. Review remaining UAT numbering/mapping rather than deleting policy/snapshot acceptance because its folder shares a collection with integrations.
+
+### Money-routing and deployment caveats
+
+Locking Admin setup does not choose the correct recipient for real payments. Section14's shared-global-credential/multi-merchant gap remains. Secrets provisioned through environment/operations rather than UI still require an explicitly correct recipient mapping. Do not ship a real multi-Owner flow by falling back to Platform credentials. Any restricted merchant/tenant test arrangement requires its own explicit business/Payment-owner decision; do not silently turn it into a global product rule. Local FIXTURE can verify policy UAT but is not evidence of real PayOS collection readiness.
+
+No PM statement quoted here authorizes turning off secret protection, changing financial recipient authority, rebuilding subscription billing, implementing the SPARK-273 commercial producer or granting Admin payment-processing/device privileges. The generic secret/no-implicit-privilege discipline remains mandatory for all code retained under the coding/security guides even when the corresponding Admin feature AC is deferred.
+
+### Work sequence and acceptance
+
+1. Confirm the release slice: recommended entire Admin integration tab/API group; record Notification explicitly if included. Carry PM's allowed deferral as a scope amendment, not a retroactive claim that the original Jira never included integrations.
+2. Reconcile latest develop before the final source patch; last fetched develop42c93194 was77 commits ahead of this branch's common ancestry. Preserve unrelated SPARK-238 work and all local documentation changes. Re-inspect contracts if develop changes the affected surfaces.
+3. Implement the smallest FE + BE surface lock with no DB/key/runtime changes. Keep provider/checkout settings operational and fail closed; do not restart/reset user services or apply further DDL merely for an API capability flag without the task's runtime authorization.
+4. Adjust scope-aware tests, collection and docs; run build plus affected FE/BE/API tests and retained checkout/security/concurrency regressions. If further source integrations change the broader baseline, run the necessary solution gates. Report real results, not old1190/261 totals as future expected counts.
+5. Independent review/tester UAT: policies remain functional, deferred screen/API unavailable, no secret exposure or unexpected network/payment effect, no data/key loss, and unresolved recipient/dependency issues are explicitly mapped. Commit/push/PR only according to the current user handoff; no automatic publication in this assessment.
+
+Assessment performed by source/reference inspection only. No new test run, source/API/UI lock, credential edit, DDL/import, Docker restart, provider call, commit/push or PR was performed for this plan. Current endpoints remain in their previously implemented state until the lock change is applied.
+
+<a id="tech-lead-planning"></a>
+## 16. Tech Lead / reviewer planning — 23 November2026
+
+User assigns the current session as Tech Lead/code reviewer for subsequent executor-generated SPARK-340 changes, and explicitly authorizes planning documents in D:\My file\FA26 - OJT FSoft\Planning. User clarified that the executor session is NEW BUT NOT CREATED; a handoff prompt will be prepared only when requested. No implementation agent has been dispatched, and no automatic background monitor has been created.
+
+Created SPARK-340-MVP-scope-lock-planning.md in that Planning directory, with scope decisions/open choices, retained/deferred inventory, source/develop/dirty-file baseline, work-package status table, allowed changes, CP0–CP4 executor handoffs, reviewer checklist/stop points, verification criteria and shared-Docker constraints. Updated only the introduction/status label of SPARK-340-planning.md to point to the addendum and identify its old phase status as historical; preserved a full original backup in ignored local cache. Planning is READY FOR REVIEW, not code implemented or all design choices approved. Notification scope and precise lock behavior still require release-slice confirmation.
+
+Evidence remains in this single report and checkpoints in the active session. Local planning is outside Git and is not automatically included in the branch or remote handoff. Future prompts must explicitly point the executor at the local document or provide its reviewed content. This session reviews actual baseline/diff/test evidence at checkpoints; agent claims alone do not close findings, authorize provider effects or satisfy PM/tester acceptance. No source/collection/environment/DB/Docker change, new test run, commit/push or PR for this planning work. SPARK-244 keeps the current shared runtime window; unrelated SPARK-238 work is preserved.
+
+### CP0 prompt prepared — 23 November2026
+
+User subsequently requested a handoff prompt so the new session can first understand its task. Created D:\My file\FA26 - OJT FSoft\Planning\PROMPT-SPARK-340-MVP-SCOPE-LOCK-CP0.md and linked it from the current planning addendum, with an original planning backup and hash checks. The prompt explicitly authorizes only read-only discovery and CP0 reporting, not scope self-approval, fetch/merge, source edits, tests/live requests, Docker operations or publication. It lists original scope/PM deferral, preserved policy/Payment runtime, open Notification/gating decisions, dirty baseline, source paths, verification plan and the required CP0 deliverable. User will open the new session and paste the prompt; no thread created or task sent by tools, no executor has started. Future implementation follows CP0 review and confirmed scope. No new source/runtime/credential/data/test result in this prompt-preparation step.
+
+### CP0 reviewed; new-round P1 design prompt — 23 November2026
+
+User supplied the live Codex task reference01a20827-73d4-74b3-8c12-d94229de5c63 (Review SPARK-340 CP0 scope). Tech Lead used read_thread before relying on its content. CP0 is ACCEPTED for the requested read-only discovery: baseline matches the lead's direct Git check, core/runtime dependencies and mixed collection inventory are identified, and no test/implementation completion is claimed. This verdict is not approval of the executor's proposed MVC controller-feature provider, release flag,404 body or Notification inclusion.
+
+At user's request prepared Planning\PROMPT-SPARK-340-P1-SCOPE-CONTRACT-DESIGN.md and updated the planning addendum with the actual executor identity, CP0 verdict and P1-DESIGN READY TO HANDOFF. P1 is the new MVP-adjustment design/contract phase, not historical API-v1.6 Phase1 and not a source patch. It asks for one executor-owned Planning\SPARK-340-P1-scope-contract-design.md with explicit PayOS-only/both-integrations variants, OFF/ON contract, source-backed gate/UX design, file map, develop-integration plan and test specifications. P1 permits document output only; no source/config/collection edits, fetch/merge/worktree, tests, HTTP/Docker/provider calls or publication. This allows parallel work while SPARK-244 owns shared Docker. User will paste the prompt in the existing session; no message was sent or new thread created by tools. Exact scope and implementation direction remain to be reviewed before patch authorization. Local Planning documents were backed up/verified and remain outside Git.
+
+### Prompt delivery policy / cleanup — 23 November2026
+
+At user request, future handoff prompts are generated inline in chat, not automatically saved as files. Removed the two recent CP0/P1 MVP scope-lock prompt files from Planning and their two exact ignored-cache staging copies; updated live planning links. Actual planning documents and older unrelated/historical prompt files were retained. Earlier filenames in this report/session are historical artifact identifiers, not current download links or instructions to recreate files. No recursive deletion, source/runtime change or new test result. P1 handoff is provided directly in chat for the user to paste; source/implementation permissions remain unchanged until the relevant review/scope gate.
+
+<a id="tech-lead-handoff-20261124"></a>
+## 17. Tech Lead takeover handoff — 24 November2026
+
+User reports SPARK-244 complete and asks for one complete Tech Lead handoff file plus an inline copyable prompt. Created D:\My file\FA26 - OJT FSoft\Planning\HANDOFF-SPARK-340-TECH-LEAD-20261124.md (~25KB), covering full task/child scope, accepted/rejected designs, historical implementation/QA, live references, exact paths/branches, dirty-work provenance, eight merge intersections, protected runtime and next review steps. No new prompt/report file created; this is the one explicitly requested handoff document, with canonical report/session pointers updated.
+
+Read latest executor thread01a20827-73d4-74b3-8c12-d94229de5c63 before relying on its status. CP0 discovery and P1-R1 design had been ACCEPTED by the outgoing lead; P1-R1 narrows to PayOS-only NonController plus Payment Deferred card, retaining Notification and all Payment runtime, without flags/Program/env/Compose feature changes. CP-EX02 now READY FOR REVIEW: executor created C:\Users\Asus\.codex\worktrees\spark340-mvp-lock\Mock-Project-Smart-Parking on integration/SPARK-340-mvp-lock at81822a0171538c09fdbe4ba292b39efc1b178908 and fetched develop42c93194. Direct read24/11 confirmed clean worktree, no MERGE_HEAD, no root/FE .env; read required sandbox elevation, not worktree repair. Source checkout stays on published feature branch/HEAD with four existing dirty files. All four hashes matched the executor's checkpoint before this handoff bookkeeping; SPARK-238 preserved.
+
+Direct comparison confirmed118 feature files/408 develop files and8 intersections; still14ahead/77behind observed ref, merge-base055da459. No fetch on24/11 in handoff turn. Eight paths: .env.example, SmartParking.slnx, compose.app.yml, Payment init SQL, Operation Program, Payment Program, Payment PersistenceDependencyInjection and Payment TestDoubles/Fakes. These are intersections, not resolved conflicts. Next lead must review CP-EX02 and resolution boundaries before authorizing merge, and keep integration changes separate from the lock patch.
+
+Runtime blocker244 is lifted by user statement, but no Docker inspection/start/rebuild/restart/HTTP/DB action was performed here. Tests1190BE/261FE/PG9+3/Newman52of58 remain historical23/11 evidence; neither future combined tree nor lock patch is validated. U19, merchant recipient authority,1 legacy MISSING_BINDING and tester acceptance remain to revalidate/dispose with their owners. No provider calls, new tests, source edits, merge, commit/push/PR or Jira transition. Prompt is inline for user to copy to the replacement Tech Lead; no message/thread dispatch performed.
+
+<a id="draft-pr-119-20261128"></a>
+## 18. Triển khai P1-R1, EX-06, merge develop và Draft PR #119 — 28 November 2026
+
+Nhánh `feat/SPARK-340-admin-platform-policies` đã được cập nhật từ `81822a01` lên `4a394fa5` và mở **Draft PR #119** (`https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/119`, `develop` ← `feat/SPARK-340-admin-platform-policies`).
+
+### Các commit đã hợp nhất trên `origin/feat/SPARK-340-admin-platform-policies`
+1. `f8df2c89` — `chore(policy): merge develop into integration/SPARK-340-mvp-lock [SPARK-340]`
+2. `fc63535f` — `fix(payment): defer PayOS admin configuration for MVP [SPARK-340]` (áp dụng P1-R1: `[NonController]` trên endpoint cấu hình PayOS Admin trả 404 rỗng, card FE Deferred, guide & collection còn 50 active Postman requests)
+3. `7e35e5d8` — `feat(policy): use named tenant and site dropdowns in effective policy simulation [SPARK-369]` (EX-06)
+4. `4a394fa5` — `chore(policy): merge latest develop into SPARK-340 [SPARK-340]` (đồng bộ với `origin/develop` `cbcd29d8`, giải quyết merge conflicts trên compose, PaymentService, OperationService, FE & tests)
+
+### Kết quả kiểm chứng sau merge được ghi nhận tại handover cho `4a394fa5`
+- `dotnet build SmartParking.slnx`: PASS (0 errors)
+- `PaymentService.Tests`: 502 passed, 0 failed
+- `OperationService.Tests`: 136 passed, 0 failed
+- `NotificationAuditService.Tests`: 271 passed, 0 failed
+- `FacilityService.Tests`: 252 passed, 0 failed
+- `npm --prefix FE run build`: PASS
+- Scoped FE & Postman Node tests: 37 passed, 0 failed
+- Vitest `spark340-integration-settings.test.tsx`: 8 passed, 0 failed
+
+### Đối soát 4 file dirty tại checkout ổ `D:` (28/11/2026)
+- `docs/04-testing/postman/SPARK-340-Admin-Platform-Policies-guide.md`: bỏ bản sửa header 23/11 ở local (đã lỗi thời so với bản P1-R1 tại `fc63535f` với 50 active requests).
+- `docs/04-testing/postman/SmartParking-FacilityStructure-SPARK-238.postman_collection.json`: tách vào git stash (`WIP: SPARK-238 postman structureData rename (excluded from SPARK-340)`), không đưa vào SPARK-340.
+- `ai/tasks/active/TASK-SPARK-340-SESSION-20261112.md` và `docs/04-testing/reports/SPARK-340-report.md`: giữ nguyên Sections lịch sử 23–24/11 và cập nhật trạng thái khớp `4a394fa5` + Draft PR #119.
+- Không có lần chạy Docker hay Newman mới nào được thực hiện trong lượt đối soát tài liệu này; live runtime/UAT trên cây đã merge và các mục mở (U19/SPARK-273, legacy `MISSING_BINDING`) vẫn giữ trạng thái chờ xác nhận trước khi ready-for-review/merge.
