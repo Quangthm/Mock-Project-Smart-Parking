@@ -41,3 +41,23 @@ The user approved B and authorized C. No production or test source changed. Upda
 Updated `docs/05-project-management/handoffs/SPARK-276-discovery-frontend.md` for Driver geolocation → historical → manual origin resolution, guest map, canonical request migration, filters/sorting/pagination, UI state distinctions, delayed-response precedence and real-slot SPARK-273 admission. Updated `docs/05-project-management/handoffs/SPARK-272-chatbot-search.md` to distinguish backend keyword/sort capability from unchanged chatbot parsing and distance-order checks. Updated `docs/04-testing/reports/SPARK-272-final-tester-handoff.md` to retain 109 original + six A + six B = **121 distinct passing automated tests**, with prior repeated regressions counted once. The B sandbox VSTest connection aborts are recorded separately from later successful isolated PostgreSQL tests.
 
 Documentation-only checks: both modified Postman JSON files parsed; the collection contains 32 requests, no duplicate names, no missing environment references and no malformed method/URL/event structure; the new relative Markdown links resolve; the public and private route strings matched source; `git diff --check` passed. No build, automated test, Postman execution, browser, chatbot or performance acceptance ran during C. These remain NOT RUN with the tester/frontend owners. Known limits remain independent Facility/Operations snapshots, non-authoritative general slot update timestamps, bounded catalogue/candidate reads and five-second deadline, unsupported motorcycle pooled count, no hypothetical claim for unlocated walk-ins, ranked cursor restarts, and historical fallback's current-publication requirement, no older-booking traversal and unmeasured large-history ordering cost. No deviation from approved C scope was required. A and B are accepted; C is complete for user review and manual acceptance handoff. No staging, commit, push, reset, rebase, merge, Jira or PR action was performed in C.
+
+## Unified availability AV-B — 28 November 2026
+
+AV-A accepted. Lead authorized the shared domain/mapping slice and focused tests at 6745319901b637eb938e06d3b58973c22748fb60. Initial index and tracked worktree clean, v0.1 and SPARK-273 v0.8 untracked. See decision record v0.2 for AV-17–19, the approved sequence and external evidence gates. Current public discovery remains on its existing fact coverage.
+
+### AV-B implementation and verification
+
+Extended the existing Operations evaluator and mapping, preserved the scalar discovery and guarded entry points, and added named-resource target/result types and deterministic regressions. Public CAR protection activation needs AV-C and AV-E1. Named motorcycle discovery needs a complete Facility universe. Pool membership, occupancy and release evidence remain open with the owners.
+
+Final validation commands from the repository root:
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-restore --nologo --filter "FullyQualifiedName~DiscoveryAvailabilityTests|FullyQualifiedName~ReservationPlateGuardTests|FullyQualifiedName~ReservationAdmissionBranchTests|FullyQualifiedName~LatePaidClaimReacquiresOriginalSlot"
+dotnet test tests/Services/SmartParking.FacilityService.Tests/SmartParking.FacilityService.Tests.csproj --no-restore --nologo --filter "FullyQualifiedName~ReservationAvailabilityTests|FullyQualifiedName~ReservationGateUseCaseTests|FullyQualifiedName~ReservationEvaluationCheckpointTests|FullyQualifiedName~ReservationFirstSliceRuleTests"
+git diff --check
+```
+
+Operations: 30 passed, 0 failed, 3 skipped. The skipped checks cover the guarded plate overlap/buffer and late paid reacquisition on PostgreSQL. SMARTPARK_QUOTE_TEST_DB was unset. Facility-hosted reservation domain, gate and evaluation suites: 64 passed, 0 failed, 0 skipped. Both focused projects built. During development, fixture writes to immutable terms failed compilation and were replaced with the production PrepareQuote factory. A precedence assertion initially expected a later slot conflict to outrank an earlier quota rejection. Separate same-boundary and cross-boundary cases now pass. Earlier runs are excluded from the final totals. Build output reported NU1900 audit connectivity, NU1903 AutoMapper advisories and existing CS9107 persistence-constructor warnings.
+
+Status: AV-B implementation complete, awaiting review. No staging or commit. No schema, producer, query, public endpoint, dependency, gate workflow, Payment or frontend changes. The original untracked SPARK-272 v0.1 and SPARK-273 v0.8 inputs remain intact. There were no database, broker, live acceptance or performance runs. Next step is lead review before AV-C.

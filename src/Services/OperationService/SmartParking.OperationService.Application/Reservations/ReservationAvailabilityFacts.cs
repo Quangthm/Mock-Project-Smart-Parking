@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.Reservations;
 
@@ -32,12 +33,39 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
             commitments, visits, unresolved, MaxReservationQuota, ct);
     }
 
+    // This entry point requires a tenant/site-scoped snapshot with protection lookahead.
+    // The current public discovery reader cannot supply that evidence yet.
+    public AvailabilityCalculation Calculate(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
+        bool inventoryComplete, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var (bookings, visits, unresolved, _) = BuildInputs(target.VehicleType, null, readAcceptedProtection: true);
+        return ReservationAvailability.Calculate(target, resources, bookings, visits, unresolved,
+            MaxReservationQuota, inventoryComplete, ct);
+    }
+
+    private static TimeSpan? AcceptedProtection(string? snapshot)
+    {
+        if (string.IsNullOrWhiteSpace(snapshot)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(snapshot);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Values", out var values) &&
+                values.ValueKind == JsonValueKind.Object && values.TryGetProperty("RESERVATION_PROTECTION_WINDOW", out var value) &&
+                value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var minutes) && minutes >= 0)
+                return TimeSpan.FromMinutes(minutes);
+        }
+        catch (JsonException) { /* A malformed historical snapshot leaves the accepted value unknown. */ }
+        return null;
+    }
+
     private (CapacityDemand[] Commitments, CapacityVisit[] Visits, CapacityAllocation[] Unresolved, CapacityDemand? Proposal)
-        BuildInputs(string? quotaCategory, ReservationRow? proposed)
+        BuildInputs(string? quotaCategory, ReservationRow? proposed, bool readAcceptedProtection = false)
     {
         var byReservation = Allocations.ToLookup(a => a.ReservationId);
         var bySession = Allocations.ToLookup(a => a.ParkingSessionId);
-        var sessions = Sessions.ToDictionary(s => s.Id);
+        var sessions = Sessions.Where(s => s.ExitTime is null).ToDictionary(s => s.Id);
         CapacityAllocation Interval(SlotAllocationRow allocation)
         {
             var observed = allocation.ParkingSessionId is Guid id && sessions.TryGetValue(id, out var session) &&
@@ -50,9 +78,10 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
         CapacityDemand Demand(ReservationRow row) => new(row.Id, row.ActiveClaimSlotId,
             row.ExpectedStartTime, row.ClaimEndTime ?? row.ExpectedEndTime,
             row.VehicleType == quotaCategory, row.VehicleType, byReservation[row.Id].Select(Interval).ToArray(),
-            row.TargetSlotId);
+            row.TargetSlotId, row.Status, readAcceptedProtection ? AcceptedProtection(row.AcceptedOperationalPolicySnapshot) : null,
+            row.HoldExpiresAt, row.CreatedAt);
         var commitments = Reservations.Select(Demand).ToArray();
-        var visits = Sessions.Select(s => new CapacityVisit(s.Id, s.ReservationId, s.CurrentSlotId, s.EntryTime,
+        var visits = sessions.Values.Select(s => new CapacityVisit(s.Id, s.ReservationId, s.CurrentSlotId, s.EntryTime,
             s.VehicleType, bySession[s.Id].Select(Interval).ToArray())).ToArray();
         var reservationIds = Reservations.Select(r => r.Id).ToHashSet();
         var unresolved = Allocations.Where(a =>
