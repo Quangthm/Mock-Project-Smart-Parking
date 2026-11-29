@@ -34,7 +34,7 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
         Rows<ParkingSessionRow>("parking_sessions", "f.exit_time IS NULL")
             .Select(v => new ParkingSessionRow { Id = v.Id, TenantId = v.TenantId, SiteId = v.SiteId,
                 ReservationId = v.ReservationId, EntryTime = v.EntryTime, CurrentSlotId = v.CurrentSlotId,
-                VehicleType = v.VehicleType, LocationScannedAt = v.LocationScannedAt });
+                VehicleType = v.VehicleType, SessionStatus = v.SessionStatus, LocationScannedAt = v.LocationScannedAt });
 
     internal IQueryable<SlotAllocationRow> Allocations() =>
         Rows<SlotAllocationRow>("slot_allocations", """
@@ -42,11 +42,15 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
             AND (f.allocated_start_time <= @point OR f.allocated_start_time < scope.until_at)
             """);
 
-    internal IQueryable<ReservationRow> Bookings((Guid Tenant, Guid Site, Guid Owner)[] owners, DateTimeOffset evaluated) =>
+    internal IQueryable<ReservationRow> Bookings((Guid Tenant, Guid Site, Guid Owner)[] owners, DateTimeOffset evaluated,
+        IReadOnlySet<(Guid Tenant, Guid Site, Guid Owner)>? unpinnedAdmissions = null) =>
         Rows<ReservationRow>("reservations", """
-            f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT') AND (
-                EXISTS (SELECT 1 FROM unnest(@owner_ids, @owner_tenants, @owner_sites) AS pin(id, tenant, site)
-                    WHERE pin.id = f.id AND pin.tenant = scope.tenant AND pin.site = scope.site) OR (
+            EXISTS (SELECT 1 FROM unnest(@owner_ids, @owner_tenants, @owner_sites, @unpinned)
+                AS pin(id, tenant, site, unpinned)
+                WHERE pin.id = f.id AND pin.tenant = scope.tenant AND pin.site = scope.site
+                AND (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT') OR
+                    pin.unpinned AND f.status='CANCELLED' AND f.active_claim_slot_id IS NULL))
+            OR (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT') AND
                     coalesce(f.claim_end_time, f.expected_end_time) > @point AND (
                         (f.status = 'PENDING_PAYMENT' AND
                             (f.hold_expires_at IS NULL OR f.hold_expires_at > @evaluated OR
@@ -66,11 +70,10 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
                             ELSE true END
                         ))
                     )
-                )
             )
             """, new("owner_ids", owners.Select(k => k.Owner).ToArray()),
             new("owner_tenants", owners.Select(k => k.Tenant).ToArray()), new("owner_sites", owners.Select(k => k.Site).ToArray()),
-            new("evaluated", evaluated))
+            new("unpinned", owners.Select(k => unpinnedAdmissions?.Contains(k) == true).ToArray()), new("evaluated", evaluated))
             .Select(r => new ReservationRow { Id = r.Id, TenantId = r.TenantId, SiteId = r.SiteId,
                 VehicleType = r.VehicleType, TargetSlotId = r.TargetSlotId, ActiveClaimSlotId = r.ActiveClaimSlotId,
                 ExpectedStartTime = r.ExpectedStartTime, ExpectedEndTime = r.ClaimEndTime ?? r.ExpectedEndTime,

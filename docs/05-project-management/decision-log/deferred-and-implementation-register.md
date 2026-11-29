@@ -303,3 +303,7 @@ The [ADR](../../02-architecture/architecture-decisions/authorization-freshness-a
 | SignalR scale-out | DEFERRED until scaling | Backplane/managed service or equivalent design when multiple instances require it. |
 
 Acceptance is [NOT RUN](../../04-testing/requirements-traceability/authorization-freshness-scenarios.md). Approved numeric policies are starter defaults, not measured SLOs; implementations document justified overrides and measured evidence.
+
+### AV-21 operational follow-up
+
+MVP headroom is advisory. The mandatory AV-E1b guard proposal is withdrawn. A future Operator warning, acknowledgement or override requires separate design approval. Turnaround fee treatment, grace periods and settlement remain open. Record actual parking independently. Allocation handles compatible recovery or definitive cancellation after a restriction or conflict. Wrong-parking fines require separate decisions on causation, legitimate earlier occupancy and unsuccessful recovery. No headroom value initiates these workflows. Negative public presentation and the Facility-composed resource view await contract review. [AV-21 decision](SPARK-272-Architecture-Decisions-v0.7.md)

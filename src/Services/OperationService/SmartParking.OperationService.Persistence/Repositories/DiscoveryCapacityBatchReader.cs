@@ -65,8 +65,17 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
         var visits = (await query.Sessions().ToArrayAsync(ct)).ToLookup(s => (s.TenantId, s.SiteId));
         var allocations = (await query.Allocations().ToArrayAsync(ct)).ToLookup(a => (a.TenantId, a.SiteId));
         var owners = allocations.SelectMany(g => g).Where(a => a.ReservationId.HasValue)
-            .Select(a => (a.TenantId, a.SiteId, a.ReservationId!.Value)).Distinct().ToArray();
-        var reservations = await query.Bookings(owners, at).ToArrayAsync(ct);
+            .Select(a => (a.TenantId, a.SiteId, Owner: a.ReservationId!.Value)).ToHashSet();
+        var unpinnedAdmissions = new HashSet<(Guid Tenant, Guid Site, Guid Owner)>();
+        if (category == "CAR" && point == at && requestedStay is null)
+        {
+            var unlocated = visits.SelectMany(g => g).Where(v => v.VehicleType == category &&
+                v.CurrentSlotId is null && v.ReservationId.HasValue);
+            unpinnedAdmissions.UnionWith(unlocated.Select(v => (v.TenantId, v.SiteId, v.ReservationId!.Value)));
+            unpinnedAdmissions.ExceptWith(owners);
+            owners.UnionWith(unpinnedAdmissions);
+        }
+        var reservations = await query.Bookings(owners.ToArray(), at, unpinnedAdmissions).ToArrayAsync(ct);
         var evidence = reservations.ToDictionary(r => r.Id, r => AcceptedProtectionEvidence.Read(r.AcceptedOperationalPolicySnapshot));
         var references = evidence.Values.Where(e => e.Window is null && e.Platform is not null && e.Site is not null)
             .SelectMany(e => new[] { e.Platform!.Id, e.Site!.Id }).Distinct().ToArray();

@@ -26,6 +26,7 @@ internal static class DiscoveryCapacitySnapshot
         var physicallyLocated = sessions.Where(v => v.CurrentSlotId is Guid slot && candidates.Contains(slot))
             .Select(v => v.CurrentSlotId!.Value);
         if (!scope.PhysicallyOccupied.SetEquals(physicallyLocated)) return null;
+        if (sessions.Select(v => v.Id).Distinct().Count() != sessions.Length) return null;
         var quota = limits.Length > 1 ? -1 : limits.SingleOrDefault()?.MaxReservationQuota;
         var windows = new Dictionary<(Guid, Guid), TimeSpan?>();
         var facts = new ReservationAvailabilityFacts(siteBookings, sessions, pins, quota)
@@ -35,6 +36,16 @@ internal static class DiscoveryCapacitySnapshot
         };
         var resources = state is { Active: false } ? scope.Resources.Select(r => r with { Eligible = false }).ToArray() : scope.Resources;
         var calculation = facts.Calculate(target, resources, scope.InventoryComplete, ct);
+        if (calculation.WalkInAdmissibleCount.HasValue && sessions.Any(v => v.CurrentSlotId is null && v.VehicleType == "CAR"))
+        {
+            // An excluded bay can hide occupation without contributing ordinary stock.
+            var located = sessions.Where(v => v.CurrentSlotId.HasValue).GroupBy(v => v.CurrentSlotId!.Value)
+                .Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
+            var uncertainLifecycle = sessions.Any(v => v.CurrentSlotId is null && v.VehicleType == "CAR" &&
+                v.SessionStatus is not ("ACTIVE" or "PENDING_PAYMENT" or "OVERSTAYED"));
+            if (uncertainLifecycle || scope.ExcludedWithPossibleOccupants?.IsSubsetOf(located) == false)
+                calculation = calculation with { WalkInAdmissibleCount = null };
+        }
         return allowed == false ? calculation with { BookableCount = 0 } : calculation;
     }
 }

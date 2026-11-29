@@ -20,6 +20,18 @@ public sealed class ParkingSearchProtectionTests
         Assert.Equal(2, host.Owners.CandidateCalls);
     }
 
+    [Fact]
+    public async Task SignedDeficitRemainsKnownZeroForPublicDiscovery()
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "known");
+        host.CapacitySource!.CountOverride = -2;
+        var items = (await host.Data(Path + "&sort=availability")).GetProperty("items");
+        var far = items.EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == ParkingSearchHttpTests.Far);
+        Assert.Equal(0, far.GetProperty("availability").GetProperty("availableCount").GetInt32());
+        Assert.Equal("fresh", far.GetProperty("fieldStatus").GetProperty("availability").GetProperty("freshness").GetString());
+        Assert.Empty((await host.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
+    }
+
     [QuoteDatabaseFact]
     public async Task PublicCarCountUsesAcceptedProtectionAndKeepsEarlierStaysBookable()
     {

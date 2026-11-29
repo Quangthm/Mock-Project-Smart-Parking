@@ -187,7 +187,9 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 var eligible = item.Slots.Where(s => s.Outcome == "ELIGIBLE").ToArray();
                 scopes.Add(new(item.TenantId, site.SiteId, version, evidence.AsOf,
                     eligible.Select(s => new NamedCapacityResource(s.SlotId, ["CAR"])).ToArray(),
-                    eligible.Where(s => s.PhysicalState == "OCCUPIED").Select(s => s.SlotId).ToHashSet(), true));
+                    eligible.Where(s => s.PhysicalState == "OCCUPIED").Select(s => s.SlotId).ToHashSet(), true,
+                    item.Slots.Where(s => s.Outcome == "INELIGIBLE" && s.PhysicalState != "AVAILABLE")
+                        .Select(s => s.SlotId).ToHashSet()));
             }
             if (scopes.Count == 0) return counts;
             var stay = filter.StartAt is { } start ? new ReservationInterval(start, filter.EndAt!.Value) : null;
@@ -199,6 +201,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                     read.ConfigurationVersion != scope.ConfigurationVersion || read.FacilityObservedAt != scope.FacilityObservedAt ||
                     read.EvaluatedAt == default) throw DiscoveryFailure.Unavailable();
                 var count = stay is null ? read.Calculation?.WalkInAdmissibleCount : read.Calculation?.BookableCount;
+                if (stay is null && count < 0) count = 0; // Driver discovery retains its nonnegative wire contract.
                 var now = clock.GetUtcNow();
                 var fresh = Fresh(read.FacilityObservedAt, now) && Fresh(read.EvaluatedAt, now);
                 counts.Add(scope.SiteId, new(kind, fresh ? count : null, read.EvaluatedAt,

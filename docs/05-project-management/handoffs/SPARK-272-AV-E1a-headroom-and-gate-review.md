@@ -1,6 +1,8 @@
 # SPARK-272 AV-E1a | Walk-in headroom and gate enforcement review
 
-**Disposition.** Current advisory CAR search uses AV-20 for supported named inventory. The gate writer still needs separately reviewed enforcement. The [v0.6 decision record](../decision-log/SPARK-272-Architecture-Decisions-v0.6.md) contains the lead approvals and historical baseline. This handoff records implementation evidence. AV-D1 remains at its Facility dependency, AV-D2 remains deferred and AV-E2 has not started.
+**Historical checkpoint.** The following verification and gate proposal record AV-20 at the time of delivery. [AV-21](../decision-log/SPARK-272-Architecture-Decisions-v0.7.md) supersedes the clamp, blanket unlocated uncertainty and mandatory gate proposal. MVP admission is advisory.
+
+**Disposition at AV-E1a.** Current advisory CAR search uses AV-20 for supported named inventory. The gate writer still needs separately reviewed enforcement. The [v0.6 decision record](../decision-log/SPARK-272-Architecture-Decisions-v0.6.md) contains the lead approvals and historical baseline. This handoff records implementation evidence. AV-D1 remains at its Facility dependency, AV-D2 remains deferred and AV-E2 has not started.
 
 **Git baseline.** Branch `feature/SPARK-272-driver-view-parking-information-and-availability`, HEAD `416f243a73a8df9aaba68f17c1348abd0934a6e0`, one ahead of local upstream `origin/feature/SPARK-272-driver-view-parking-information-and-availability` at `11c5882d9485c82e3175875acc643c34126ea140`. The index and tracked worktree were clean. The supplied v0.6 was already untracked. A separate untracked SPARK-244 PR105 Facility/3D handoff appeared during verification. Both belong outside the proposed staging list below.
 

@@ -17,7 +17,7 @@ public sealed class DiscoveryCapacityBatchTests
     private readonly Guid bay = Guid.NewGuid();
 
     private DiscoveryCapacityScope Scope() => new(tenant, site, Guid.NewGuid(), At.AddSeconds(-2),
-        [new(bay, ["CAR", "MOTORCYCLE"])], new HashSet<Guid>(), true);
+        [new(bay, ["CAR"])], new HashSet<Guid>(), true);
 
     private static ReservationDbContext Context(string? connection = null) => new(new DbContextOptionsBuilder<ReservationDbContext>()
         .UseNpgsql(connection ?? "Host=localhost;Database=unused").Options);
@@ -128,6 +128,29 @@ public sealed class DiscoveryCapacityBatchTests
         Assert.Null(Read(occupied, [visit]));
     }
 
+    [Fact]
+    public void UnlocatedCountingRequiresScopeLifecycleAndIdentifiablePhysicalOccupation()
+    {
+        var scope = Scope() with { Resources = [new(bay, ["CAR"])] };
+        var visitor = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = At.AddMinutes(-1),
+            TenantId = tenant, SiteId = site, VehicleType = "CAR", SessionStatus = "ACTIVE" };
+        AvailabilityCalculation? Read(DiscoveryCapacityScope input, params ParkingSessionRow[] visits) =>
+            DiscoveryCapacitySnapshot.Calculate(input, new("CAR", At, At, null), true, null, false,
+                [], [], visits, [], new Dictionary<Guid, AcceptedProtectionEvidence>(), new Dictionary<Guid, OperationalPolicyRow>(), default);
+        Assert.Equal(0, Read(scope, visitor)?.WalkInAdmissibleCount);
+        Assert.Null(Read(scope, visitor, visitor));
+        Assert.Null(Read(scope with { PhysicallyOccupied = new HashSet<Guid> { bay } }, visitor));
+        var excludedBay = Guid.NewGuid();
+        var excluded = scope with { ExcludedWithPossibleOccupants = new HashSet<Guid> { excludedBay } };
+        Assert.Equal(1, Read(excluded, visitor)?.GenerallyAvailableCount);
+        Assert.Null(Read(excluded, visitor)?.WalkInAdmissibleCount);
+        var located = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = At.AddMinutes(-3),
+            TenantId = tenant, SiteId = site, VehicleType = "CAR", CurrentSlotId = excludedBay, SessionStatus = "ACTIVE" };
+        Assert.Equal(0, Read(excluded, visitor, located)?.WalkInAdmissibleCount);
+        visitor.SessionStatus = "COMPLETED";
+        Assert.Null(Read(scope, visitor)?.WalkInAdmissibleCount);
+    }
+
     [Theory]
     [InlineData(-1, 57)]
     [InlineData(0, 56)]
@@ -169,10 +192,11 @@ public sealed class DiscoveryCapacityBatchTests
         uncertain.AcceptedOperationalPolicySnapshot = """{"Values":{"RESERVATION_PROTECTION_WINDOW":"invalid"}}""";
         var tail = Row("PARKING", at.AddHours(-1), at);
         var terminal = Row("COMPLETED", live.ExpectedStartTime, live.ExpectedEndTime);
+        var cancelled = Row("CANCELLED", live.ExpectedStartTime, live.ExpectedEndTime);
         var allocation = new SlotAllocationRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site, SlotId = bay,
             ReservationId = tail.Id, AllocatedStartTime = at.AddMinutes(-30), AllocatedEndTime = at.AddHours(1),
             AllocationStatus = "RESERVED", CreatedAt = at.AddMinutes(-35) };
-        db.AddRange(live, expired, missingH, uncertain, tail, terminal);
+        db.AddRange(live, expired, missingH, uncertain, tail, terminal, cancelled);
         await db.SaveChangesAsync();
         db.Add(allocation);
         await db.SaveChangesAsync();
@@ -182,6 +206,10 @@ public sealed class DiscoveryCapacityBatchTests
         var bookings = await query.Bookings([(tenant, site, pin.ReservationId!.Value)], at).ToArrayAsync();
         Assert.True(new HashSet<Guid> { live.Id, missingH.Id, uncertain.Id, tail.Id }.SetEquals(bookings.Select(r => r.Id)));
         Assert.DoesNotContain(await query.Bookings([(Guid.NewGuid(), site, tail.Id)], at).ToArrayAsync(), r => r.Id == tail.Id);
+        var released = (tenant, site, cancelled.Id);
+        Assert.DoesNotContain(await query.Bookings([released], at).ToArrayAsync(), r => r.Id == cancelled.Id);
+        Assert.Contains(await query.Bookings([released], at, new HashSet<(Guid, Guid, Guid)> { released }).ToArrayAsync(),
+            r => r.Id == cancelled.Id);
         var after = new DiscoveryFactBatchQuery(db, [Scope()], allocation.AllocatedEndTime, [allocation.AllocatedEndTime]);
         Assert.Empty(await after.Allocations().ToArrayAsync());
         Assert.Empty(db.ChangeTracker.Entries());

@@ -59,7 +59,7 @@ public static class ReservationAvailability
                 ? DateTimeOffset.MaxValue : target.EvaluatedAt.ToUniversalTime().Add(validity);
         var point = target.TargetAt;
         var headroom = stay is null && point == target.EvaluatedAt && target.VehicleType == "CAR"
-            ? new WalkInProtectionHeadroom(candidates, visits.Any(v => v.Slot is null)) : null;
+            ? new WalkInProtectionHeadroom(candidates, visits, point) : null;
         SlotAvailabilityAtInstant State(DateTimeOffset at, DateTimeOffset holdDecisionAt) => ObserveAt(null, holdDecisionAt, at,
             at == target.EvaluatedAt ? null : horizon, true, bookings, visits, unresolved, ct,
             target.VehicleType, headroom);
@@ -163,6 +163,18 @@ public static class ReservationAvailability
             var effective = (booking.Allocations ?? []).Where(a => a.ActiveAt(at)).ToArray();
             var qualifies = completeLifecycleFacts ? booking.LiveAtDecision(evaluatedAt) : true;
             var countsQuota = completeLifecycleFacts ? booking.Category == category : booking.CountsQuota;
+            bool? protection = completeLifecycleFacts && booking.ConfirmedEntitlement
+                ? booking.AdvanceProtectionAt(at) : false;
+            // Only a proven release, or a known claim outside its window, leaves a linked
+            // unlocated entrant independently consuming capacity.
+            var released = booking.Status == "CANCELLED" && booking.Slot is null;
+            if (headroom is not null && countsQuota && effective.Length == 0 &&
+                (released || booking.ConfirmedEntitlement && !live && protection == false))
+            {
+                var arrivals = linked[booking.Id].ToArray();
+                if (arrivals.Length == 1 && !arrivals[0].Inconsistent && arrivals[0].Visit.Category == category)
+                    headroom.ObserveUnrepresentedVisit(arrivals[0].Visit);
+            }
             if (qualifies != true)
             {
                 if (qualifies is null && live)
@@ -173,8 +185,6 @@ public static class ReservationAvailability
                 }
                 continue;
             }
-            bool? protection = completeLifecycleFacts && booking.ConfirmedEntitlement
-                ? booking.AdvanceProtectionAt(at) : false;
             if (live && booking.EffectiveSlot.HasValue && countsQuota) state.QuotaUsage++;
             if (completeLifecycleFacts && booking.Status == "PENDING_PAYMENT" && at < booking.End &&
                 booking.EffectiveSlot is Guid held) state.Pending.Add(held);
@@ -213,17 +223,20 @@ public static class ReservationAvailability
                 attached.Length > 1 || attached.Length == 1 && (observed.Inconsistent ||
                 observed.Visit.Category != booking.Category || observed.Slot.HasValue && slot.HasValue && observed.Slot != slot);
 
-            if (headroom is not null && protection != false)
+            if (headroom is not null && booking.ConfirmedEntitlement && (live || effective.Length > 0 || protection != false))
             {
                 if (slot is Guid protectedSlot)
                 {
                     var occupants = occupantsBySlot[protectedSlot];
                     var independent = occupants.Any(o => o.Visit.ReservationId != booking.Id);
-                    var identityUncertain = inconsistent || state.Uncertain.Contains(protectedSlot) ||
+                    var conflictingAdmission = attached.Length == 1 && observed.Visit.Slot is null &&
+                        effective.Any(a => a.SessionId.HasValue && a.SessionId != observed.Visit.Id);
+                    var identityUncertain = inconsistent || conflictingAdmission || state.Uncertain.Contains(protectedSlot) ||
                         (booking.Status == "PARKING" && independent && attached.Length == 0) ||
                         effective.Any(a => a.Status == "OCCUPIED" && (attached.Length != 1 ||
                             observed.Visit.Id != a.SessionId || observed.Visit.Slot != protectedSlot));
-                    headroom.Observe(protectedSlot, protection, countsQuota, independent, identityUncertain);
+                    headroom.ObserveClaim(protectedSlot, booking, attached.Length == 1 ? observed.Visit : null,
+                        identityUncertain, independent, protection);
                 }
                 else if (countsQuota) headroom.MissingLocation();
             }

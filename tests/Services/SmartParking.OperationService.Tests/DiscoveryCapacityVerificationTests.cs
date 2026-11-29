@@ -24,6 +24,167 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
         DateTimeOffset.UtcNow, [new(Guid.NewGuid(), ["CAR"])], new HashSet<Guid>(), true);
 
     [QuoteDatabaseFact]
+    public async Task PostgresAv21LinkedAdmissions()
+    {
+        await using var db = Context();
+        var reader = new DiscoveryCapacityBatchReader(db);
+        var scope = Scope() with { Resources = Enumerable.Range(0, 5)
+            .Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"])).ToArray() };
+        var slot = scope.Resources.First().SlotId;
+        var now = DateTimeOffset.UtcNow;
+        var empty = new HashSet<Guid>();
+        var occupied = new HashSet<Guid> { slot };
+        ParkingSessionRow Admit(string category = "CAR", Guid? owner = null) => new()
+        {
+            Id = Guid.NewGuid(), TenantId = scope.TenantId, SiteId = scope.SiteId, ReservationId = owner,
+            VehicleType = category, SessionStatus = "ACTIVE", EntryTime = now.AddMinutes(-1), CreatedAt = now
+        };
+        ReservationRow Book(DiscoveryCapacityScope ownerScope, int hoursAhead) => new()
+        {
+            Id = Guid.NewGuid(), TenantId = ownerScope.TenantId, SiteId = ownerScope.SiteId, AccountId = Guid.NewGuid(),
+            TargetSlotId = slot, ActiveClaimSlotId = slot, VehicleType = "CAR", Status = "CONFIRMED", CreatedAt = now,
+            ExpectedStartTime = now.AddHours(hoursAhead), ExpectedEndTime = now.AddHours(hoursAhead + 1),
+            AcceptedOperationalPolicySnapshot = """{"Values":{"RESERVATION_PROTECTION_WINDOW":240}}"""
+        };
+        async Task Check(int? general, int? signed)
+        {
+            await db.SaveChangesAsync();
+            var result = Assert.Single(await reader.ReadAsync([scope], "CAR", null, null, default));
+            Assert.NotNull(result.Calculation);
+            Assert.Equal(general, result.Calculation.GenerallyAvailableCount);
+            Assert.Equal(signed, result.Calculation.WalkInAdmissibleCount);
+            Assert.Equal(scope.PhysicallyOccupied.Contains(slot),
+                result.Calculation.Resources.Single(r => r.SlotId == slot).ActuallyOccupied);
+        }
+        await Check(5, 5);
+        var bike = Admit("MOTORCYCLE");
+        db.Add(bike);
+        await Check(5, 5);
+        var car = Admit();
+        db.Add(car);
+        await Check(5, 4);
+        var excluded = Guid.NewGuid();
+        scope = scope with { ExcludedWithPossibleOccupants = new HashSet<Guid> { excluded } };
+        await Check(5, null);
+        bike.RecordSlotScan(excluded, now);
+        await Check(5, 4);
+        car.RecordSlotScan(slot, now);
+        scope = scope with { PhysicallyOccupied = occupied };
+        await Check(4, 4);
+        var booking = Book(scope, 2);
+        db.Add(booking);
+        await Check(4, 3);
+        var arrivals = Enumerable.Range(0, 3).Select(_ => Admit()).ToList();
+        db.AddRange(arrivals);
+        await Check(4, 0);
+        var fourth = Admit();
+        db.Add(fourth);
+        await Check(4, -1);
+        foreach (var arrival in arrivals.Append(fourth).Append(car)) arrival.RecordDeparture(now, null);
+        scope = scope with { PhysicallyOccupied = empty };
+        await Check(4, 4);
+
+        var linked = Admit(owner: booking.Id);
+        db.Add(linked);
+        await Check(4, 4);
+        // A still-confirmed owner beyond lookahead can explain an admission without blocking its future bay now.
+        booking.ExpectedStartTime = now.AddHours(8);
+        booking.ExpectedEndTime = now.AddHours(9);
+        await Check(5, 4);
+        var point = DateTimeOffset.UtcNow;
+        var query = new DiscoveryFactBatchQuery(db, [scope], point, [point]);
+        var key = (scope.TenantId, scope.SiteId, booking.Id);
+        var admittedOwners = new HashSet<(Guid, Guid, Guid)> { key };
+        Assert.Empty(await query.Bookings([], point).ToListAsync());
+        Assert.Equal(booking.Id, (await query.Bookings([key], point, admittedOwners).SingleAsync()).Id);
+
+        // Only the accepted site revision inherited the platform duration at acceptance.
+        var platform = await db.Set<OperationalPolicyRow>().AsNoTracking().SingleAsync(p => p.IsActive && p.SiteId == null);
+        var historical = new OperationalPolicyRow { Id = Guid.NewGuid(), TenantId = scope.TenantId,
+            SiteId = scope.SiteId, Version = 1, IsActive = false, ArrivalLateToleranceEnabled = false,
+            CreatedAt = now.AddDays(-1), EffectiveFrom = now.AddDays(-1), UpdatedAt = now.AddTicks(10),
+            EffectiveUntil = now.AddTicks(10) };
+        db.Add(historical);
+        string References(int version) => JsonSerializer.Serialize(new { Platform = new { platform.Id, platform.Version },
+            Site = new { historical.Id, Version = version } });
+        booking.ExpectedStartTime = now.AddHours(2);
+        booking.ExpectedEndTime = now.AddHours(3);
+        booking.AcceptedOperationalPolicySnapshot = References(1);
+        await Check(4, 4);
+        booking.AcceptedOperationalPolicySnapshot = References(2);
+        await Check(null, null);
+
+        booking.Status = "CANCELLED";
+        booking.ActiveClaimSlotId = null;
+        await Check(5, 4);
+        Assert.Empty(await query.Bookings([], point).ToListAsync());
+        Assert.Equal("CANCELLED", (await query.Bookings([key], point, admittedOwners).SingleAsync()).Status);
+        // The FK admits only real owners. A foreign owner is unresolvable for this site even when it exists.
+        foreach (var foreignScope in new[] { scope with { TenantId = Guid.NewGuid() }, scope with { SiteId = Guid.NewGuid() } })
+        {
+            var foreign = Book(foreignScope, 8);
+            db.Add(foreign);
+            await db.SaveChangesAsync();
+            linked.ReservationId = foreign.Id;
+            await Check(5, null);
+        }
+        linked.RecordDeparture(now, null);
+        await Check(5, 5);
+    }
+
+    [QuoteDatabaseFact]
+    public async Task PostgresAv21LinkedOwnerOverflow()
+    {
+        await using var db = Context();
+        var full = Scope();
+        var free = Scope();
+        var slot = full.Resources.Single().SlotId;
+        var reader = new DiscoveryCapacityBatchReader(db);
+        var window = """{"Values":{"RESERVATION_PROTECTION_WINDOW":240}}""";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO reservations(tenant_id,site_id,account_id,target_slot_id,vehicle_type,status,
+                expected_start_time,expected_end_time,accepted_operational_policy_snapshot)
+            SELECT {full.TenantId},{full.SiteId},gen_random_uuid(),{slot},'CAR','CONFIRMED',
+                now() + interval '1 hour' + i * interval '1 second',
+                now() + interval '1 hour' + (i + 1) * interval '1 second',CAST({window} AS jsonb)
+            FROM generate_series(1,2048) i
+            """);
+        var owner = new ReservationRow { Id = Guid.NewGuid(), TenantId = full.TenantId, SiteId = full.SiteId,
+            AccountId = Guid.NewGuid(), TargetSlotId = slot, Status = "CANCELLED", VehicleType = "CAR",
+            ExpectedStartTime = DateTimeOffset.UtcNow.AddDays(-2), ExpectedEndTime = DateTimeOffset.UtcNow.AddDays(-1),
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-3) };
+        db.Add(owner);
+        await db.SaveChangesAsync();
+        async Task Check(bool overflow)
+        {
+            var results = await reader.ReadAsync([full, free], "CAR", null, null, default);
+            Assert.Equal(full.SiteId, results[0].SiteId);
+            if (overflow) Assert.Null(results[0].Calculation);
+            else
+            {
+                Assert.Equal(0, results[0].Calculation?.GenerallyAvailableCount);
+                Assert.Equal(0, results[0].Calculation?.WalkInAdmissibleCount);
+            }
+            Assert.Equal(free.SiteId, results[1].SiteId);
+            Assert.Equal(1, results[1].Calculation?.GenerallyAvailableCount);
+            Assert.Equal(1, results[1].Calculation?.WalkInAdmissibleCount);
+        }
+        await Check(false);
+        db.Add(new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = full.TenantId, SiteId = full.SiteId,
+            ReservationId = owner.Id, VehicleType = "CAR", SessionStatus = "ACTIVE",
+            EntryTime = DateTimeOffset.UtcNow.AddMinutes(-1) });
+        await db.SaveChangesAsync();
+        var at = DateTimeOffset.UtcNow;
+        var query = new DiscoveryFactBatchQuery(db, [full], at, [at]);
+        var key = (full.TenantId, full.SiteId, owner.Id);
+        Assert.Equal(2048, await query.Bookings([], at).CountAsync());
+        var withOwner = await query.Bookings([key], at, new HashSet<(Guid, Guid, Guid)> { key }).ToListAsync();
+        Assert.Equal(2049, withOwner.Count);
+        Assert.Contains(withOwner, b => b.Id == owner.Id);
+        await Check(true);
+    }
+
+    [QuoteDatabaseFact]
     public async Task PostgresBoundsEachFactFamilyBeforeMaterializationAndIsolatesOverflow()
     {
         await using var db = Context();

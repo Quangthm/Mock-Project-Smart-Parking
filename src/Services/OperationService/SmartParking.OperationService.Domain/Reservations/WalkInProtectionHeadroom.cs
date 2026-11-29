@@ -1,43 +1,82 @@
 namespace SmartParking.OperationService.Domain.Reservations;
 
-// Used only at the actual evaluation instant for current named-CAR discovery.
-internal sealed class WalkInProtectionHeadroom(IReadOnlyCollection<NamedCapacityResource> candidates, bool hasUnlocatedVisit)
+// Request-local accounting at the actual evaluation instant for named CAR inventory.
+internal sealed class WalkInProtectionHeadroom
 {
-    private readonly HashSet<Guid> supplied = candidates.Select(r => r.SlotId).ToHashSet();
-    private readonly HashSet<Guid> ordinary = candidates.Where(r => r.Eligible == true && !r.FixedBackup)
-        .Select(r => r.SlotId).ToHashSet();
+    private readonly HashSet<Guid> ordinary;
     private readonly HashSet<Guid> affected = [];
-    private bool indeterminate = hasUnlocatedVisit;
+    private readonly HashSet<Guid> unresolvedAdmissions = [];
+    private readonly HashSet<Guid> representedBays = [];
+    private readonly Dictionary<Guid, List<CapacityDemand>> claimsByBay = [];
+    private int independentAdmissions;
+    private bool indeterminate;
+
+    public WalkInProtectionHeadroom(IReadOnlyCollection<NamedCapacityResource> candidates,
+        IReadOnlyList<CapacityVisit> visits, DateTimeOffset at)
+    {
+        ordinary = candidates.Where(r => r.Eligible == true && !r.FixedBackup).Select(r => r.SlotId).ToHashSet();
+        indeterminate = candidates.Any(r => r.CompatibleCategories.Any(category => category != "CAR"));
+        var ids = new HashSet<Guid>();
+        foreach (var visit in visits)
+        {
+            if (visit.Id == Guid.Empty || !ids.Add(visit.Id)) indeterminate = true;
+            if (visit.Slot.HasValue || visit.Category == "MOTORCYCLE") continue;
+            if (visit.Category != "CAR" || visit.Allocations?.Any(a =>
+                a.ActiveAt(at) && (a.Status == "OCCUPIED" || a.ReservationId != visit.ReservationId ||
+                    a.SessionId != visit.Id || !visit.ReservationId.HasValue)) == true)
+                indeterminate = true;
+            else if (visit.ReservationId.HasValue) unresolvedAdmissions.Add(visit.Id);
+            else independentAdmissions++;
+        }
+    }
+
+    public void ObserveUnrepresentedVisit(CapacityVisit visit)
+    {
+        if (unresolvedAdmissions.Remove(visit.Id)) independentAdmissions++;
+    }
 
     public void MissingLocation() => indeterminate = true;
 
-    public void Observe(Guid slot, bool? protection, bool sameCategory, bool independentOccupant, bool inconsistent)
+    public void ObserveClaim(Guid slot, CapacityDemand booking, CapacityVisit? linkedVisit, bool inconsistent,
+        bool independentOccupant, bool? protection)
     {
-        // Discovery supplies eligible candidates only. A protected CAR bay outside that
-        // snapshot lacks reconciled physical evidence for the headroom decision.
-        if (!supplied.Contains(slot))
+        if (booking.Category != "CAR")
         {
-            if (sameCategory) indeterminate = true;
+            if (ordinary.Contains(slot)) indeterminate = true;
             return;
         }
-        if (!independentOccupant && !inconsistent) return;
-        if (inconsistent || protection is null || !sameCategory || !ordinary.Contains(slot))
+        if (inconsistent || !ordinary.Contains(slot))
         {
             indeterminate = true;
             return;
         }
 
-        // One independently affected ordinary bay establishes at least one deduction.
-        // The policy for multiple unfulfilled protections on that same bay is unresolved.
-        if (!affected.Add(slot)) indeterminate = true;
+        if (!claimsByBay.TryGetValue(slot, out var claims)) claimsByBay.Add(slot, claims = []);
+        claims.Add(booking);
+        if (independentOccupant && protection is null) indeterminate = true;
+        if (independentOccupant && protection == true) affected.Add(slot);
+
+        // A linked unlocated entrant may already consume the named entitlement or its
+        // recovery headroom. Require a distinct, evidenced unit before removing it from U.
+        if (linkedVisit is { Slot: null } && (protection == true || !independentOccupant) &&
+            representedBays.Add(slot))
+            unresolvedAdmissions.Remove(linkedVisit.Id);
     }
 
     public int? Count(int? distinct, HashSet<Guid> uncertainSlots)
     {
-        if (distinct is not int available) return null;
-        // Later claims can reveal a contradictory allocation on a bay seen earlier.
-        var certainDeductions = affected.Count(slot => !uncertainSlots.Contains(slot));
-        if (available <= certainDeductions) return 0;
-        return indeterminate || certainDeductions != affected.Count ? null : available - certainDeductions;
+        if (distinct is null || indeterminate || unresolvedAdmissions.Count != 0 ||
+            affected.Overlaps(uncertainSlots)) return null;
+        foreach (var claims in claimsByBay.Values)
+        {
+            if (claims.Count < 2) continue;
+            DateTimeOffset? previousEnd = null;
+            foreach (var claim in claims.OrderBy(c => c.Start))
+            {
+                if (previousEnd > claim.Start) return null;
+                previousEnd = claim.End;
+            }
+        }
+        return distinct - affected.Count - independentAdmissions;
     }
 }

@@ -2,7 +2,7 @@
 
 This is an integration requirement, not a claim that the guest or Driver map has shipped. SPARK-272 delivers the backend reads. Replace the legacy `/parking-lots` integration in `FE/src/lib/driverDiscoveryApi.ts` with Operations `GET /api/parking-search`; retain the project's existing HTTP, session and authentication conventions. See [the canonical contract](../../03-design/api/SPARK-272-parking-search.md).
 
-Display current CAR `availableCount` as ordinary walk-in headroom and retain null for unknown. A resource view may show more available bays. Use each bay’s own overlay and the backend aggregate as supplied. An extra protection deduction has no corresponding colored bay. Interval counts still describe the requested stay.
+Display current CAR `availableCount` as ordinary walk-in headroom and retain null for unknown. A resource view may show more available bays. Use each bay’s own overlay and the backend aggregate as supplied. An extra protection deduction has no corresponding colored bay. Interval counts still describe the requested stay. Under AV-21 the Driver value floors known signed headroom at zero. Only a future authorized Operator projection may expose the signed deficit. Facility must bind model membership, exclusive category, owner observation time and ordinary inventory to the same published revision before composing a selected-site view. Floor selection affects display rows only.
 
 ## Driver origin and first search
 

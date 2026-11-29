@@ -462,7 +462,7 @@ function Show-Ledger($Ledger, [string]$Evidence) {
     Write-Host 'Provider-shaped references are synthetic. Use only local Payment reads for these references.'
 }
 
-function Get-LedgerAvailability($Slots,$Stay,$Evaluated,$Projection,$Claims,$Visits,$Quota) {
+function Get-LedgerAvailability($Slots,$Stay,$Evaluated,$Projection,$Claims,$Visits,$Quota,[switch]$Distinct) {
     $resources = [SmartParking.OperationService.Domain.Reservations.NamedCapacityResource[]]@(
         foreach ($id in $Slots) {
             [SmartParking.OperationService.Domain.Reservations.NamedCapacityResource]::new($id,[string[]]@('CAR'),$true,$false)
@@ -474,6 +474,7 @@ function Get-LedgerAvailability($Slots,$Stay,$Evaluated,$Projection,$Claims,$Vis
     $result = [SmartParking.OperationService.Domain.Reservations.ReservationAvailability]::Calculate(
         $target,$resources,$Claims,$Visits,$empty,$Quota,$true,[Threading.CancellationToken]::None)
     if ($Stay) { return $result.BookableCount }
+    if ($Distinct) { return $result.GenerallyAvailableCount }
     return $result.WalkInAdmissibleCount
 }
 
@@ -548,7 +549,7 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
         }
         foreach ($row in $open.Where({$_.site_id -eq $site.id})) {
             $visits.Add([SmartParking.OperationService.Domain.Reservations.CapacityVisit]::new(
-                $row.id,$row.reservation_id,$row.current_slot_id,$row.entry_time,'CAR',$null))
+                $row.id,$row.reservation_id,$row.current_slot_id,$row.entry_time,$row.vehicle_type,$null))
         }
         $candidates = [guid[]]@($site.floors.slots.Where({!$_.backup}).id)
         $interval = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($at.AddHours(5),$at.AddHours(6))
@@ -559,7 +560,7 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
         $protection = $Ledger.scenarios.Where({$_.site -eq $site.code -and $_.label -eq 'protection-window'})
         if ($protection.Count) {
             $p = $protection[0]
-            if ((Get-LedgerAvailability @($p.slot) $null $at $null $claims $visits $null) -ne 0) {
+            if ((Get-LedgerAvailability @($p.slot) $null $at $null $claims $visits $null -Distinct) -ne 0) {
                 throw 'Confirmed advance protection must exclude the empty bay from current general availability.'
             }
             $both = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($p.start.AddMinutes(-15),$p.start.AddMinutes(15))
@@ -572,7 +573,16 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
         if ($site.n -eq '05' -and ($null -ne $nowCount -or $null -eq $laterCount)) {
             throw 'Incorrect-slot evidence should make current availability unknown while the mismatch is relevant.'
         }
-        if ($site.n -eq '04' -and $laterCount -ne 0) { throw 'Expected a quota-limited first round at MVP-04.' }
+        if ($site.n -eq '04') {
+            $unlocated = @($open.Where({$_.site_id -eq $site.id -and !$_.current_slot_id}))
+            $distinct = Get-LedgerAvailability $candidates $null $at $null $claims $visits $null -Distinct
+            if ($unlocated.Count -ne 1 -or $unlocated[0].vehicle_type -ne 'CAR' -or
+                $unlocated[0].session_status -ne 'ACTIVE' -or $unlocated[0].reservation_id -or
+                $Ledger.slot_allocations.Where({$_['parking_session_id'] -eq $unlocated[0].id}).Count -or
+                $distinct -ne 43 -or $nowCount -ne 42 -or $laterCount -ne 0) {
+                throw 'MVP-04 requires 43 distinct bays, one independent unlocated CAR, 42 walk-in headroom and zero stay quota.'
+            }
+        }
         $Ledger.availability[$site.id] = "current=$($nowCount ?? 'unknown') T+5h=$($laterCount ?? 'unknown')"
         foreach ($row in $claims | Where-Object {$_.Start -gt $at}) {
             $decision = $evaluator::Evaluate($row,$claims,$visits,$commercial.quota,$at,$projection,$null,$ct)

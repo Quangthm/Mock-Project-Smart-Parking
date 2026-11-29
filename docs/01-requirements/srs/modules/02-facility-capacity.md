@@ -103,7 +103,7 @@ Show connectivity, last observation and errors to assigned Operator and read-onl
 **Actors:** Driver, Operator, Owner  
 **Stories:** US-D03, US-O03
 
-Report compatible category capacity, distinct unavailable units/claims, pending-payment holds, confirmed reservations and actual occupancy separately. Pending payment blocks incompatible claims but is not counted as confirmed reserved capacity. Union overlapping occupied/protected/backup coverage rather than subtracting it twice. For current named CAR discovery, distinct resource availability counts each unavailable bay once. Walk-in headroom separately retains one additional ordinary compatible unit when an unrelated vehicle occupies a protected bay and the confirmed claimant remains unfulfilled. Existing fixed backup does not offset that deduction. A verified departure or release of the entitlement ends that conflict. A fulfilling visit linked to the same entitlement consumes no additional unit. Whole-stay compatibility and commercial quota are evaluated independently.
+Report compatible category capacity, distinct unavailable units/claims, pending-payment holds, confirmed reservations and actual occupancy separately. Pending payment blocks incompatible claims but is not counted as confirmed reserved capacity. Union overlapping occupied/protected/backup coverage rather than subtracting it twice. For current named CAR inventory, count distinct generally available bays as G. Signed ordinary headroom is W = G - R - U. R counts each effective occupied bay once when an independent occupant leaves one or more successively protected entitlements unfulfilled. Fixed backup never offsets R. U counts independently admitted compatible vehicles whose consumption is still unrepresented. Correlate actual sessions, effective claims and scans across entry, location changes and verified departure. Preserve uncertainty for material conflicts even with G equal to zero. Interval compatibility and commercial quota remain independent. MVP registered slots have one vehicle category each.
 
 ### FR-CAP-03
 
@@ -135,7 +135,7 @@ Convert a fulfilled reservation claim to actual occupancy once. A pre-existing `
 **Actors:** Driver, Operator  
 **Stories:** US-O01, US-O02, US-O03
 
-Reject ordinary walk-in admission if actual compatible space is unavailable. Reserved and monthly arrivals still require safe accommodation; no paid right permits impossible entry or automatic displacement. An available-only monthly pass holds no space outside the lot.
+Ordinary headroom advises the authorized Operator. Physical entry can be permitted for turnaround at zero, negative or unknown headroom, subject to independent identity, closure and safety controls. Reserved and monthly arrivals still require safe accommodation; no paid right permits impossible entry or automatic displacement. An available-only monthly pass holds no space outside the lot.
 
 ### FR-CAP-07
 

@@ -44,7 +44,7 @@ Identify by permitted ticket/QR, recognition evidence or authorized manual verif
 **Actors:** Operator, Driver  
 **Stories:** US-O01
 
-Ordinary intake must verify actual compatible accommodation and AV-20 protection headroom under the admission guard. An admitted vehicle awaiting its scan consumes accommodation once through entry, location and departure. The public discovery value is advisory. The current intake writer still requires separate implementation and concurrency verification for this safeguard. Walk-in intake does not require a customer account. Entry is subject to lot physical authorization and current capacity/operational conditions; an Operator may refuse entry when applicable capacity is unavailable.
+The Operator retains authorized discretion over ordinary entry, including turnaround, when headroom is zero, negative or unknown. An admitted unlocated session consumes one compatible unit when independently evidenced. A later scan transfers that accounting to observed occupation. Verified departure ends the consumption. Entry grants no parking entitlement. Existing authorization, identity, duplicate-session, closure, emergency, physical safety and lifecycle safeguards apply. MVP requires no headroom rejection or acknowledgement.
 
 ### FR-GATE-03
 

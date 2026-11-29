@@ -95,3 +95,124 @@ Both corrective slices passed their shared gate. The scoped Operations group pas
 ## 29 November 2026 — internal AV-C implementation ready for architecture review
 
 Both corrective gates passed and the internal AV-C batch reader is implemented. Final focused runs built both projects. Operations passed 43 with three new disposable database skips. Facility passed 54 with zero skips. The internal current fixture drops from 57 to 56 at protection start and preserves the earlier stay. Public search still uses the scalar adapter. See v0.3 for file inventory, exact test commands, historical database limitations, technical row bounds, source-derived query counts and the AV-E1 handoff. The working tree is unstaged.
+
+## 29 November 2026 — AV-E1a.1 submitted for review
+
+Branch `feature/SPARK-272-driver-view-parking-information-and-availability` and its local origin tracking ref both point at `e2cc2e513e5c4c50b1441d3c2f05de3f1efd79b2`. The starting index and tracked worktree were clean. The lead-supplied v0.7 decision record was untracked. AV-E1a is committed. The earlier AV-20 handoff retains its original fixtures and historical gate proposal.
+
+AV-21 calculates signed W = G - R - U only for current named CAR capacity. Each independently occupied effective protected bay contributes at most one R across compatible successive bookings. Overlapping commercial stays on a relevant effective bay can invalidate W. An independent admitted CAR consumes one unit until identified accommodation, scan or departure. The evaluator uses reservation, allocation, session and category evidence internally. A confirmed linked admission before protection can independently consume capacity. Definitive cancellation with a released claim and no active pin also removes the entitlement as an explanation for that vehicle. Missing owners and contradictory correlations remain unknown even at G=0. The public handler floors known W to zero only for Driver presentation, retaining known closure and unknown. Facility, frontend, gate and reservation writers have no implementation changes.
+
+### Verification
+
+These commands built their affected test projects using restored dependencies. The Operations and search groups ran without a database connection. The results below are per group.
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo --filter "FullyQualifiedName~DiscoveryAvailabilityTests|FullyQualifiedName~DiscoveryCapacityBatchTests|FullyQualifiedName~DiscoveryCapacitySnapshotTests|FullyQualifiedName~DiscoveryCapacityVerificationTests|FullyQualifiedName~ReservationAdmissionBranchTests|FullyQualifiedName~ReservationPlateGuardTests|FullyQualifiedName~LatePaidClaimReacquiresOriginalSlot"
+dotnet test tests/Services/SmartParking.UserService.Tests --no-restore --nologo --filter FullyQualifiedName~ParkingSearch
+dotnet test tests/Services/SmartParking.FacilityService.Tests --no-restore --nologo --filter "FullyQualifiedName~ReservationAvailabilityTests|FullyQualifiedName~ReservationGateUseCaseTests"
+dotnet test tests/Services/SmartParking.IoTService.Tests --no-restore --nologo --filter FullyQualifiedName~SearchOwnerValidationTests
+./scripts/seed-mvp-data.ps1 -Preview -ReferenceTime '2026-11-28T10:00:00Z'
+git diff --check
+git diff --cached --name-only
+git status --short --branch --untracked-files=all
+```
+
+| Group | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Operations domain, retrieval, admission and plate | 63 | 0 | 12 |
+| Public search HTTP | 49 | 0 | 1 |
+| Facility-hosted reservation and gate regressions | 49 | 0 | 0 |
+| Chatbot owner response | 9 | 0 | 0 |
+
+The Postman collection parsed and Node compiled all 50 event scripts. The historical 57-bay PostgreSQL/HTTP result remains at its previous verification level. The changed booking predicate and cancellation lookup have provider command and compilation coverage. Their real PostgreSQL execution, installed MVP, manual Postman and live client verification remain open. NU1900 audit connectivity warnings occurred. Source inspection shows the same bounded fact query families and repeatable-read transaction. The current reader can include more owner rows and invoke existing conditional historical recovery when their evidence requires it. The earlier sparse current measurement was six SELECTs at 1, 10 and 100 sites. There is no new load or memory measurement.
+
+The verified offline preview at T gives current 43, 56, 39, 42, unknown for MVP-01 through MVP-05. The T+5h interval gives 45, 4, 2, 0, 4. MVP-04 has G=43, R=0 and one active unlocated CAR with a unique open plate, no reservation and no allocation. The physical ledger attributes every seeded occupied ID to a scan. Its interval zero is quota-limited. A single-bay seed check now reads G for that bay. Interim seed checks exposed the earlier site-W/single-bay confusion and an optional allocation-session key under PowerShell strict mode. Both were corrected before the final preview.
+
+### Revised AV-E2 disposition
+
+Use the existing `DiscoveryCapacityResult.Calculation` and its `ResourceAvailability` rows as the internal seam. Do not introduce an unused result/mapper pair. The smallest next Operations slice, once Facility provides an agreed sample manifest, is to extend `DiscoveryCapacityScope.cs` to distinguish complete ordinary and visible membership, adapt `DiscoveryCapacitySnapshot.cs` at the existing batched caller, and exercise it in `DiscoveryCapacityBatchTests.cs`. Verify that adding visible exclusions and filtering floors preserve same-evidence site totals, including null and signed W. No private transport or client implementation is approved. Keep actual and projected occupation, protected/allocated/commercial/unpaid facts, backup, eligibility, reconciliation, known/null overlays and whole-stay results independent.
+
+Facility should attest exclusive category, publication-to-asset and ID mapping, complete visible and ordinary membership, physical freshness, temporal restrictions and redaction. Its current CAR compatibility predicate can accept multi-category declarations. Facility composes an authorized selected-site layout using one bounded Operations read and joins by registered ID and proven revision. Frontend selects current/point/stay, discards stale or mismatched responses, uses independent presentation channels, and reads G, current W or interval B for the applicable purpose. An authorized Operator may eventually receive signed W. Public disclosure remains provisional. Mandatory AV-E1b is withdrawn. Turnaround finances, warning/acknowledgement, recovery, fines and settlement are separate work. Named motorcycle evidence and pooled capacity remain deferred.
+
+### Proposed staging inventory
+
+```text
+ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md
+docs/01-requirements/business-rules/02-facility-capacity.md
+docs/01-requirements/srs/modules/02-facility-capacity.md
+docs/01-requirements/srs/modules/03-discovery-visualization.md
+docs/01-requirements/srs/modules/04-reservations-allocation.md
+docs/01-requirements/srs/modules/05-sessions-operations.md
+docs/03-design/api/SPARK-272-parking-search.md
+docs/04-testing/postman/SPARK-272-Parking-Search.postman_collection.json
+docs/04-testing/postman/SPARK-272-manual-test-guide.md
+docs/05-project-management/decision-log/deferred-and-implementation-register.md
+docs/05-project-management/handoffs/SPARK-272-AV-E1a-headroom-and-gate-review.md
+docs/05-project-management/handoffs/SPARK-276-discovery-frontend.md
+scripts/seed-mvp-data.ps1
+src/Services/OperationService/SmartParking.OperationService.Application/Discovery/DiscoveryCapacityScope.cs
+src/Services/OperationService/SmartParking.OperationService.Application/Discovery/ParkingSearchHandler.cs
+src/Services/OperationService/SmartParking.OperationService.Domain/Reservations/ReservationAvailability.cs
+src/Services/OperationService/SmartParking.OperationService.Domain/Reservations/WalkInProtectionHeadroom.cs
+src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs
+src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacitySnapshot.cs
+src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryFactBatchQuery.cs
+tests/Services/SmartParking.OperationService.Tests/DiscoveryAvailabilityTests.cs
+tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacityBatchTests.cs
+tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacityVerificationTests.cs
+tests/Services/SmartParking.UserService.Tests/ParkingSearchProtectionTests.cs
+```
+
+The supplied `docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.7.md` is separate lead-authored input, available for inclusion by the lead. No files staged or committed.
+
+Proposed commit summary: `fix(discovery): calculate signed current CAR headroom [SPARK-272]`
+
+Proposed body: Deduplicate compatible protected entitlements by effective occupied bay and reconcile independent admitted sessions across scans and releases. Preserve signed operational headroom, the nonnegative Driver projection and commercial reservation semantics. Align fixtures, seed expectations and advisory gate guidance with AV-21.
+
+## AV-E1a.1 PostgreSQL closure gate — submitted for lead acceptance
+
+The lead authorized exactly one temporary PostgreSQL instance and two focused fixtures. Before this gate HEAD and its local origin tracking ref were both `e2cc2e513e5c4c50b1441d3c2f05de3f1efd79b2` on `feature/SPARK-272-driver-view-parking-information-and-availability`. The index was empty, 23 tracked AV-E1a.1 files had unstaged changes, and the supplied v0.7 decision was untracked.
+
+### Isolation and setup
+
+Used the existing local `postgres:16-alpine` image `sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139`, with `--pull=never`, `--tmpfs /var/lib/postgresql/data`, and Docker-assigned `-p 127.0.0.1::5432`. Container `spark272-ave1a1-pg-c12e1075ae19` had ID `7b5898109f645067ac590267f1cae73b8beac25c4514e2e2d3a65fa9fe38da17`. Checked image, ID, name, running state, loopback binding `127.0.0.1:51857`, tmpfs, TCP readiness, and `SELECT current_database()` returning `spark272_ave1a1_gate` before initialization. Loaded `scripts/database/microservices/03b-reservation-operations-service-db.sql`, then `scripts/database/seeds/03b-reservation-policy-defaults.sql`, through container-local `psql -X -q -v ON_ERROR_STOP=1`. Scoped the generated password and `SMARTPARK_QUOTE_TEST_DB` to disposable processes, restoring their previous environment values in finally blocks.
+
+### Executed tests
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo --filter 'FullyQualifiedName~DiscoveryCapacityBatchTests.Postgres|FullyQualifiedName~DiscoveryCapacityVerificationTests.Postgres|FullyQualifiedName~DiscoveryCapacitySnapshotTests.FacilityPhysicalStateAndLocatedSessionMustAgreeForExactCount|FullyQualifiedName~DiscoveryCapacitySnapshotTests.ReaderUsesOneReadOnlySnapshotWhileAnotherWriterCommitsQuota|FullyQualifiedName~DiscoveryCapacitySnapshotTests.IntervalLoadsClaimsInProspectiveBufferAndLeavesWriterReadsGuarded|FullyQualifiedName~ReservationPlateGuardTests.SameSiteOverlapsSerializeAndPhysicalVisitsDoNotCreateReservationConflicts|FullyQualifiedName~ReservationPlateGuardTests.PlatePredicateUsesAcceptedBufferAndStopsCountingUnpaidHoldAtH|FullyQualifiedName~QuoteBookingDatabaseTests.LatePaidClaimReacquiresOriginalSlot' --logger 'console;verbosity=normal'
+dotnet test tests/Services/SmartParking.UserService.Tests --no-restore --nologo --filter 'FullyQualifiedName~ParkingSearchProtectionTests.PublicCarCountUsesAcceptedProtectionAndKeepsEarlierStaysBookable' --logger 'console;verbosity=normal'
+```
+
+| Group and methods | Previously skipped passed | New passed | Failed | Skipped |
+|---|---:|---:|---:|---:|
+| DiscoveryCapacityBatchTests — PostgresFiltersCommercialHoldsAndKeepsUncertainProtectionAndFiniteOwners, PostgresUsesOneSnapshotAcrossTwoSitesWhilePhysicalStateChanges, PostgresReadsAcceptedLookaheadAndIsolatesTwoTenantsAndPhysicalEvidence | 3 | 0 | 0 | 0 |
+| DiscoveryCapacitySnapshotTests — FacilityPhysicalStateAndLocatedSessionMustAgreeForExactCount, ReaderUsesOneReadOnlySnapshotWhileAnotherWriterCommitsQuota, IntervalLoadsClaimsInProspectiveBufferAndLeavesWriterReadsGuarded | 3 | 0 | 0 | 0 |
+| DiscoveryCapacityVerificationTests — PostgresBoundsEachFactFamilyBeforeMaterializationAndIsolatesOverflow, PostgresHistoricalProtectionAndMissingEvidenceStayWithinOwnerScope, PostgresCurrentBatchCommandCountsAcrossRepresentativeSizes, PostgresAv21LinkedAdmissions, PostgresAv21LinkedOwnerOverflow | 3 | 2 | 0 | 0 |
+| ReservationPlateGuardTests — SameSiteOverlapsSerializeAndPhysicalVisitsDoNotCreateReservationConflicts, PlatePredicateUsesAcceptedBufferAndStopsCountingUnpaidHoldAtH | 2 | 0 | 0 | 0 |
+| QuoteBookingDatabaseTests — LatePaidClaimReacquiresOriginalSlot | 1 | 0 | 0 | 0 |
+| ParkingSearchProtectionTests — PublicCarCountUsesAcceptedProtectionAndKeepsEarlierStaysBookable | 1 | 0 | 0 | 0 |
+
+Operations selected 14 and public HTTP selected one. All passed on the first configured run. No production corrective change was required. The builds emitted NU1900 audit-feed connectivity warnings and NU1902/NU1903 package advisories for MessagePack, AutoMapper and SignalR.StackExchangeRedis. The public test host logged malformed-token diagnostics during successful anonymous endpoint assertions.
+
+### PostgreSQL evidence
+
+The new admission fixture writes real reservations, sessions and a historical policy revision and calls DiscoveryCapacityBatchReader.ReadAsync for each state. Direct booking reads exclude the eight-hour-ahead reservation on the ordinary four-hour window and select its exact ID when it owns an admitted session. The reader returns G=5/U=1/W=4. The corresponding cancelled owner is absent without the admitted-owner key and selected as CANCELLED with the key. It contributes no claim, leaving G=5/U=1/W=4. An in-window linked entrant gives G=4/R=0/U=0/W=4. A valid historical reference recovers that same result. A missing revision makes G and W unknown. Independent foreign-tenant and foreign-site owners each leave G=5 and W unknown. PostgreSQL enforces a reservation FK on parking sessions, so a dangling owner ID remains covered by the earlier domain test. No constraint was disabled.
+
+Five empty bays give W=5. An unlocated motorcycle leaves W=5. Adding an independent unlocated CAR gives G=5/R=0/U=1/W=4. A possibly occupied excluded bay leaves G=5 and W unknown until its occupant is identified. Locating the motorcycle on that excluded bay restores W=4. Scanning the CAR onto an ordinary bay gives G=4/R=0/U=0/W=4. An independent protected claim on that bay gives G=4/R=1/U=0/W=3. Three further independent CARs give W=0 and four give W=-1. Verified departures leave the empty protected bay excluded, G=4/W=4. R and U are determined from the controlled facts; the canonical result exposes G, W and resource rows.
+
+At 2,048 successive protected bookings on one bay, the read is complete and returns G=0/W=0. The ordinary query still selects 2,048 after one unlocated admission, while the linked-owner query selects 2,049 including the cancelled owner. The reader suppresses the overflowing site's calculation; the control site returns G=1/W=1 in both batches. The existing PostgreSQL regression observed six SELECTs for each sparse current batch of 1, 10 and 100 sites. The isolation fixture also verified a read-only repeatable-read transaction across a concurrent writer commit. Loaded latency and peak memory remain unmeasured.
+
+Real Operations PostgreSQL plus synthetic Facility/Payment responses produced 57 outside protection, then 56 with empty protection, 55 with independent occupation, and 56 on departure during protection. Earlier and zero-buffer adjacent stays gave 57. A one-minute overlap gave 56. Missing accepted evidence gave null and availableOnly excluded the result. Guarded plate, buffer, hold-deadline, interval and late reacquisition cases passed. Prior domain signed -2, successive-entitlement deduplication, public deficit-flooring, ranking/cursor and chatbot tests retain their recorded verification levels. MVP-04 W=42 remains offline evidence. No installed environment or manual acceptance was exercised.
+
+### Cleanup and disposition
+
+Removed only the captured container ID and confirmed it absent. All 27 pre-existing container IDs, names and states and the 47 pre-existing volume names matched the before-run inventory. The test connection variable was unset after execution. All schema and test writes targeted the disposable database.
+
+The gate changed only `tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacityVerificationTests.cs` (two PostgreSQL fixtures) and this session (evidence and staging inventory). The combined proposed staging list above now includes the verification file. The final index is empty with 24 modified tracked files. The lead-supplied v0.7 decision remains untracked. An additional untracked file, docs/05-project-management/handoffs/SPARK-272-AI-Chatbot-Architecture-Handoff.md, appeared during the gate. This gate did not create or edit it and excludes it from the staging proposal. No Git mutation or external task update was performed.
+
+Proposed commit summary: `fix(discovery): calculate signed current CAR headroom [SPARK-272]`
+
+Proposed body: Deduplicate protection by effective occupied bay and account for independently admitted vehicles across scans, releases and departure. Preserve the public nonnegative projection and guarded reservation semantics. Verify linked-owner retrieval, scoped overflow, historical policy and the public protection lifecycle against disposable PostgreSQL.
+
+AV-E2a is ready for lead review once Facility provides the membership and revision evidence described above. Reuse DiscoveryCapacityResult.Calculation, extend DiscoveryCapacityScope.cs for distinct ordinary and visible membership, adapt DiscoveryCapacitySnapshot.cs and cover that boundary in DiscoveryCapacityBatchTests.cs. Adding visual rows or filtering floors preserves same-evidence site totals. New authoritative evidence may resolve uncertainty. Implementation and transport remain pending.
