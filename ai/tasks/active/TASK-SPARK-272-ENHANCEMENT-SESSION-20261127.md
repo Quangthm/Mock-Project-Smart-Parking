@@ -1,5 +1,11 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 29 November 2026 — AV-E1 accepted, AV-D1 blocked on Facility evidence
+
+At entry the feature branch and its origin tracking ref both pointed to `11c5882d9485c82e3175875acc643c34126ea140`. The index and worktree were clean. Facility production source has no delta since AV-A. Its candidate route validates CAR, filters CAR publications and compatibility, and supplies no guarantee that named bays exhaust site/category motorcycle stock. Operations already supports category-aware internal named calculations. The public motorcycle inventory count remains unknown where coverage is unproven; the existing published-closure zero is independent. No production code changed.
+
+Two existing Operations category regressions and two public motorcycle HTTP regressions passed with zero failures or skips. No database or live stack ran for this checkpoint. The [v0.5 architecture continuation](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.5.md) records the source history, commands, performance limits and proposed staging inventory. The [Facility teammate handoff](../../../docs/05-project-management/handoffs/SPARK-272-AV-D1-facility-motorcycle-evidence.md) defines the owner guarantee, acceptance cases, proposed consumer sequence and independent AV-E2 decisions. Next action is Facility contract review and an AV-E2 scope/identity/freshness review for named CAR output. AV-D2 remains deferred.
+
 ## 29 November 2026 — AV-C gate closed and AV-E1 ready for architecture review
 
 Both AV-B corrections were accepted. The initial database gate exposed an invalid session status in its concurrent test writer. The lead authorized the disposable PostgreSQL instance and the one-field fixture correction. The corrected nine-case gate passed, including both plate guards and late-payment reacquisition. Three additional database fixtures verified the per-site row limit, revision recovery, and current batch query counts. Public CAR search now uses the authoritative batch evaluator. The controlled HTTP fixture gave 56 generally available slots under protection and all 57 for an earlier compatible stay. The previous scalar result, readers, and count entry points were retired. The seed preview now uses the shared calculation.
