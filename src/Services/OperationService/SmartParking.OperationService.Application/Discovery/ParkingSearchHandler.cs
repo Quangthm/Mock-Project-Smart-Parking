@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.OperationService.Domain.Reservations;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Globalization;
@@ -7,7 +8,7 @@ using System.Text;
 namespace SmartParking.OperationService.Application.Discovery;
 
 public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCursors cursors,
-    TimeProvider clock, DiscoveryPolicy policy, IDiscoveryCapacityReader capacity) : IRequestHandler<SearchParking, SearchPage>
+    TimeProvider clock, DiscoveryPolicy policy, IDiscoveryCapacityBatchReader capacity) : IRequestHandler<SearchParking, SearchPage>
 {
     public async Task<SearchPage> Handle(SearchParking request, CancellationToken ct)
     {
@@ -158,6 +159,8 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         if (requested.Length > 0)
         {
             var evidence = await owners.Candidates(requested, filter, at, ct);
+            var scopes = new List<DiscoveryCapacityScope>(requested.Length);
+            var kind = filter.StartAt is null ? "current" : "interval";
             var slotsInBatch = 0;
             if (evidence.AsOf == default || evidence.At != at || evidence.StartAt != filter.StartAt ||
                 evidence.EndAt != filter.EndAt || evidence.Items?.Length != requested.Length)
@@ -174,22 +177,31 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                         slot.Outcome == "DEPENDENCY_UNAVAILABLE" && item.Complete ||
                         slot.Outcome == "ELIGIBLE" && slot.PhysicalState is not ("AVAILABLE" or "OCCUPIED"))
                         throw DiscoveryFailure.Unavailable();
-                var kind = filter.StartAt is null ? "current" : "interval";
                 facilityTimes.Add(site.SiteId, evidence.AsOf);
-                DateTimeOffset? stamp = null;
-                int? count = null;
-                if (item.Complete && Fresh(evidence.AsOf, clock.GetUtcNow()))
+                var fresh = Fresh(evidence.AsOf, clock.GetUtcNow());
+                if (!item.Complete || !fresh)
                 {
-                    var eligible = item.Slots.Where(s => s.Outcome == "ELIGIBLE").ToArray();
-                    var read = await capacity.ReadCarsAsync(item.TenantId, site.SiteId, eligible.Select(s => s.SlotId).ToArray(),
-                        filter.StartAt is {} start ? new(start, filter.EndAt!.Value) : null, ct,
-                        eligible.Where(s => s.PhysicalState == "OCCUPIED").Select(s => s.SlotId).ToHashSet());
-                    if (read.AsOf == default) throw DiscoveryFailure.Unavailable();
-                    stamp = read.AsOf;
-                    count = read.AvailableCount;
+                    counts.Add(site.SiteId, new(kind, null, null, fresh ? "unknown" : "stale"));
+                    continue;
                 }
-                var fresh = Fresh(evidence.AsOf, clock.GetUtcNow()) && (stamp == null || Fresh(stamp.Value, clock.GetUtcNow()));
-                counts.Add(site.SiteId, new(kind, fresh ? count : null, stamp,
+                var eligible = item.Slots.Where(s => s.Outcome == "ELIGIBLE").ToArray();
+                scopes.Add(new(item.TenantId, site.SiteId, version, evidence.AsOf,
+                    eligible.Select(s => new NamedCapacityResource(s.SlotId, ["CAR"])).ToArray(),
+                    eligible.Where(s => s.PhysicalState == "OCCUPIED").Select(s => s.SlotId).ToHashSet(), true));
+            }
+            if (scopes.Count == 0) return counts;
+            var stay = filter.StartAt is { } start ? new ReservationInterval(start, filter.EndAt!.Value) : null;
+            var reads = await capacity.ReadAsync(scopes, "CAR", null, stay, ct);
+            if (reads.Count != scopes.Count) throw DiscoveryFailure.Unavailable();
+            foreach (var (scope, read) in scopes.Zip(reads))
+            {
+                if (read.SiteId != scope.SiteId || read.TenantId != scope.TenantId ||
+                    read.ConfigurationVersion != scope.ConfigurationVersion || read.FacilityObservedAt != scope.FacilityObservedAt ||
+                    read.EvaluatedAt == default) throw DiscoveryFailure.Unavailable();
+                var count = stay is null ? read.Calculation?.GenerallyAvailableCount : read.Calculation?.BookableCount;
+                var now = clock.GetUtcNow();
+                var fresh = Fresh(read.FacilityObservedAt, now) && Fresh(read.EvaluatedAt, now);
+                counts.Add(scope.SiteId, new(kind, fresh ? count : null, read.EvaluatedAt,
                     !fresh ? "stale" : count is null ? "unknown" : null));
             }
         }

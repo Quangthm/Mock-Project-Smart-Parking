@@ -4,7 +4,7 @@ The canonical discovery route is `GET /api/parking-search` on Operations. Its au
 
 For reproducible requests using the five prepared MVP sites, see the [SPARK-272 manual rehearsal guide](../../04-testing/postman/SPARK-272-manual-test-guide.md). It includes the seeded coordinates, radius and ranking examples, and offline expectations for current and interval availability.
 
-The [implementation register](../../05-project-management/decision-log/deferred-and-implementation-register.md#mvp-seed-production-follow-ups--28-november-2026) tracks outstanding reservation protection, occupancy projection and Payment site-binding work.
+The [implementation register](../../05-project-management/decision-log/deferred-and-implementation-register.md#mvp-seed-production-follow-ups--28-november-2026) records the historical seed findings and related follow-ups. The current CAR protection correction is described below.
 
 ## Query
 
@@ -46,9 +46,9 @@ Distance continuation retains its distance/site-ID keyset behavior while re-eval
 
 ## Availability and pricing
 
-Current CAR availability counts compatible, eligible, registered named slots at the evaluation instant using Facility physical state and Operations effective commitments, allocations, and located sessions. It does not apply advance quota, prospective buffer, or future occupancy projection.
+Current CAR availability counts compatible, eligible, registered named slots at the evaluation instant using Facility physical state and Operations effective commitments, allocations, and located sessions. A confirmed entitlement removes its slot from general availability at its accepted protection-start instant, including equality. Operations uses the accepted protection duration or an authoritative historical revision covering acceptance. A live unpaid hold keeps its commercial commitment until its deadline. Current counts use actual occupation and omit interval quota, prospective buffer and future projection.
 
-Interval CAR availability requires Facility eligibility, compatibility, and maintenance coverage for the requested half-open stay `[S,E)`. Operations checks named-slot conflicts and applicable commercial reservation quota over `[S,E+B)`, where `B` is the site's `INTER_BOOKING_BUFFER`. It applies the shared SPARK-273 occupancy projection. No active quota adds no commercial cap. Active zero quota yields zero advance capacity. An unlocated walk-in creates no hypothetical named-slot claim.
+Interval CAR availability requires Facility eligibility, compatibility, and maintenance coverage for the requested half-open stay `[S,E)`. Operations checks named-slot conflicts and applicable commercial reservation quota over `[S,E+B)`, where `B` is the site's `INTER_BOOKING_BUFFER`. It applies the shared SPARK-273 occupancy projection and each existing commitment’s accepted buffered end. A general advance-protection window leaves an earlier, non-overlapping commercial stay compatible when the other constraints permit. No active quota adds no commercial cap. Active zero quota yields zero advance capacity. An unlocated walk-in creates no hypothetical named-slot claim.
 
 Maintenance beginning exactly at `E` does not overlap Facility's stay check. A competing reservation beginning at `E` conflicts when `B > 0`; a competing reservation beginning at `E+B` does not. Payment supplies the current tariff (`kind=tariff`, `billingUnit=hour`) or an estimate for `[S,E)` (`kind=estimate`, `billingUnit=total`). Search creates no quote or Payment order.
 
@@ -68,7 +68,7 @@ Select a real slot through an authoritative slot read before booking. Preserve t
 
 Operations calls `POST /internal/discovery/v1/slot-candidates:read` with its existing service JWT and `discovery:slot-candidates:read` permission. The body contains 1–100 distinct `sites[{siteId,configurationVersion}]`, `vehicleType:"CAR"`, UTC `at`, and optional UTC `startAt/endAt` for the requested stay. The body limit is 32 KiB. The reply has `success`, `traceId`, and `data{asOf,at,startAt,endAt,items}`. Each item contains verified `siteId`, `tenantId`, `configurationVersion`, `complete`, and slots with `slotId`, `outcome`, `physicalState`, and `slotUpdatedAt`. A complete empty list establishes zero candidates. Indeterminate evidence sets `complete=false`. A changed publication returns 409 `SEARCH_CHANGED`. Conflicting attribution or more than 2,048 registered slots in a batch fails instead of returning a partial list. This private evidence does not enter the public response.
 
-Facility and Operations observe independent snapshots. Large batch latency under the five-second public deadline has not been measured.
+Facility and Operations observe independent snapshots. For each eligible CAR batch, Operations evaluates complete scopes together in a read-only repeatable-read transaction. Material policy uncertainty, conflicting physical evidence, a structure-edit hold, or overflow of the discovery fact limit yields a nullable count for the affected site. The provisional 2,048-row bound applies separately to sessions, allocations and reservations per tenant/site. Large batch latency under the five-second public deadline has not been measured.
 
 ## Historical booking origin
 

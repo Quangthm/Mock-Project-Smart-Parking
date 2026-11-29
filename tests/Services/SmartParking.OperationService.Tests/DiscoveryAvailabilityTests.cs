@@ -9,6 +9,14 @@ public sealed class DiscoveryAvailabilityTests
     private static readonly DateTimeOffset Now = new(2026, 11, 27, 8, 0, 0, TimeSpan.Zero);
     private static readonly ReservationInterval Stay = new(Now.AddHours(1), Now.AddHours(2));
 
+    private static int? Count(ReservationAvailabilityFacts facts, Guid[] slots, ReservationInterval? stay,
+        DateTimeOffset at, TimeSpan projection, CancellationToken ct)
+    {
+        var result = facts.Calculate(new("CAR", at, stay?.Start ?? at, projection, stay),
+            slots.Select(id => new NamedCapacityResource(id, ["CAR"])).ToArray(), true, ct);
+        return stay is null ? result.GenerallyAvailableCount : result.BookableCount;
+    }
+
     [Theory]
     [InlineData(null, 3)]
     [InlineData(0, 0)]
@@ -22,12 +30,12 @@ public sealed class DiscoveryAvailabilityTests
         ReservationRow Claim(DateTimeOffset start, DateTimeOffset end, string category = "CAR") => new()
         {
             Id = Guid.NewGuid(), TargetSlotId = Guid.NewGuid(), VehicleType = category,
-            ExpectedStartTime = start, ExpectedEndTime = end
+            ExpectedStartTime = start, ExpectedEndTime = end, Status = "CONFIRMED"
         };
         var first = Claim(Stay.Start, middle.AddMinutes(1));
         var facts = new ReservationAvailabilityFacts([first, Claim(middle, buffered.End),
             Claim(Stay.Start, buffered.End, "MOTORCYCLE"), Claim(buffered.End, buffered.End.AddHours(1))], [], [], quota);
-        Assert.Equal(expected, facts.CountAvailableCars(free, buffered, Now, TimeSpan.Zero, default));
+        Assert.Equal(expected, Count(facts, free, buffered, Now, TimeSpan.Zero, default));
     }
 
     [Fact]
@@ -38,8 +46,8 @@ public sealed class DiscoveryAvailabilityTests
         var middle = Stay.Start.AddMinutes(30);
         CapacityDemand[] bookings = [new(Guid.NewGuid(), first, Stay.Start, middle),
             new(Guid.NewGuid(), second, middle, Stay.End)];
-        Assert.Equal(0, ReservationAvailability.CountAvailable([first, second], Stay, Now,
-            TimeSpan.Zero, bookings, [], [], null, default));
+        Assert.Equal(0, ReservationAvailability.Calculate(new("CAR", Now, Stay.Start, TimeSpan.Zero, Stay),
+            [new(first, ["CAR"]), new(second, ["CAR"])], bookings, [], [], null, true, default).BookableCount);
     }
 
     [Fact]
@@ -51,9 +59,9 @@ public sealed class DiscoveryAvailabilityTests
             VehicleType = "CAR", CurrentSlotId = located, LocationScannedAt = Now.AddMinutes(-1) };
         var unlocated = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = Now, VehicleType = "CAR" };
         var facts = new ReservationAvailabilityFacts([], [visit, unlocated], [], 0);
-        Assert.Equal(1, facts.CountAvailableCars([located, free], null, Now, TimeSpan.Zero, default));
-        Assert.Equal(0, facts.CountAvailableCars([located, free], Stay, Now, TimeSpan.Zero, default));
-        Assert.Equal(2, (facts with { MaxReservationQuota = null }).CountAvailableCars(
+        Assert.Equal(1, Count(facts, [located, free], null, Now, TimeSpan.Zero, default));
+        Assert.Equal(0, Count(facts, [located, free], Stay, Now, TimeSpan.Zero, default));
+        Assert.Equal(2, Count(facts with { MaxReservationQuota = null },
             [located, free], Stay, Now, TimeSpan.FromMinutes(20), default));
         Assert.Null(visit.ExitTime);
     }
@@ -66,8 +74,8 @@ public sealed class DiscoveryAvailabilityTests
         var facts = new ReservationAvailabilityFacts([], [], [new SlotAllocationRow {
             Id = Guid.NewGuid(), SlotId = slot, AllocationStatus = "RESERVED",
             AllocatedStartTime = Stay.Start, AllocatedEndTime = Stay.End }], null);
-        Assert.Null(facts.CountAvailableCars([slot, other], Stay, Now, TimeSpan.Zero, default));
-        Assert.Equal(1, facts.CountAvailableCars([other], Stay, Now, TimeSpan.Zero, default));
+        Assert.Null(Count(facts, [slot, other], Stay, Now, TimeSpan.Zero, default));
+        Assert.Equal(1, Count(facts, [other], Stay, Now, TimeSpan.Zero, default));
     }
 
     [Fact]
@@ -75,8 +83,8 @@ public sealed class DiscoveryAvailabilityTests
     {
         var slot = Guid.NewGuid();
         var facts = new ReservationAvailabilityFacts([], [], [], null);
-        Assert.Throws<ArgumentException>(() => facts.CountAvailableCars([slot, slot], Stay, Now, TimeSpan.Zero, default));
-        Assert.Throws<OperationCanceledException>(() => facts.CountAvailableCars([], Stay, Now, TimeSpan.Zero,
+        Assert.Throws<ArgumentException>(() => Count(facts, [slot, slot], Stay, Now, TimeSpan.Zero, default));
+        Assert.Throws<OperationCanceledException>(() => Count(facts, [], Stay, Now, TimeSpan.Zero,
             new CancellationToken(canceled: true)));
     }
 

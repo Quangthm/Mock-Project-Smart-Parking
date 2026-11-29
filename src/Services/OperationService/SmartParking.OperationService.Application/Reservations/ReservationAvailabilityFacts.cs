@@ -26,16 +26,6 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
             visits.Where(visit => visit.Id != arrivingSession.Id).ToArray(), unresolved);
     }
 
-    public int? CountAvailableCars(IReadOnlyCollection<Guid> candidateSlots, ReservationInterval? effectiveInterval,
-        DateTimeOffset evaluatedAt, TimeSpan projection, CancellationToken ct)
-    {
-        var (commitments, visits, unresolved, _) = BuildInputs("CAR", null);
-        return ReservationAvailability.CountAvailable(candidateSlots, effectiveInterval, evaluatedAt, projection,
-            commitments, visits, unresolved, MaxReservationQuota, ct);
-    }
-
-    // This entry point requires a tenant/site-scoped snapshot with protection lookahead.
-    // The current public discovery reader cannot supply that evidence yet.
     public AvailabilityCalculation Calculate(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
         bool inventoryComplete, CancellationToken ct)
     {

@@ -59,8 +59,8 @@ public sealed class DiscoverySlotCandidateTests
         {
             CapacityDemand[] conflicts = [new(Guid.NewGuid(), f.SlotId, start, start.AddHours(1))];
             var admission = ReservationAvailability.Evaluate(proposed, conflicts, [], null, At, TimeSpan.Zero);
-            var count = ReservationAvailability.CountAvailable([f.SlotId], new(At, buffered), At,
-                TimeSpan.Zero, conflicts, [], [], null, default);
+            var count = ReservationAvailability.Calculate(new("CAR", At, At, TimeSpan.Zero, new(At, buffered)),
+                [new(f.SlotId, ["CAR"])], conflicts, [], [], null, true, default).BookableCount;
             Assert.Equal(start == buffered, admission.Allowed);
             Assert.Equal(admission.Allowed ? 1 : 0, count);
         }

@@ -25,9 +25,10 @@ internal sealed class SearchTestHost : IAsyncDisposable
     public SearchTestLogs Logs = new();
     public HttpClient Client = null!;
     private WebApplication app = null!;
-    public static async Task<SearchTestHost> Start(bool enabled = true, string? capacityMode = null, bool ephemeralProtection = true, bool validateServices = false)
+    public static async Task<SearchTestHost> Start(bool enabled = true, string? capacityMode = null, bool ephemeralProtection = true, bool validateServices = false, string? operationsConnection = null)
     {
         var f = new SearchTestHost();
+        f.Clock.UseSystemTime = operationsConnection is not null;
         f.Owners = new(f.Clock, capacityMode);
         using var rsa = System.Security.Cryptography.RSA.Create(2048);
         f.app = OperationHost.Build([], b =>
@@ -39,7 +40,7 @@ internal sealed class SearchTestHost : IAsyncDisposable
             });
             b.Configuration.Sources.Clear();
             b.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
-                ["Services:Key"] = new('k', 32), ["ConnectionStrings:Reservation"] = "Host=synthetic.invalid;Database=synthetic",
+                ["Services:Key"] = new('k', 32), ["ConnectionStrings:Reservation"] = operationsConnection ?? "Host=synthetic.invalid;Database=synthetic",
                 ["ReservationIntegration:OperationsPrivateKeyPem"] = rsa.ExportRSAPrivateKeyPem(),
                 ["Discovery:Enabled"] = enabled.ToString(), ["Discovery:FacilityOrigin"] = "https://facility.invalid",
                 ["Discovery:PaymentOrigin"] = "https://payment.invalid", ["Discovery:PaymentServiceKey"] = Secret,
@@ -47,10 +48,10 @@ internal sealed class SearchTestHost : IAsyncDisposable
             });
             b.WebHost.UseTestServer();
             b.Services.AddSingleton<TimeProvider>(f.Clock);
-            if (capacityMode is not null)
+            if (capacityMode is not null && operationsConnection is null)
             {
                 f.CapacitySource = new SearchTestCapacity(f.Clock, capacityMode);
-                b.Host.ConfigureContainer<IServiceCollection>((_, services) => services.AddSingleton<IDiscoveryCapacityReader>(f.CapacitySource));
+                b.Host.ConfigureContainer<IServiceCollection>((_, services) => services.AddSingleton<IDiscoveryCapacityBatchReader>(f.CapacitySource));
             }
             if (ephemeralProtection) b.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
             b.Logging.AddProvider(f.Logs);

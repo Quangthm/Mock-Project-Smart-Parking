@@ -18,6 +18,8 @@ namespace SmartParking.UserService.Tests;
 
 internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : HttpMessageHandler
 {
+    public Guid ProtectionTenant { get; } = Guid.NewGuid();
+    public Guid[] ProtectionSlots { get; } = Enumerable.Range(0, 57).Select(_ => Guid.NewGuid()).ToArray();
     public Guid Version = ParkingSearchHttpTests.FirstVersion;
     public bool Empty, StalePrice, StaleFacility, BadPayment, Stall, SawCancellation, Wrap, Loop, Drift, Future;
     public string FarName = "Example", NearName = "Example";
@@ -41,15 +43,15 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             Assert.Equal("CAR", query.GetProperty("vehicleType").GetString());
             Assert.False(query.TryGetProperty("tenantId", out _));
             if (mode == "outage") return new(HttpStatusCode.ServiceUnavailable);
-            var slots = Enumerable.Range(0, mode == "oversized" ? 2049 : mode == "empty" ? 0 : 2).Select(_ => Guid.NewGuid()).ToArray();
+            var slots = mode == "postgres" ? ProtectionSlots : Enumerable.Range(0, mode == "oversized" ? 2049 : mode == "empty" ? 0 : 2).Select(_ => Guid.NewGuid()).ToArray();
             var day = query.GetProperty("startAt");
             var items = query.GetProperty("sites").EnumerateArray().Select(s => new
             {
                 siteId = mode == "scope" ? Guid.NewGuid() : s.GetProperty("siteId").GetGuid(),
-                tenantId = mode == "tenant" ? Guid.Empty : Guid.NewGuid(), configurationVersion = ParkingSearchHttpTests.FirstVersion,
+                tenantId = mode == "tenant" ? Guid.Empty : ProtectionTenant, configurationVersion = ParkingSearchHttpTests.FirstVersion,
                 complete = mode is not (null or "partial" or "coverage") &&
                     (day.ValueKind == JsonValueKind.Null || day.GetDateTimeOffset() < clock.Now.AddDays(1)),
-                slots = slots.Select(id => new { slotId = mode == "duplicate" ? slots[0] : Guid.NewGuid(),
+                slots = slots.Select(id => new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
                     physicalState = mode == "contradiction" ? "UNKNOWN" : "AVAILABLE", outcome = "ELIGIBLE", slotUpdatedAt = clock.Now })
             });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data = new
@@ -72,7 +74,13 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             if (Wrap) row = new { siteId = ParkingSearchHttpTests.Near, name = "Wrap", address = "Synthetic", latitude = 0,
                 longitude = -179.999, lotType = "outdoor", supportedVehicleTypes = new[] { "CAR", "MOTORCYCLE" },
                 configurationVersion = ParkingSearchHttpTests.FirstVersion, asOf = stamp };
-            data = new { items = Empty ? Array.Empty<object>() : new[] { row }, nextCursor = !Empty && !Wrap && (first || Loop) ? "next" : null,
+            var pageRows = mode == "batches"
+                ? Enumerable.Range(first ? 1 : 101, first ? 100 : 1).Select(i => (object)new {
+                    siteId = Guid.Parse($"00000000-0000-0000-0000-{i:D12}"), name = $"Site {i}", address = "Synthetic",
+                    latitude = FarLatitude, longitude = 106m, lotType = "outdoor", supportedVehicleTypes = new[] { "CAR" },
+                    configurationVersion = ParkingSearchHttpTests.FirstVersion, asOf = stamp }).ToArray()
+                : new[] { row };
+            data = new { items = Empty ? Array.Empty<object>() : pageRows, nextCursor = !Empty && !Wrap && (first || Loop) ? "next" : null,
                 catalogueVersion = !first && Drift ? Guid.NewGuid() : Version, asOf = stamp };
         }
         else

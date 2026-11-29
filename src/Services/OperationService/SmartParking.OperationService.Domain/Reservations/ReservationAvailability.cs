@@ -31,28 +31,9 @@ public static class ReservationAvailability
         IReadOnlyList<CapacityAllocation> unresolvedAllocations) =>
         ObserveAt(null, at, at, null, false, commitments, visits, unresolvedAllocations, default).ForSlot(slotId, null);
 
-    // Existing discovery supplies overlap-filtered CAR facts. AV-E1 retires this entry point
-    // once AV-C supplies the complete protection lookahead.
-    public static int? CountAvailable(IReadOnlyCollection<Guid> candidateSlots, ReservationInterval? effectiveInterval,
-        DateTimeOffset evaluatedAt, TimeSpan projection, IReadOnlyList<CapacityDemand> commitments,
-        IReadOnlyList<CapacityVisit> visits, IReadOnlyList<CapacityAllocation> unresolved, int? quota,
-        CancellationToken ct)
-    {
-        var resources = candidateSlots.Select(id => new NamedCapacityResource(id, ["CAR"])).ToArray();
-        var target = new AvailabilityTarget("CAR", evaluatedAt, effectiveInterval?.Start ?? evaluatedAt,
-            projection, effectiveInterval);
-        var result = CalculateCore(target, resources, commitments, visits, unresolved, quota, true, false, ct);
-        return effectiveInterval is null ? result.GenerallyAvailableCount : result.BookableCount;
-    }
-
     public static AvailabilityCalculation Calculate(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
         IReadOnlyList<CapacityDemand> bookings, IReadOnlyList<CapacityVisit> visits,
-        IReadOnlyList<CapacityAllocation> unresolved, int? categoryQuota, bool inventoryComplete, CancellationToken ct) =>
-        CalculateCore(target, resources, bookings, visits, unresolved, categoryQuota, inventoryComplete, true, ct);
-
-    private static AvailabilityCalculation CalculateCore(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
-        IReadOnlyList<CapacityDemand> bookings, IReadOnlyList<CapacityVisit> visits, IReadOnlyList<CapacityAllocation> unresolved,
-        int? quota, bool inventoryComplete, bool completeLifecycleFacts, CancellationToken ct)
+        IReadOnlyList<CapacityAllocation> unresolved, int? categoryQuota, bool inventoryComplete, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var stay = target.EffectiveStay;
@@ -69,7 +50,7 @@ public static class ReservationAvailability
             if (resource.CompatibleCategories.Contains(target.VehicleType)) candidates.Add(resource);
         }
 
-        if (completeLifecycleFacts) visits = visits.Where(v => v.Entry <= target.EvaluatedAt).ToArray();
+        visits = visits.Where(v => v.Entry <= target.EvaluatedAt).ToArray();
         var actual = visits.Where(v => v.Entry <= target.EvaluatedAt && v.Slot.HasValue)
             .Select(v => v.Slot!.Value).ToHashSet();
         DateTimeOffset? horizon = null;
@@ -78,10 +59,10 @@ public static class ReservationAvailability
                 ? DateTimeOffset.MaxValue : target.EvaluatedAt.ToUniversalTime().Add(validity);
         var point = target.TargetAt;
         SlotAvailabilityAtInstant State(DateTimeOffset at, DateTimeOffset holdDecisionAt) => ObserveAt(null, holdDecisionAt, at,
-            at == target.EvaluatedAt ? null : horizon, completeLifecycleFacts, bookings, visits, unresolved, ct,
+            at == target.EvaluatedAt ? null : horizon, true, bookings, visits, unresolved, ct,
             target.VehicleType);
         var first = State(point, point);
-        var intervalStart = stay is not null && point != target.EvaluatedAt && completeLifecycleFacts &&
+        var intervalStart = stay is not null && point != target.EvaluatedAt &&
             bookings.Any(b => b.Status == "PENDING_PAYMENT") ? State(point, target.EvaluatedAt) : first;
         var rows = new ResourceAvailability[candidates.Count];
         for (var i = 0; i < rows.Length; i++)
@@ -93,12 +74,12 @@ public static class ReservationAvailability
         }
 
         var unlocatedDuringStay = intervalStart.UnlocatedCommitment;
-        int? remaining = quota ?? int.MaxValue;
+        int? remaining = categoryQuota ?? int.MaxValue;
         if (stay is not null)
         {
             void ApplyQuota(SlotAvailabilityAtInstant state)
             {
-                if (quota is not int limit) return;
+                if (categoryQuota is not int limit) return;
                 if (limit < 0 || state.UncertainQuotaUsage) remaining = null;
                 else if (remaining.HasValue) remaining = Math.Min(remaining.Value, Math.Max(0, limit - state.QuotaUsage));
             }
@@ -261,9 +242,7 @@ public static class ReservationAvailability
             if (!withinProjection && !hasAllocation) continue;
             if (observation.Visit.ReservationId is Guid owner && linkedClaims.Contains(owner)) continue;
             state.GuardOccupied.Add(occupied);
-            // The overlap-only reader historically includes unresolved reservation-linked allocation pins.
-            if (!completeLifecycleFacts) state.Occupied.Add(occupied);
-            else if (hasAllocation) state.Uncertain.Add(occupied);
+            if (completeLifecycleFacts && hasAllocation) state.Uncertain.Add(occupied);
         }
         return state;
     }

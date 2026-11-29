@@ -462,6 +462,21 @@ function Show-Ledger($Ledger, [string]$Evidence) {
     Write-Host 'Provider-shaped references are synthetic. Use only local Payment reads for these references.'
 }
 
+function Get-LedgerAvailability($Slots,$Stay,$Evaluated,$Projection,$Claims,$Visits,$Quota) {
+    $resources = [SmartParking.OperationService.Domain.Reservations.NamedCapacityResource[]]@(
+        foreach ($id in $Slots) {
+            [SmartParking.OperationService.Domain.Reservations.NamedCapacityResource]::new($id,[string[]]@('CAR'),$true,$false)
+        }
+    )
+    $point = if ($Stay) { $Stay.Start } else { $Evaluated }
+    $target = [SmartParking.OperationService.Domain.Reservations.AvailabilityTarget]::new('CAR',$Evaluated,$point,$Projection,$Stay)
+    $empty = [SmartParking.OperationService.Domain.Reservations.CapacityAllocation[]]@()
+    $result = [SmartParking.OperationService.Domain.Reservations.ReservationAvailability]::Calculate(
+        $target,$resources,$Claims,$Visits,$empty,$Quota,$true,[Threading.CancellationToken]::None)
+    if ($Stay) { return $result.BookableCount }
+    return $result.GenerallyAvailableCount
+}
+
 function Assert-Ledger($Ledger,$Data,$Policy) {
     foreach ($expected in @{reservations=131;reservation_requests=131;account_access_decisions=131;reservation_quotes=131
         parking_sessions=113;occupied=12;slot_allocations=51;reservation_cancellation_evidence=10;payment_orders=183
@@ -526,8 +541,10 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
                         $allocation.allocation_status,$row.id,$allocation.parking_session_id,$scanAt)
                 }
             )
+            $protectionEvidence = [SmartParking.OperationService.Application.Reservations.AcceptedProtectionEvidence]::Read($row.accepted_operational_policy_snapshot)
             $claims.Add([SmartParking.OperationService.Domain.Reservations.CapacityDemand]::new(
-                $row.id,$row.active_claim_slot_id,$row.expected_start_time,$row.claim_end_time,$true,'CAR',$allocations,$row.target_slot_id))
+                $row.id,$row.active_claim_slot_id,$row.expected_start_time,$row.claim_end_time,$true,'CAR',$allocations,$row.target_slot_id,
+                $row.status,$protectionEvidence.Window,$row.hold_expires_at,$row.created_at))
         }
         foreach ($row in $open.Where({$_.site_id -eq $site.id})) {
             $visits.Add([SmartParking.OperationService.Domain.Reservations.CapacityVisit]::new(
@@ -537,18 +554,18 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
         $interval = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($at.AddHours(5),$at.AddHours(6))
         $evaluator = [SmartParking.OperationService.Domain.Reservations.ReservationAvailability]
         $ct = [Threading.CancellationToken]::None
-        $nowCount = $evaluator::CountAvailable($candidates,$null,$at,[TimeSpan]::Zero,$claims,$visits,$null,$null,$ct)
-        $laterCount = $evaluator::CountAvailable($candidates,$interval,$at,$projection,$claims,$visits,$null,$commercial.quota,$ct)
+        $nowCount = Get-LedgerAvailability $candidates $null $at $null $claims $visits $null
+        $laterCount = Get-LedgerAvailability $candidates $interval $at $projection $claims $visits $commercial.quota
         $protection = $Ledger.scenarios.Where({$_.site -eq $site.code -and $_.label -eq 'protection-window'})
-        $gap = ''
         if ($protection.Count) {
             $p = $protection[0]
-            $decision = $evaluator::EvaluatePhysicalOccupancy($p.slot,$at,$claims,$visits,$null)
-            if ($decision.Allowed) { $gap = " | protection bay allowed by current evaluator; policy count=$($nowCount-1)" }
+            if ((Get-LedgerAvailability @($p.slot) $null $at $null $claims $visits $null) -ne 0) {
+                throw 'Confirmed advance protection must exclude the empty bay from current general availability.'
+            }
             $both = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($p.start.AddMinutes(-15),$p.start.AddMinutes(15))
             $clear = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($p.start.AddMinutes(-30),$p.start)
-            if ($evaluator::CountAvailable([guid[]]@($p.slot),$both,$at,$projection,$claims,$visits,$null,$null,$ct) -ne 0 -or
-                $evaluator::CountAvailable([guid[]]@($p.slot),$clear,$at,$projection,$claims,$visits,$null,$null,$ct) -ne 1) {
+            if ((Get-LedgerAvailability @($p.slot) $both $at $projection $claims $visits $null) -ne 0 -or
+                (Get-LedgerAvailability @($p.slot) $clear $at $projection $claims $visits $null) -ne 1) {
                 throw 'Expected the protection fixture bay to reject a stay that crosses into its booking.'
             }
         }
@@ -556,7 +573,7 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
             throw 'Incorrect-slot evidence should make current availability unknown while the mismatch is relevant.'
         }
         if ($site.n -eq '04' -and $laterCount -ne 0) { throw 'Expected a quota-limited first round at MVP-04.' }
-        $Ledger.availability[$site.id] = "current=$($nowCount ?? 'unknown') T+5h=$($laterCount ?? 'unknown')$gap"
+        $Ledger.availability[$site.id] = "current=$($nowCount ?? 'unknown') T+5h=$($laterCount ?? 'unknown')"
         foreach ($row in $claims | Where-Object {$_.Start -gt $at}) {
             $decision = $evaluator::Evaluate($row,$claims,$visits,$commercial.quota,$at,$projection,$null,$ct)
             if (!$decision.Allowed) { throw "Offline availability rejected booking $($row.Id): $($decision.Rejection)" }
@@ -565,9 +582,8 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
             $hold = $Ledger.reservations.Where({$_.status -eq 'PENDING_PAYMENT'})[0]
             $stay = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($hold.expected_start_time,$hold.claim_end_time)
             $onlyBay = [guid[]]@($hold.target_slot_id)
-            $after = [SmartParking.OperationService.Domain.Reservations.CapacityDemand[]]@($claims | Where-Object {$_.Id -ne [guid]$hold.id})
-            $beforeCount = $evaluator::CountAvailable($onlyBay,$stay,$hold.hold_expires_at.AddSeconds(-1),$projection,$claims,$visits,$null,$null,$ct)
-            $afterCount = $evaluator::CountAvailable($onlyBay,$stay,$hold.hold_expires_at,$projection,$after,$visits,$null,$null,$ct)
+            $beforeCount = Get-LedgerAvailability $onlyBay $stay ($hold.hold_expires_at.AddSeconds(-1)) $projection $claims $visits $null
+            $afterCount = Get-LedgerAvailability $onlyBay $stay $hold.hold_expires_at $projection $claims $visits $null
             if ($beforeCount -ne 0 -or $afterCount -ne 1) { throw 'Pending hold must release its availability claim at expiry.' }
         }
     }

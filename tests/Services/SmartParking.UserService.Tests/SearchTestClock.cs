@@ -18,6 +18,8 @@ namespace SmartParking.UserService.Tests;
 
 internal sealed class SearchTestClock : TimeProvider
 {
-    public DateTimeOffset Now = DateTimeOffset.Parse("2031-01-01T00:00:00Z");
+    private DateTimeOffset fixedTime = DateTimeOffset.Parse("2031-01-01T00:00:00Z");
+    public bool UseSystemTime;
+    public DateTimeOffset Now { get => UseSystemTime ? DateTimeOffset.UtcNow : fixedTime; set => fixedTime = value; }
     public override DateTimeOffset GetUtcNow() => Now;
 }

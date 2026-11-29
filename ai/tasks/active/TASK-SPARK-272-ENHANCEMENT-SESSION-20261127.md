@@ -1,5 +1,11 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 29 November 2026 — AV-C gate closed and AV-E1 ready for architecture review
+
+Both AV-B corrections were accepted. The initial database gate exposed an invalid session status in its concurrent test writer. The lead authorized the disposable PostgreSQL instance and the one-field fixture correction. The corrected nine-case gate passed, including both plate guards and late-payment reacquisition. Three additional database fixtures verified the per-site row limit, revision recovery, and current batch query counts. Public CAR search now uses the authoritative batch evaluator. The controlled HTTP fixture gave 56 generally available slots under protection and all 57 for an earlier compatible stay. The previous scalar result, readers, and count entry points were retired. The seed preview now uses the shared calculation.
+
+The post-cutover runs passed 41 Operations, 49 public search, 21 Facility/shared evaluator and nine chatbot contract cases with zero skips. Groups overlap the gate. Manual Postman, installed data and frontend acceptance remain open. The temporary instance was removed. The [v0.4 continuation](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.4.md) records all commands, measurements, bounds, exact proposed file inventory and next checkpoint dependencies. AV-E1 is submitted for review. Motorcycle owner evidence and public resource projection remain separate checkpoints.
+
 ## Scope and baseline
 
 The user accepted the source-backed enhancement plan and approved Enhancement A for implementation. The original four SPARK-272 checkpoints remain completed. Their 109 distinct automated passes were retained without re-execution. Local HEAD, upstream tracking ref and the verified remote branch tip were all `adb92d402da56ba47d19f085c3246f4dc8c07b24` before the enhancement edits. The entry worktree was clean. The user subsequently approved Enhancements A and B and authorized documentation-only Enhancement C. At the start of C, HEAD was `a90ef18e7` (the implementation commit), the branch was one commit ahead of its upstream, and only C documentation changes were pending.

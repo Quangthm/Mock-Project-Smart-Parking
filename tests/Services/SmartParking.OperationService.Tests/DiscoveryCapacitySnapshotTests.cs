@@ -1,32 +1,48 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using SmartParking.OperationService.Application.Discovery;
-using SmartParking.OperationService.Application.Reservations;
+using SmartParking.OperationService.Persistence.Repositories;
 using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Persistence;
 
 namespace SmartParking.OperationService.Tests;
 
-public sealed class DiscoveryCapacitySnapshotTests : IReservationPolicyRepository
+public sealed class DiscoveryCapacitySnapshotTests
 {
-    private Func<CancellationToken, Task>? duringPolicyRead;
+    private static DiscoveryCapacityScope Scope(Guid tenant, Guid site, Guid[] slots, IReadOnlySet<Guid>? occupied = null) =>
+        new(tenant, site, Guid.NewGuid(), DateTimeOffset.UtcNow,
+            slots.Select(id => new NamedCapacityResource(id, ["CAR"])).ToArray(), occupied ?? new HashSet<Guid>(), true);
+
+    private static async Task<ReservationDbContext> OpenAsync(Guid tenant, Guid site, DiscoveryBatchCommandObserver? observer = null)
+    {
+        var options = new DbContextOptionsBuilder<ReservationDbContext>().UseNpgsql(Environment.GetEnvironmentVariable("SMARTPARK_QUOTE_TEST_DB"));
+        if (observer is not null) options.AddInterceptors(observer);
+        var db = new ReservationDbContext(options.Options);
+        await db.Database.OpenConnectionAsync();
+        // Per-connection policies leave other disposable fixtures independent of this five-minute buffer.
+        await db.Database.ExecuteSqlRawAsync("CREATE TEMP TABLE operational_policies (LIKE public.operational_policies INCLUDING ALL)");
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "SmartParking.slnx"))) dir = dir.Parent;
+        await using var seed = db.Database.GetDbConnection().CreateCommand();
+        seed.CommandText = await File.ReadAllTextAsync(Path.Combine(dir!.FullName, "scripts/database/seeds/03b-reservation-policy-defaults.sql"));
+        await seed.ExecuteNonQueryAsync();
+        await db.Database.ExecuteSqlRawAsync("UPDATE pg_temp.operational_policies SET inter_booking_buffer_minutes = 5");
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO pg_temp.operational_policies (tenant_id, site_id, arrival_late_tolerance_enabled) VALUES ({tenant}, {site}, false)");
+        return db;
+    }
 
     [QuoteDatabaseFact]
     public async Task FacilityPhysicalStateAndLocatedSessionMustAgreeForExactCount()
     {
-        await using var services = Services();
-        using var scope = services.CreateScope();
-        var reader = scope.ServiceProvider.GetRequiredService<IDiscoveryCapacityReader>();
-        var db = scope.ServiceProvider.GetRequiredService<ReservationDbContext>();
         var tenant = Guid.NewGuid();
         var site = Guid.NewGuid();
         var slot = Guid.NewGuid();
+        await using var db = await OpenAsync(tenant, site);
+        var reader = new DiscoveryCapacityBatchReader(db);
         var occupied = new HashSet<Guid> { slot };
         var free = new HashSet<Guid>();
         async Task<int?> Count(IReadOnlySet<Guid> physical) =>
-            (await reader.ReadCarsAsync(tenant, site, [slot], null, default, physical)).AvailableCount;
+            (await reader.ReadAsync([Scope(tenant, site, [slot], physical)], "CAR", null, null, default))[0].Calculation?.GenerallyAvailableCount;
         Assert.Null(await Count(occupied));
         Assert.Equal(1, await Count(free));
         var now = DateTimeOffset.UtcNow;
@@ -38,64 +54,38 @@ public sealed class DiscoveryCapacitySnapshotTests : IReservationPolicyRepositor
         Assert.Equal(0, await Count(occupied));
     }
 
-    private ServiceProvider Services()
-    {
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
-            ["ConnectionStrings:Reservation"] = Environment.GetEnvironmentVariable("SMARTPARK_QUOTE_TEST_DB")
-        }).Build();
-        var services = new ServiceCollection().AddPersistenceServices(config);
-        services.AddSingleton<IReservationPolicyRepository>(this);
-        return services.BuildServiceProvider();
-    }
-
-    public async Task<IReadOnlyList<ReservationPolicyRevision>> ReadEffectiveAsync(Guid tenantId, Guid siteId,
-        DateTimeOffset at, CancellationToken ct)
-    {
-        if (duringPolicyRead is not null) await duringPolicyRead(ct);
-        var values = ReservationPolicyResolver.RequiredKeys.ToDictionary(key => key, _ => 1);
-        values["MAX_ADVANCE_BOOKING"] = 1440;
-        values["RESERVATION_MAX_DURATION"] = 180;
-        values["INTER_BOOKING_BUFFER"] = 5;
-        values["ARRIVAL_LATE_TOLERANCE"] = 15;
-        return [new(Guid.NewGuid(), 1, null, null, values, new Dictionary<string, PolicyBound>(), null, "Asia/Ho_Chi_Minh"),
-            new(Guid.NewGuid(), 1, tenantId, siteId, new Dictionary<string, int>(), new Dictionary<string, PolicyBound>(), false, null)];
-    }
-
     [QuoteDatabaseFact]
     public async Task ReaderUsesOneReadOnlySnapshotWhileAnotherWriterCommitsQuota()
     {
-        await using var services = Services();
-        using var readScope = services.CreateScope();
-        using var writeScope = services.CreateScope();
-        var readDb = readScope.ServiceProvider.GetRequiredService<ReservationDbContext>();
-        var writer = writeScope.ServiceProvider.GetRequiredService<ReservationDbContext>();
-        var reader = readScope.ServiceProvider.GetRequiredService<IDiscoveryCapacityReader>();
         var site = Guid.NewGuid();
         var tenant = Guid.NewGuid();
         var slot = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         var window = new ReservationInterval(now.AddHours(1), now.AddHours(2));
-        duringPolicyRead = async ct =>
+        var inserted = false;
+        await using var writer = new ReservationDbContext(new DbContextOptionsBuilder<ReservationDbContext>()
+            .UseNpgsql(Environment.GetEnvironmentVariable("SMARTPARK_QUOTE_TEST_DB")).Options);
+        var observer = new DiscoveryBatchCommandObserver(async (command, ct) =>
         {
-            var txMode = await readDb.Database.SqlQuery<string>(
-                $"SELECT current_setting('transaction_isolation') || '/' || current_setting('transaction_read_only') AS \"Value\"")
-                .SingleAsync(ct);
-            Assert.Equal("repeatable read/on", txMode);
+            if (inserted) return;
             writer.Add(new ReservationQuotaConfig { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
                 VehicleType = "CAR", IsActive = true, MaxReservationQuota = 0, CreatedAt = now, UpdatedAt = now });
             await writer.SaveChangesAsync(ct);
-        };
+            inserted = true;
+        });
+        await using var readDb = await OpenAsync(tenant, site, observer);
+        var reader = new DiscoveryCapacityBatchReader(readDb);
+        var scope = Scope(tenant, site, [slot]);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var before = await reader.ReadCarsAsync(tenant, site, [slot], window, deadline.Token);
-        Assert.Equal(1, before.AvailableCount);
-        Assert.InRange(before.AsOf, now.AddSeconds(-1), DateTimeOffset.UtcNow.AddSeconds(1));
+        var before = (await reader.ReadAsync([scope], "CAR", null, window, deadline.Token))[0];
+        Assert.Equal(1, before.Calculation?.BookableCount);
+        Assert.InRange(before.EvaluatedAt, now.AddSeconds(-1), DateTimeOffset.UtcNow.AddSeconds(1));
         Assert.Null(readDb.Database.CurrentTransaction);
         Assert.Empty(readDb.ChangeTracker.Entries());
 
-        duringPolicyRead = null;
-        Assert.Equal(0, (await reader.ReadCarsAsync(tenant, site, [slot], window, default)).AvailableCount);
-        duringPolicyRead = _ => throw new InvalidOperationException("Physical mode must skip advance-booking policy.");
-        Assert.Equal(1, (await reader.ReadCarsAsync(tenant, site, [slot], null, default)).AvailableCount);
+        Assert.True(inserted);
+        Assert.Equal(0, (await reader.ReadAsync([scope], "CAR", null, window, default))[0].Calculation?.BookableCount);
+        Assert.Equal(1, (await reader.ReadAsync([scope], "CAR", null, null, default))[0].Calculation?.GenerallyAvailableCount);
         Assert.False(await writer.Reservations.AnyAsync(r => r.SiteId == site));
         Assert.False(await writer.ParkingSessions.AnyAsync(s => s.SiteId == site));
         Assert.False(await writer.SlotAllocations.AnyAsync(a => a.SiteId == site));
@@ -104,24 +94,23 @@ public sealed class DiscoveryCapacitySnapshotTests : IReservationPolicyRepositor
     [QuoteDatabaseFact]
     public async Task IntervalLoadsClaimsInProspectiveBufferAndLeavesWriterReadsGuarded()
     {
-        await using var services = Services();
-        using var scope = services.CreateScope();
-        var reader = scope.ServiceProvider.GetRequiredService<IDiscoveryCapacityReader>();
-        var guarded = scope.ServiceProvider.GetRequiredService<IReservationAvailabilityRepository>();
-        var db = scope.ServiceProvider.GetRequiredService<ReservationDbContext>();
         var site = Guid.NewGuid();
         var tenant = Guid.NewGuid();
         var slot = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         var window = new ReservationInterval(now.AddHours(1), now.AddHours(2));
+        await using var db = await OpenAsync(tenant, site);
+        var reader = new DiscoveryCapacityBatchReader(db);
+        var guarded = new ReservationAvailabilityRepository(db, new OperationsConcurrency(db));
         var row = new ReservationRow { Id = Guid.NewGuid(), SiteId = site, TenantId = tenant,
             VehicleType = "CAR", AccountId = Guid.NewGuid(), TargetSlotId = slot, Status = "CONFIRMED",
+            AcceptedOperationalPolicySnapshot = """{"Values":{"RESERVATION_PROTECTION_WINDOW":0}}""",
             ExpectedStartTime = window.End.AddMinutes(4), ExpectedEndTime = window.End.AddHours(1), CreatedAt = now };
         db.Add(row);
         await db.SaveChangesAsync();
-        var result = await reader.ReadCarsAsync(tenant, site, [slot, Guid.NewGuid()], window, default);
-        Assert.Equal(1, result.AvailableCount);
-        Assert.Equal(1, (await reader.ReadCarsAsync(tenant, site, [slot], null, default)).AvailableCount);
+        var result = (await reader.ReadAsync([Scope(tenant, site, [slot, Guid.NewGuid()])], "CAR", null, window, default))[0];
+        Assert.Equal(1, result.Calculation?.BookableCount);
+        Assert.Equal(1, (await reader.ReadAsync([Scope(tenant, site, [slot])], "CAR", null, null, default))[0].Calculation?.GenerallyAvailableCount);
         await Assert.ThrowsAsync<InvalidOperationException>(() => guarded.ReadAsync(row, now, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => guarded.ReadPhysicalAsync(
             new ParkingSessionRow { SiteId = site, TenantId = tenant }, now, default));

@@ -204,7 +204,7 @@ public sealed class DiscoveryCapacityBatchTests
             Assert.Equal("repeatable read/on", await mode.ExecuteScalarAsync(ct));
             var past = DateTimeOffset.UtcNow.AddMinutes(-1);
             writer.Add(new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
-                VehicleType = "CAR", EntryTime = past, CurrentSlotId = bay, LocationScannedAt = past, CreatedAt = past });
+                VehicleType = "CAR", SessionStatus = "ACTIVE", EntryTime = past, CurrentSlotId = bay, LocationScannedAt = past, CreatedAt = past });
             await writer.SaveChangesAsync(ct);
             inserted = true;
         });

@@ -97,12 +97,12 @@ At the comparison origin and 50 km, the offline expected orders are `01,02,03,04
 | Site | Offline current CAR | Offline CAR at T+5h for one hour | Hourly VND | Monthly CAR VND |
 | --- | ---: | ---: | ---: | ---: |
 | MVP-01 | 43 | 45 | 10,000 | 600,000 |
-| MVP-02 | 57 | 4 | 15,000 | 750,000 |
+| MVP-02 | 56 | 4 | 15,000 | 750,000 |
 | MVP-03 | 39 | 2 | 20,000 | 900,000 |
 | MVP-04 | 43 | 0 | 15,000 | 750,000 |
 | MVP-05 | Unknown | 4 | 25,000 | 1,000,000 |
 
-- **MVP-02 protection.** Reservation `9901473b-220a-5b34-bcf6-46a1460ab1b8` requests bay `7e1227b1-fb22-5b69-9957-9e1bb3a66996`. Protection begins T−2h and the booked interval starts T+2h. The bay remains AVAILABLE without an allocation. Offline current behavior is **57**, while approved policy expects **56**. This is an outstanding SPARK-272 correction. The named-bay evaluator rejects a stay crossing the reservation start and accepts a stay ending exactly at it under the zero buffer. An aggregate search result cannot establish which bay is eligible.
+- **MVP-02 protection.** Reservation `9901473b-220a-5b34-bcf6-46a1460ab1b8` requests bay `7e1227b1-fb22-5b69-9957-9e1bb3a66996`. Protection begins T−2h and the booked interval starts T+2h. The bay remains AVAILABLE without an allocation. The historical scalar count was **57**. The corrected offline preview gives **56** at T. A separate public HTTP fixture with isolated Operations PostgreSQL also gives 56 inside protection and 57 outside it. To check the installed dataset, include MVP-02 in request **36** during the matching fixture window and set local `verifyMvp02ProtectionAtT=true`. Clear the variable after that check. The named-bay evaluator rejects a stay crossing the reservation start and accepts a stay ending exactly at it under the zero buffer. An aggregate search result cannot establish which bay is eligible.
 - **MVP-05 mismatch.** Reservation `e2591a65-2448-5d15-9942-158e77bf7cfc` expects bay `fe32a437-aaa2-5496-a4ea-8617923721eb`. Session `c18186bd-5c54-554f-8133-c30618daa88c` scanned into `5c9de5c3-a8a0-5afd-ac95-7a677e3ba3c5`, which is the physical occupation. Unknown is a null count caused by contradictory evidence. MVP-04’s interval zero is known quota exhaustion. Leave the deliberate mismatch in place during baseline rehearsal.
 - **MVP-04 overstay.** Reservation `05970774-83e5-5f87-9199-2b2b32f8eeb9` and its occupied allocation end at T−5min. Session `3b997793-3418-59ca-8cc7-d9c3bce5a3c8` remains open with an actual scan in bay `e2589e4f-7f4a-55ab-9eb2-66314813bc18`. Count that physical occupation in current mode. Do not extend the allocation. At T+5h, the known zero in the table comes from the new reservation consuming the quota, rather than the expired allocation.
 - **Pending hold.** Driver 04 reservation `a760e240-a84d-5ed8-ba9e-b6fe1680bfa6` has four minutes left at T, in MVP-01. Read **40** for the booking and **46** with `pendingOrderId`. Payment reads PAYABLE before the deadline and CLOSED afterward. The availability read drops the expired hold even though the seeded reservation can still read PENDING_PAYMENT. The seed schedules no expiry transition. For automatic expiry, create a fresh unpaid hold on the normal workflow immediately before the authorized demo, leave it unpaid, and observe the real transition. Keep provider status off.
@@ -149,7 +149,7 @@ Run baseline reads before the **Driver 06 fresh-booking** demonstration. Confirm
 
 ### Manual acceptance status
 
-PostgreSQL first apply, A/B upgrade, reset, replay, interrupted phase recovery, installed historical policy and live service reads are pending. Check authentication and role isolation, public membership, interval timing, named-bay acceptance and browser model binding before the demo. Record discrepancies without altering baseline occupancy or publication. Cancellation, no-show and historical replacement are approved synthetic lifecycle evidence. The protection and prepayment gaps remain production corrections. No browser or Postman rehearsal has yet passed.
+PostgreSQL first apply, A/B upgrade, reset, replay, interrupted phase recovery, installed historical policy and live service reads are pending. Check authentication and role isolation, public membership, interval timing, named-bay acceptance and browser model binding before the demo. Record discrepancies without altering baseline occupancy or publication. Cancellation, no-show and historical replacement are approved synthetic lifecycle evidence. The CAR protection correction has automated coverage. Installed-dataset confirmation and the separate prepayment correction remain open. No browser or Postman rehearsal has yet passed.
 
 
 ## Original search request instructions
