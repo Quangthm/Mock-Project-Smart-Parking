@@ -53,6 +53,7 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
             Assert.NotNull(result.Calculation);
             Assert.Equal(general, result.Calculation.GenerallyAvailableCount);
             Assert.Equal(signed, result.Calculation.WalkInAdmissibleCount);
+            Assert.NotNull(scope.PhysicallyOccupied);
             Assert.Equal(scope.PhysicallyOccupied.Contains(slot),
                 result.Calculation.Resources.Single(r => r.SlotId == slot).ActuallyOccupied);
         }

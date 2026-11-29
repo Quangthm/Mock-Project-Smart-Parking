@@ -11,12 +11,7 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
     public async Task<IReadOnlyList<DiscoveryCapacityResult>> ReadAsync(IReadOnlyList<DiscoveryCapacityScope> sites,
         string category, DateTimeOffset? targetAt, ReservationInterval? requestedStay, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        if (category is not ("CAR" or "MOTORCYCLE") || requestedStay is not null && targetAt.HasValue &&
-            requestedStay.Start != targetAt || sites.Count > 100 || sites.Sum(s => (long)s.Resources.Count) > 2048 ||
-            sites.Select(s => s.SiteId).Distinct().Count() != sites.Count ||
-            sites.Any(s => s.SiteId == Guid.Empty || s.TenantId == Guid.Empty || s.ConfigurationVersion == Guid.Empty))
-            throw new ArgumentException("Invalid discovery batch or evaluation scope.");
+        ValidateScopes(sites, category, targetAt, requestedStay, ct);
         if (sites.Count == 0) return [];
 
         var ids = sites.Select(s => s.SiteId).ToArray();
@@ -25,9 +20,7 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
         await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
         var at = await db.Database.SqlQuery<DateTimeOffset>($"SELECT statement_timestamp() AS \"Value\"").SingleAsync(ct);
         var point = (requestedStay?.Start ?? targetAt ?? at).ToUniversalTime();
-        DiscoveryCapacityResult Result(DiscoveryCapacityScope s, AvailabilityCalculation? calculation) =>
-            new(s.TenantId, s.SiteId, s.ConfigurationVersion, s.FacilityObservedAt, at, calculation);
-        if (point < at) return sites.Select(s => Result(s, null)).ToArray();
+        if (point < at) return sites.Select(s => new DiscoveryCapacityResult(s, at, null)).ToArray();
 
         // These two site-keyed owner records must also reveal conflicting tenant attribution.
         var states = await db.StructureSiteStates.AsNoTracking().Where(s => ids.Contains(s.SiteId))
@@ -100,9 +93,35 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
             var siteBookings = bookings[key].ToArray();
             var sessions = visits[key].ToArray();
             var pins = allocations[key].ToArray();
-            results.Add(Result(scope, DiscoveryCapacitySnapshot.Calculate(scope, target, allowed, state,
+            results.Add(new DiscoveryCapacityResult(scope, at, DiscoveryCapacitySnapshot.Calculate(scope, target, allowed, state,
                 holds.Contains(scope.SiteId), limits, siteBookings, sessions, pins, evidence, history, ct)));
         }
         return results;
+    }
+
+    internal static void ValidateScopes(IReadOnlyList<DiscoveryCapacityScope> sites, string category,
+        DateTimeOffset? targetAt, ReservationInterval? requestedStay, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (category is not ("CAR" or "MOTORCYCLE") || requestedStay is not null && targetAt.HasValue &&
+            requestedStay.Start != targetAt || sites.Count > 100 || sites.Sum(s => (long)s.Resources.Count) > 2048 ||
+            sites.Select(s => s.SiteId).Distinct().Count() != sites.Count ||
+            sites.Any(s => s.SiteId == Guid.Empty || s.TenantId == Guid.Empty || s.ConfigurationVersion == Guid.Empty))
+            throw new ArgumentException("Invalid discovery batch or evaluation scope.");
+
+        // Ordinary reads address IDs inside tenant/site. A registered model join also requires
+        // unambiguous IDs across every participating owner scope.
+        var modelIds = sites.Any(s => s.VisibleInventory is not null) ? new HashSet<Guid>() : null;
+        var resourceCount = 0;
+        foreach (var scope in sites)
+        {
+            if (scope.VisibleInventory?.Resources.Count > 2048 || scope.ExcludedWithPossibleOccupants?.Count > 2048)
+                throw new ArgumentException("Resource inventory exceeds the discovery read limit.");
+            var siteIds = DiscoveryCapacitySnapshot.RegisteredIds(scope, category, targetAt, requestedStay, ct);
+            resourceCount += siteIds.Count;
+            if (resourceCount > 2048 || modelIds?.Overlaps(siteIds) == true)
+                throw new ArgumentException("Duplicate site attribution or oversized discovery inventory.");
+            modelIds?.UnionWith(siteIds);
+        }
     }
 }

@@ -1,5 +1,51 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 29 November 2026 — AV-E2a internal Operations integration
+
+The lead accepted AV-E1a.1 and its 15-case PostgreSQL closure. At entry, branch `feature/SPARK-272-driver-view-parking-information-and-availability` and local upstream `origin/feature/SPARK-272-driver-view-parking-information-and-availability` both pointed to `3cf1c1be81b6049c1ccce29fe49ef7896f144445`. The index and worktree were clean, including untracked files. AV-E2a is implemented for internal review. The nine files below are unstaged.
+
+### Implementation and file inventory
+
+| Files | Responsibility |
+| --- | --- |
+| `Application/Discovery/DiscoveryCapacityScope.cs` | Keep site-wide ordinary membership and completeness. A supplied occupied-ID set attests ordinary physical coverage. An empty set means known empty, and null means missing or partial observations. |
+| `Application/Discovery/DiscoveryVisibleInventory.cs`, `DiscoveryVisibleResource.cs` | Carry optional Facility-authorized registered IDs, exclusive category, eligibility, backup evidence and an independent completeness flag. Bind the visible inventory to the same tenant, site, publication configuration, Facility read time, category and requested point or stay. |
+| `Application/Discovery/DiscoveryCapacityResult.cs` | Carry visible completeness as absent, partial or complete alongside the existing `Calculation`. The caller retains its authorized structural IDs. `Calculation.Resources` contains only the evaluated ordinary rows. |
+| `Persistence/Repositories/DiscoveryCapacityBatchReader.cs`, `DiscoveryCapacitySnapshot.cs` | Validate membership before opening the existing read-only repeatable-read transaction. Count overlapping IDs once per site and enforce the 2,048-resource batch bound. A batch containing a visible manifest rejects ambiguous cross-site registration. Ordinary-only reads retain tenant/site isolation. Reconcile physical observations independently and evaluate each site's ordinary population once. |
+| `tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacityBatchTests.cs`, `DiscoveryCapacityVerificationTests.cs` | Add five controlled cases and make the accepted database fixture's complete physical observation assumption explicit. |
+| `ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md` | Record scope, verification level and Facility handoff. |
+
+Application and Persistence paths above are under their respective `src/Services/OperationService/SmartParking.OperationService.*` projects. The existing Operations calculator, fact-family queries, guarded writers, public DTOs and SPARK-244 code have no edits in this checkpoint.
+
+### Acceptance evidence
+
+| Matrix | Evidence and result |
+| --- | --- |
+| A–C, E, M, P | Controlled ordinary-only, eight-visible, complete restricted and partial floor views produced identical canonical rows and site totals at each target. S1 remained physically occupied by an unrelated vehicle. Its current protected overlay and the free S2–S5 gave G=4, R=1, U=0, W=3. Removing the claim gave W=4. S6 backup, S7 maintenance and S8 motorcycle had registered IDs and no ordinary CAR result. After the forecast horizon and claim, the fixture gave G=5, future W=null, whole-stay B=5, and S1 retained its actual occupancy observation. |
+| D, F, H–L, N | A known inactive or maintenance ID, a visible ID with unknown eligibility, and an absent ID remain distinguishable in the input. A partial floor preserves exact ordinary totals. Incomplete ordinary membership leaves G/W/B unknown in the controlled fixture. Missing or contradictory physical observations suppress the calculation. In the one-bay fixture, displaying an excluded bay left W unknown. Correlating its occupant established W=-1 with two independent unlocated CARs. An outstanding claim on that bay kept W unknown until explicit cancellation. |
+| G, T | The reader rejects conflicting scope, version, observation time, target, category, ordinary/excluded membership, duplicate registration and excess IDs before opening a connection. A 2,048-ID union passed preflight and 2,049 failed. Existing provider and snapshot cases covered tenant/site predicates, per-family sentinels, cancellation and material uncertainty. |
+| O, Q, S | Existing domain and snapshot cases passed for exactly-once unlocated admission across scan/departure, protected empty and independently occupied bays, successive claims, fulfillment, effective reassignment, overlays, time horizons, interval buffers, quota and guarded admission decisions. |
+| A, R, S, T | Two synthetic HTTP cases passed for public deficit flooring/filtering and batching. The accepted PostgreSQL closure below supplies the public 57 → 56 → 55 → 56 lifecycle, guarded writer, database isolation and overflow evidence. AV-E2a adds pre-SQL validation and in-memory evidence handling. This verification used existing dependencies and required no database instance. |
+
+The accounting deductions R and U follow from the controlled claim and session facts. The canonical result exposes G, W, B and resource facts. Visible rows carry no inferred availability, claimant, session or allocation identity.
+
+Focused commands from the repository root:
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo --filter "(FullyQualifiedName~DiscoveryCapacityBatchTests|FullyQualifiedName~DiscoveryAvailabilityTests)&FullyQualifiedName!~Postgres" --verbosity quiet
+dotnet test tests/Services/SmartParking.UserService.Tests --no-restore --nologo --filter "FullyQualifiedName~ParkingSearchProtectionTests.EligibleSitesUseOneCapacityReadPerFacilityBatch|FullyQualifiedName~ParkingSearchProtectionTests.SignedDeficitRemainsKnownZeroForPublicDiscovery" --verbosity quiet
+```
+
+Operations passed 64 and public HTTP passed 2, with zero failures or skips. Builds emitted existing compiler warnings and NuGet NU1900, NU1902 and NU1903 warnings. The package audit feed was unavailable for some projects.
+
+### Facility producer handoff
+
+1. For each tenant, site, category and requested instant or stay, attest complete ordinary category membership separately from complete authorized visible membership. Include registered IDs, exclusive CAR or MOTORCYCLE evidence, structural activity, applicable maintenance/restrictions and fixed backup designation. Report partial or unknown evidence explicitly.
+2. Bind membership to the published configuration and the applicable model/asset revision and registered-ID mapping. Facility's current discovery reader validates CAR publication/configuration, omits incompatible rows and permits a CAR compatibility match on a multi-category declaration. The schema allows multiple categories per slot. The operational layout's contract version and prototype freshness value do not establish revision-bound coverage. [Discovery candidates](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/DiscoverySlotCandidateReader.cs) · [Eligibility](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/SlotEligibilitySql.cs) · [Compatibility schema](../../../scripts/database/microservices/02-facility-service-db.sql) · [Layout reader](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/PostgresOperationalLayoutReader.cs)
+3. Supply the observation times, coverage and reconciliation status for physical evidence. Facility's structural read time and Operations' evaluation time are independent. Facility owns the authorized floor/model join by registered ID, visibility, geometry and final backup masking. An unmatched structural object can remain visible without a calculated row. Private reservation and session correlation stays inside Operations. [SPARK-244 handoff](../../../docs/05-project-management/handoffs/SPARK-244-PR105-Facility-3D-Architecture-Handoff.md) · [Layout redaction](../../../src/Services/FacilityService/SmartParking.FacilityService.Application/Common/Helpers/OperationalLayoutRedaction.cs)
+
+Production integration awaits Facility evidence and separate transport review. Named motorcycle and pooled-capacity integration retain their existing decisions.
+
 ## 29 November 2026 — AV-E1a current CAR walk-in headroom submitted for review
 
 The AV-20 checkpoint started at `416f243a73a8df9aaba68f17c1348abd0934a6e0`, one ahead of local origin tracking at `11c5882d9485c82e3175875acc643c34126ea140`. The initial index was empty and the supplied v0.6 decision record was untracked. Current CAR search and the seed preview now use separate walk-in headroom from the shared evaluator. Five compatible bays with one independently occupied protected bay yielded four distinct available bays and headroom for three. The isolated 57-bay HTTP fixture returned 56, 55 and 56 through occupation and verified departure. Interval and guarded reservation consumers retain their existing calculations.
