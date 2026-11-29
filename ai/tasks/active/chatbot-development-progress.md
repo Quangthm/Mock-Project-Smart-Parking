@@ -9,6 +9,94 @@ Cập nhật tổ chức tài liệu ngày **17/11/2026**. Đây là file duy nh
 - Các phần bên dưới giữ nội dung gốc để truy nguyên. Thông tin mới hơn có ngày rõ ràng được ưu tiên khi xác định trạng thái hiện tại.
 - Với mỗi lần làm tiếp, cập nhật trạng thái bàn giao và ghi checkpoint gồm yêu cầu, thay đổi, kiểm chứng thực tế, giới hạn và bước tiếp theo ngay trước phần lịch sử. Tiếp tục dùng file này.
 
+## Checkpoint SPARK-273 / PR #103 · Pipeline `llm` TA–TK, holdout-v2 · 27–29/11/2026
+
+Nhánh `cleanup-ai-chatbot`, chưa commit. Mỗi giai đoạn có review độc lập bằng subagent mới (trừ TF, theo yêu cầu owner); không còn blocker/major mở khi đóng giai đoạn. Không có giai đoạn TG. Chi tiết và bảng review ở từng handoff.
+
+- **Trạng thái hiện tại (29/11, sau TK).**
+  - Build 0 lỗi; IoT **1.598 PASS / 7 SKIP / 0 FAIL**.
+  - Image Assistant `sha256:3c69d630cd16fb2fbf0006aef3d375c70050c04f505d40025d69680bfdd4fcbd`.
+  - Compose giữ mặc định `Assistant__Faq__Pipeline=legacy` để máy không có key vẫn chạy. Cách bật `llm` và cấu hình nhiều key: [tổng quan mục 6](../../../docs/03-design/ai/chatbot-overview.md#6-cách-chạy).
+- **Kết quả holdout-v2** (60 câu, 69 lượt, qua FE thật, `gemini-3.5-flash-lite`, chấm bởi subagent mới):
+  - Theo đánh giá tổng hợp của owner (rubric chặt): Đúng + Chấp nhận 63–70% (r1, image TI) → **67–77%** (r2, image TJ); không tính câu mơ hồ 85–88%; p95 < 3 s (1,9 s / 2,7 s); Có hại ~3.
+  - Bảng chấm độc lập của subagent: r1 38/60 (Có hại 2), r2 40/60 (Có hại 5). r1 có 9/69 lượt `provider_error` (Operator, image TI), r2 0/69.
+  - **Chưa đạt** ngưỡng ≥80% và 0 Có hại. Chưa đo lại sau TK.
+  - [r1](../../../.cache/aitemp/faq-llm-v2/holdout-v2-run/score.md) [r2](../../../.cache/aitemp/faq-llm-v2/holdout-v2-run-r2/score.md)
+- **TA**: nhận câu chỉ đường không có nguồn khi câu đó nêu màn hình hợp lệ của role (trả `handoff`). [TA](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#ta)
+- **TB**: Navigation cho nhân viên vận hành (My Assignments, Parking History); chặn chỉ sang menu Help/Support của Driver cho role khác. [TB](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#tb)
+- **TC**: thử ví dụ hỏi lại câu mơ hồ trong prompt. Lite vẫn không hỏi lại nên giữ prompt TB. [TC](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#tc)
+- **TD**: đo holdout v1. Kết quả lạc quan vì TA/TB đã dùng dạng lỗi của chính holdout này, nên cần holdout-v2. [TD](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#td)
+- **TE**: prompt về mốc hoàn tiền, layout Owner (Parking Structure với Policies), khoản thu của Operator. [TE](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#te)
+- **TF**: bật `llm` trong `.env` local và rebuild để smoke. Phát hiện `.env` trỏ Knowledge tới fixture 0.4.2, đã báo owner. [TF](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#tf)
+- **TH**:
+  - Một dòng log FAQ mỗi tin nhắn (không chứa nội dung).
+  - Viết lại một lần khi output bị chặn vì màn hình/nguồn.
+  - Câu dự phòng theo role (`[routes]`); Navigation cho tuyến gửi xe cá nhân qua tài khoản Driver.
+  - [TH](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#th)
+- **TI**:
+  - Tính bậc hoàn tiền bằng code (`computedFacts`) và kiểm phần trăm sai.
+  - Operator nhận đúng Navigation `[operator]` trên endpoint công khai; chặn chỉ Operator sang màn Driver cho việc vận hành.
+  - So sánh `gemini-3.5-flash` (chỉ đo).
+  - [TI](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#ti)
+- **TJ**:
+  - Một lỗi provider không còn làm hỏng mọi request trong 60 s: thử lại một lần; cooldown 15 s sau 2 lỗi liên tiếp; `ProviderStatus` trong log.
+  - Provider không khả dụng → câu "trợ lý đang tạm thời bận" thay vì legacy.
+  - Trả lời đúng ngôn ngữ câu hỏi, kèm kiểm/viết lại theo ngôn ngữ.
+  - Fact mốc "đúng bằng hạn" ngoài bậc hủy. Prompt 918 từ.
+  - [TJ](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#tj)
+- **TK**:
+  - (a) Đến trễ khi **tắt dung sai**: fact mới "quyền đặt chỗ còn đến giờ kết thúc, không yêu cầu đến trước giờ bắt đầu", chỉ tạo khi bài `arrival-and-no-show-guide` còn câu luật đó; thêm một câu prompt.
+  - (b) Navigation/prompt: một màn hình chỉ làm việc ghi ở dòng của nó; màn hình của role khác thì nêu role đó, trừ tuyến gửi xe cá nhân qua tài khoản Driver. Kiểm sau output `other_role` cho Owner/Operator/Admin: nhãn `(driver)`/`(owner)` có trong Navigation của role nhưng câu trả lời không nêu Driver/Owner → viết lại một lần.
+  - Prompt 980 từ (trần test 919 → 985).
+  - Cập nhật tổng quan, thiết kế, roadmap.
+  - [TK](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#tk)
+- **Giới hạn đã biết**:
+  - Câu mơ hồ ít được hỏi lại; câu hai ý.
+  - Thỉnh thoảng nhầm role/chức năng (kiểm sau output chỉ bắt nhãn, không bắt chức năng).
+  - Biến thiên giữa các lần chạy.
+  - Phụ thuộc quota provider.
+  - Lỗi cấu hình vĩnh viễn cũng hiện câu "bận".
+- **Việc tiếp theo**:
+  - Holdout-v3 niêm phong, ≥ 2 lượt cho image TK.
+  - Thử `gemini-3.5-flash`.
+  - Smoke UI 5 role.
+  - Kế hoạch gỡ regex legacy theo [tổng quan mục 11](../../../docs/03-design/ai/chatbot-overview.md#11-việc-tiếp-theo).
+
+## Checkpoint SPARK-273 / PR #103 · Pipeline FAQ, holdout và smoke · 27/11/2026
+
+- **T1** chốt prompt và harness. Lượt dev live ngày 27/11 với Flash-Lite có 79/88 phản hồi hợp lệ, 60/79 Đúng + Chấp nhận được (75,9%). 10 Có hại đều do chỉ sai màn hình, không có ca bịa chính sách hay tự nhận đã thực hiện. Latency p50/p90/p95 là 3,609/15,688/33,204 giây. 20/79 (25%) vượt timeout 7 giây của legacy. Flash không có phản hồi hợp lệ ở lượt chạy lại do 429. [Handoff T1](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t1)
+- **T2–T4** thêm adapter Gemini/OpenAI và tích hợp guard + Knowledge Chat sau `Assistant:Faq:Pipeline`. Owner Assistant duyệt gửi câu hỏi gốc đã qua guard ngày 26/11/2026. History Driver/Owner/Admin tối đa sáu lượt, tối đa 12.000 ký tự. Guest stateless. Suite IoT đạt 1.045 PASS sau T2 và 1.117 PASS sau T3/T4, cùng 7 SKIP và 0 FAIL. [T2](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t2) [T3](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t3) [T4](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t4)
+- **T5** thêm 23 ca TestServer, tất cả đạt. Full suite IoT đạt **1.140 PASS, 7 SKIP, 0 FAIL**. Build toàn solution không lỗi. [Handoff T5](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t5)
+- **T7** niêm phong holdout 60 câu, 12 mỗi role và 6 VI/6 EN trong mỗi role, gồm chín follow-up. T8 xác minh SHA-256 của cả câu hỏi và gold trước khi chạy. [Niêm phong T7](../../../.cache/aitemp/faq-llm-v2/holdout/sha256.txt)
+- **T8** chạy cả hai model trên holdout và blind cũ. Gemini trả 429 với thời gian chờ khoảng 14 giờ. Harness chỉ có 1/69 lượt hợp lệ trên holdout với Flash, đạt Đúng, 5,203 giây và 8.878 token tổng. TestServer chạy đủ 69 lượt cho mỗi cờ, cả hai lần gọi Gemini thật đầu tiên nhận 429. **Số 3/60 Đúng + Chấp nhận được (5,0%), 57 Sai, 0 Có hại và p95 HTTP 0,047 giây của cả hai cờ là legacy chạy fallback sau 429, không phải kết quả của đường `llm`.** Đường `llm` chưa được đo live. Giữ mặc định `legacy`. [Handoff T8](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t8) [Bảng điểm T8](../../../.cache/aitemp/faq-llm-v2/final/score.md)
+- **T6** cập nhật quyết định gửi dữ liệu, luồng guard/fallback, cách giữ Navigation đồng bộ với FE và việc còn mở. Checklist smoke năm role để người dùng điền PASS/FAIL/BLOCKED sau khi rebuild với cờ `llm`. Smoke UI chưa chạy. [Thiết kế](../../../docs/03-design/ai/chatbot-design.md) [Roadmap](../../../docs/03-design/ai/chatbot-roadmap.md) [Checklist](../../../docs/04-testing/assistant-handoff-testing.md#48-smoke-ui-spark-273-cho-pipeline-llm)
+- **T9/T10** (27/11, sau review) thêm `FaqLlmOptions` cho `llm` với 15 giây mỗi lần thử, 18 giây cho AI, 2 lần thử và Total theo budget Guest 20 giây / Chat 25 giây. Thêm kiểm màn hình bằng mục `[labels]`, fallback không chặn chữ số và cấu hình `ThinkingLevel` (mặc định `LOW`, tài liệu ghi `minimal` cho 3.1 Flash-Lite). Xác minh Operator luôn dùng role `guest`. Bổ sung ranh giới liên role và chỉnh prompt lên 856 từ. Suite IoT đạt **1.204 PASS, 7 SKIP, 0 FAIL**. Chưa đo live, chờ owner xử lý quota. [T9](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t9) [T10](../completed/TASK-SPARK-273-LLM-FAQ-20261129.md#t10)
+
+## Checkpoint SPARK-273 / PR #103 · Chọn nhánh và nối lượt · 26/11/2026
+
+- Bản thử ngoài ứng dụng lựa chọn cách xử lý từng ý trong một lượt gọi, dùng route ID để dựng chỉ dẫn theo role và chỉ thêm phần câu hỏi còn dang dở vào lượt tiếp của Driver, Owner hoặc Admin tổng hợp. Decoder chuẩn hóa đúng một cặp ngoặc quanh mã đoạn rồi so khớp danh sách công khai. Bốn test cục bộ đạt, fixture và bundle 0.4.1 giữ SHA cũ.
+- Cùng chín ca AB, lần đầu và sau retry đạt 2/9 lượt đầu và 0/7 lượt tiếp. AB-03 và AB-18 đạt, AB-23 đi lùi. Bản thử không hiển thị được phần chính sách nào vì sai trường, cũng chưa có lượt gửi dữ kiện đang chờ. Review độc lập xác nhận điểm và các giới hạn. Chưa tích hợp Assistant hay smoke UI. [Báo cáo và bằng chứng](../../../.cache/aitemp/spark273-branch-regression/report.md)
+
+## Checkpoint SPARK-273 / PR #103 · Mã đoạn và JSON · 26/11/2026
+
+- 0.4.2 bản nháp thêm 15 cặp mã Việt–Anh. Đảo đúng các tiêu đề thêm/ký hiệu mới cho lại SHA bản nháp ban đầu. Fixture riêng có 50 mã mỗi ngôn ngữ, loại phần biên tập và giữ nội dung nghiệp vụ. Bundle 0.4.1 khớp SHA cũ.
+- Gemini 3.1 Flash-Lite chấp nhận schema rút gọn. Giới hạn mã đoạn thực thi từ fixture trong decoder; enum 50 mã trong schema đầy đủ bị provider từ chối vì độ phức tạp. Bảy test cục bộ đạt. Verifier khớp 13 request lần đầu và bốn request retry.
+- Chín ca AB đã xem hiển thị 5/9 câu đầu và 4/7 lượt tiếp sau retry. Review độc lập chấm 1/9 và 0/7, cả hai lượt 0/7. Hai lượt Owner nhận dữ kiện đang chờ nhưng đều thiếu yêu cầu trong rubric. AB-08 timeout hai lần, nên chưa có trả lời trực tiếp để xác nhận quy tắc mới được áp dụng. [Báo cáo, review và log](../../../.cache/aitemp/spark273-schema-regression/report.md). Phạm vi hoàn tất là hồi quy ngoài ứng dụng và review.
+
+## Checkpoint SPARK-273 / PR #103 · Đợt 2 · 26/11/2026
+
+- Thử ngoài ứng dụng phương án trả lời từng ý, kiểm mã đoạn Knowledge công khai và giữ thông tin câu hỏi đang chờ trong phạm vi Driver/Owner/Admin tổng hợp. Không sửa runtime Assistant, quyền API hay publication 0.4.1.
+- Bộ mới 30 ca: A đạt 7/30, B đạt 0/30 lần đầu. B bị chặn cấu trúc ở 22 câu đầu và mất 6 câu do vận chuyển. Sau retry kỹ thuật, A 7/30 và B 1/30. Lượt hai B không có câu hiển thị và chưa kiểm chứng nối lượt đăng nhập bằng provider thật. Không vượt ngưỡng để tích hợp hoặc smoke UI.
+- Review độc lập có kiểm thử tổng hợp cơ chế ghép phần, lỗi JSON/Unicode và hạn chế nối lượt. Reviewer phát hiện cạnh chưa xử lý: bắt buộc mã đoạn trong khi một số đoạn đã duyệt để thử còn thiếu mã, ví dụ xác minh sau khi giữ chỗ hết hạn. Bước tiếp theo nếu được duyệt là đối chiếu phạm vi mã nguồn trích dẫn và đường nhận output theo schema trước khi chấm thêm.
+- Đã khôi phục byte-for-byte ba tệp của thử nghiệm lịch sử bị ghi đè khi chuẩn bị thư mục. Bộ mới do subagent độc lập soạn và giữ kín, nhưng dấu niêm phong đúng được xác nhận sau khi bắt đầu bản nháp, trước khi chạy bản đã review. Bằng chứng mới ở `.cache/aitemp/spark273-phase2-structured`.
+
+## Checkpoint SPARK-273 / PR #103 · Đợt 1 · 26/11/2026
+
+- Phạm vi đã duyệt: sửa chỉ dẫn từ Assistant đến widget. Widget Guest giữ nội dung API trả về và chỉ hiện nút đăng nhập khi người dùng chưa đăng nhập. Điều hướng Payment history, lịch đặt và dữ liệu tài khoản đi theo đúng yêu cầu.
+- Backend dùng nhãn giao diện hiện có cho phân công Operator, bản nháp Pricing của Owner, và các điều khiển Admin ở phạm vi dòng cấu hình, provider và System chatbot. Yêu cầu thu lại tiền được hướng đến đúng giao dịch để xác minh. Trạng thái đang chờ, thiếu hoặc chưa rõ không đủ để thu lại hoặc đổi phương thức.
+- Subagent GPT-6.2 Sol medium review độc lập và kiểm lại sau sửa. Các điểm đã sửa gồm thao tác hóa đơn thực tế, lời nhắc đăng nhập có điều kiện, phạm vi doanh thu bãi khác, phân biệt điều khiển Admin và khả năng nhận diện một số lệnh cổng/thanh toán trực tiếp.
+- Hồi quy frontend 326 PASS, build Vite đạt. Lượt cuối `dotnet test SmartParking.slnx` đạt 2.165 PASS, 109 SKIP, 0 FAIL, trong đó IoT 1.010 PASS và 7 SKIP. Test API tự động dùng TestServer. Log ở `.cache/aitemp/spark273-phase1/solution-final.log`. Quyền API và hai SHA của bundle 0.4.1 đã đối chiếu. Smoke trình duyệt và dữ liệu nghiệp vụ thật [UNVERIFIED]. Phương án xử lý nguồn và hỏi lại nhiều lượt thuộc đợt 2, chờ duyệt riêng.
+
 ## Trạng thái bàn giao ngày 17/11/2026
 
 - Runtime local chính đã kích hoạt corpus song ngữ 0.4.1 theo xác nhận của người dùng. Đã sửa lỗi diễn giải quá mức loại xe bằng trả nội dung knowledge đã xuất bản; đã bổ sung tóm tắt chủ đề gần đây trong hội thoại đăng nhập. Smoke API/UI đạt các prompt QA về xe, ngôn ngữ, hướng dẫn booking và tóm tắt. IoT mới nhất 624 PASS / 0 FAIL / 7 SKIP; xem checkpoint dưới để phân biệt kết quả toàn solution và retest.
@@ -2297,3 +2385,30 @@ Suggested commit message is `fix(assistant): guide unsupported role data request
 - The .NET solution build passed with 0 errors and 15 warnings. The focused Node suites for Assistant transport, Admin API, the widget and payment checkout passed 44 tests. `npm run test:unit` could not start because this checkout's installed FE dependencies lack the `vitest` executable.
 - Independent source review of `2811efee` found no code issue that blocks smoke testing. The review found outdated Admin navigation references, now corrected in `LOCAL-SETUP.md` and the QA handoff. `git diff --check` passed against both merge parents.
 - [UNVERIFIED] Live smoke testing for Guest, Admin, Operator, Owner and Driver is assigned to the requester. Use the role cases in [Assistant QA handoff](../../../docs/04-testing/assistant-handoff-testing.md).
+
+## 2026-11-25 — Guest FAQ presentation request regression
+
+- QA report PR #106 records `OBS-PR103-01` against `4865f77e`. Guest can now route one recognized FAQ with a terminal Vietnamese or English presentation request for one to five points. The substantive question passes the existing restrictions before lookup. The new route uses the backend question or published title and retains the published excerpt. The existing signed-in router and corpus are untouched.
+- Independent reviews after the implementation rounds found that the Guest path needed the bounded “Hãy giải thích” prefix and support for direct article routes such as payment guidance. Both were covered by regression. The final review also checked the spelled-suffix test that enforces title-only provider input even when ordinary screening could accept its vocabulary.
+- The presentation fixture initially reproduced eight failing answer cases and six passing guards. The final targeted suite passed 16 cases. The full IoT suite passed 823 with seven skips. The solution build completed with zero errors and 12 warnings. Provider payload tests use intercepted transport and synthetic settings.
+- The next smoke round recovered the original question from screenshot EV-117. On the old image `70ec35a20a9d`, the original produced `system/clarification` and the sensitive-data warning. The independent reviewers also found gaps in common VI/EN presentation phrases and the Vietnamese explanation prefix without diacritics. The bounded Guest grammar was extended for those cases and reviewed again.
+- The published `0.4.1` corpus passed 41/41 scenarios with knowledge only and 41/41 with each simulated Gemini/OpenAI transport. Each provider-enabled run recorded 28 actual mocked dispatches, one published answer and 12 local guard or handoff replies. The IoT suite passed 836 with seven skips before the two exact-prompt fixture rows were added. The final focused fixture passed 31/31. Simulated browser smoke passed Guest/Driver flows on desktop and mobile, and Admin Settings on three viewport sizes.
+- Rebuilt Assistant locally to healthy image `419c2cd7d065` and verified the mounted knowledge hash. Nine HTTP canaries passed routing and response-structure checks. Gemini initially rejected generation with HTTP 503 and the Assistant returned `knowledge/answered`. After cooldown, the exact EV-117 prompt returned `ai/answered` with `booking-guide` `0.4.1` and no cards. The reply covered vehicle, time and facility in four booking steps. It omitted the hypothetical example and three-point format. Treat the misclassification as fixed on the tested image and retain the answer-format gap in the retest.
+- Evidence is under `.cache/guest-presentation-smoke-20261125/`. The other P0 cases in PR #106 retain their existing QA status.
+
+### 2026-11-25 — PR #103 Guest reply format and QA handoff
+
+- Guest FAQ now carries recognized presentation settings in backend-generated provider instructions. Bounded point counts preserve the FAQ subject and its language. Numeric stems must match approved public policies before they enter this route.
+- The EV-117 route requests three reasons and a hypothetical example. It uses a source-backed three-point reply if the provider is unavailable or returns the wrong structure. The fallback preserves the source language notice when the selected publication has no English article. Other FAQ point counts remain best effort.
+- Restored seven frontend regressions by completing two test fixture mocks. Updated the QA handoff for EV-117, Driver A/B isolation, and the draft creation and confirmation boundary.
+- Independent Guest review found and verified corrections to provider instruction placement, source language handling, and fallback format. Independent frontend and handoff reviews verified the mock and testing-guide changes.
+- Verification on the local changes: solution build passed with 12 warnings, IoT tests 845 passed and 7 skipped, and frontend Node tests 320 passed. Smoke harness using the approved publication passed 59 of 59 checks in each run with the provider disabled, simulated Gemini, and simulated OpenAI. The focused Guest and FAQ suite passed 242 tests.
+- The local changes are pending live Docker and Gemini verification on a new image. PR #106 remains QA evidence for SHA `4865f77e`. Account and fixture-dependent cases remain open, and PR #103 remains on QA HOLD.
+
+### 2026-11-25 — Public FAQ routing retest
+
+- Extended the shared IoT Assistant public FAQ selection for bilingual booking policy, vehicle compatibility, charges, documents, assigned space, notices, and parking guidance. Driver navigation uses existing screen guidance and does not dispatch an owner read. Focused Knowledge responses retain the published qualifiers. The published 0.4.1 bytes and owner-service code were untouched.
+- Independent code reviews identified out-of-domain matches, duplicated route candidates, a synthetic fixture mismatch and policy conditions that could be lost during generation. The candidate tightened topic scope and the numeric policy screening, de-duplicated route decisions, corrected the fixture and used published guidance for the focused policy cases.
+- Current IoT tests passed 922 with seven skips. The 56 exact Guest and Driver browser questions were replayed separately through local TestServer using the production publication loader. The six original Driver draft steps passed against the current widget parser. Fourteen automated draft tests also passed. These runs used test fixtures, with no new live Gemini or UI replay.
+- The first frozen question set scored 12/42 on the previous Docker binaries and 13/42 on the first candidate. After using its results during implementation, the final candidate scored 37/42 on content checks and 38/42 on routing. That set is now regression evidence. A separate blind set scored 9/38 on Docker image `8f3fc9687f48` binaries and 13/38 on the candidate. Three blind cases chose the wrong published article. More phrasing patterns alone have not met the QA objective. Evidence files are under `.cache/assistant-routing-retest/`.
+- The final candidate was kept local and the existing Docker stack remained active on the baseline image. No new provider or runtime dependency was installed. PR #103 remains QA HOLD. A separately approved offline comparison of lexical and local multilingual retrieval over public Knowledge can determine whether to extend retrieval before attempting broad release acceptance.
