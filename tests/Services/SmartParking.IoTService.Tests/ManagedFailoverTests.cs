@@ -240,6 +240,189 @@ public sealed class ManagedFailoverTests
         Assert.Equal(DemoGroundedFailure.Knowledge, error.Failure);
     }
 
+    // SPARK-273 TJ: the llm path's policy. One failure does not cool a candidate; a transient one is retried once.
+    private static readonly ManagedFailoverOptions Resilient = new()
+    {
+        MaximumAttempts = 2, Cooldown = TimeSpan.FromSeconds(15), CooldownAfterFailures = 2,
+        TransientRetryDelay = TimeSpan.FromMilliseconds(10)
+    };
+
+    [Fact]
+    public async Task OneFailureDoesNotCoolUntilTheStreakReachesTheThreshold()
+    {
+        var f = Fixture();
+        var policy = Resilient with { MaximumAttempts = 1, TransientRetryDelay = null };
+        OnlyGemini(f.Store);
+        f.Provider.Respond = (_, _) => Task.FromException<GroundedReply>(Rejected(503));
+        Assert.Equal(Documents, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        Assert.Single(f.Provider.Calls);
+        // A single 503 left the model available: the next request calls it again.
+        Assert.Equal(Documents, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        Assert.Equal(2, f.Provider.Calls.Count);
+        // Two consecutive failures cooled it.
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(2, f.Provider.Calls.Count);
+        f.Clock.Advance(TimeSpan.FromSeconds(16));
+        // After the short cooldown one trial goes out; its failure cools the model again at once.
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(3, f.Provider.Calls.Count);
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(3, f.Provider.Calls.Count);
+        f.Clock.Advance(TimeSpan.FromSeconds(16));
+        f.Provider.Respond = (_, _) => Task.FromResult(Answer);
+        Assert.Equal(Answer, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        // The success cleared the streak: one later failure does not cool.
+        f.Provider.Respond = (_, _) => Task.FromException<GroundedReply>(Rejected(503));
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(6, f.Provider.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData(429)]
+    [InlineData(500)]
+    [InlineData(502)]
+    [InlineData(503)]
+    [InlineData(504)]
+    public async Task TransientFailureIsRetriedOnceOnTheSameCandidateThenTheNextOne(int status)
+    {
+        var f = Fixture();
+        // 429 is key-wide, so only the first key fails; 5xx is model-wide, so the whole Gemini model fails.
+        f.Provider.Respond = (call, _) => (status == 429 ? call.Secret == "key-one" : call.Provider == "gemini")
+            ? Task.FromException<GroundedReply>(Rejected(status)) : Task.FromResult(Answer);
+        Assert.Equal(Answer, await f.Generator.GenerateAsync("booking", f.Provider, Resilient, default));
+        // A key-wide 429 may still try the model's other key; a model-wide 5xx goes to the next provider.
+        Assert.Equal(status == 429 ? ["key-one", "key-one", "key-two"] : ["key-one", "key-one", "key-three"],
+            f.Provider.Calls.Select(c => c.Secret));
+    }
+
+    [Fact]
+    public async Task NetworkFailureIsRetriedAndARetrySuccessClearsTheStreak()
+    {
+        var f = Fixture();
+        var policy = Resilient with { MaximumAttempts = 1 };
+        var failures = 1;
+        f.Provider.Respond = (_, _) => failures-- > 0
+            ? Task.FromException<GroundedReply>(new DemoGroundedUnavailableException(DemoGroundedFailure.Network))
+            : Task.FromResult(Answer);
+        Assert.Equal(Answer, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        Assert.Equal(["key-one", "key-one"], f.Provider.Calls.Select(c => c.Secret));
+        // The streak restarted, so a single later failure does not cool the model.
+        f.Provider.Respond = (_, _) => Task.FromException<GroundedReply>(Rejected(503));
+        policy = policy with { TransientRetryDelay = null };
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(4, f.Provider.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(408)]
+    public async Task NonTransientFailureIsNotRetried(int status)
+    {
+        var f = Fixture();
+        f.Provider.Respond = (call, _) => call.Secret == "key-one"
+            ? Task.FromException<GroundedReply>(Rejected(status)) : Task.FromResult(Answer);
+        Assert.Equal(Answer, await f.Generator.GenerateAsync("booking", f.Provider, Resilient, default));
+        // 401/403 are key-wide (the model's other key is next); 408 is model-wide (the next provider is next).
+        Assert.Equal(status == 408 ? ["key-one", "key-three"] : ["key-one", "key-two"], f.Provider.Calls.Select(c => c.Secret));
+    }
+
+    [Fact]
+    public async Task RetryNeedsAiBudgetLeftAfterTheDelay()
+    {
+        var f = Fixture();
+        var policy = Resilient with { MaximumAttempts = 1, AiTimeout = TimeSpan.FromSeconds(1), TotalTimeout = TimeSpan.FromSeconds(3) };
+        f.Provider.Respond = (_, _) => Task.FromException<GroundedReply>(Rejected(503));
+        Assert.Equal(Documents, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        Assert.Single(f.Provider.Calls);
+    }
+
+    [Fact]
+    public async Task TimeoutIsNotRetriedAndCoolsOnlyAfterTheStreak()
+    {
+        var f = Fixture();
+        var policy = Resilient with { MaximumAttempts = 1, AttemptTimeout = TimeSpan.FromMilliseconds(40) };
+        OnlyGemini(f.Store);
+        f.Provider.Respond = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return Answer; };
+        Assert.Equal(Documents, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        Assert.Single(f.Provider.Calls);
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(2, f.Provider.Calls.Count);
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(2, f.Provider.Calls.Count);
+    }
+
+    [Fact]
+    public async Task ARetryCutShortByTheAiBudgetDoesNotCoolTheModel()
+    {
+        var f = Fixture();
+        OnlyGemini(f.Store);
+        // 2.3 s of AI budget: the retry starts with just over 2 s left and the stalled call outlives it.
+        var policy = Resilient with
+        {
+            MaximumAttempts = 1, AiTimeout = TimeSpan.FromMilliseconds(2300), TotalTimeout = TimeSpan.FromSeconds(4),
+            AttemptTimeout = TimeSpan.FromSeconds(3), CooldownAfterFailures = 2
+        };
+        var call = 0;
+        f.Provider.Respond = async (_, token) =>
+        {
+            if (++call == 1) throw Rejected(503);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return Answer;
+        };
+        Assert.Equal(Documents, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        Assert.Equal(2, f.Provider.Calls.Count);
+        // Only the 503 counted: the next request still calls the model.
+        f.Provider.Respond = (_, _) => Task.FromResult(Answer);
+        Assert.Equal(Answer, await f.Generator.GenerateAsync("booking", f.Provider, policy, default));
+        Assert.Equal(3, f.Provider.Calls.Count);
+    }
+
+    [Fact]
+    public async Task FailuresFarApartDoNotFormAStreak()
+    {
+        var f = Fixture();
+        OnlyGemini(f.Store);
+        var policy = Resilient with { MaximumAttempts = 1, TransientRetryDelay = null };
+        f.Provider.Respond = (_, _) => Task.FromException<GroundedReply>(Rejected(503));
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        f.Clock.Advance(TimeSpan.FromMinutes(5));
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        await f.Generator.GenerateAsync("booking", f.Provider, policy, default);
+        Assert.Equal(3, f.Provider.Calls.Count);
+    }
+
+    [Fact]
+    public async Task TheLegacyPolicyStillCoolsOnTheFirstFailureForAMinute()
+    {
+        var f = Fixture();
+        f.Provider.Respond = (_, _) => Task.FromException<GroundedReply>(Rejected(503));
+        await f.Generator.GenerateAsync("booking", default);
+        Assert.Equal(2, f.Provider.Calls.Count); // No retry: one call per provider.
+        f.Clock.Advance(TimeSpan.FromSeconds(59));
+        await f.Generator.GenerateAsync("booking", default);
+        Assert.Equal(2, f.Provider.Calls.Count);
+    }
+
+    // Leaves one model so a cooled model shows as a request without a call.
+    private static void OnlyGemini(Store store) =>
+        store.State = store.State with { Providers = store.State.Providers.Select(p => p with { Enabled = p.Id == "gemini" }).ToArray() };
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(11)]
+    public void InvalidCooldownStreakIsRejected(int streak) =>
+        Assert.Throws<ArgumentException>(() => Fixture(new() { CooldownAfterFailures = streak }));
+
+    [Fact]
+    public void InvalidRetryDelayIsRejected()
+    {
+        Assert.Throws<ArgumentException>(() => Fixture(new() { TransientRetryDelay = TimeSpan.FromSeconds(-1) }));
+        Assert.Throws<ArgumentException>(() => Fixture(new() { TransientRetryDelay = TimeSpan.FromSeconds(6) }));
+    }
+
     private static DemoGroundedUnavailableException Rejected(int status) => new(DemoGroundedFailure.ProviderRejected, status);
     [Fact]
     public async Task ModelFailureDoesNotSkipDifferentModelInSameProvider()

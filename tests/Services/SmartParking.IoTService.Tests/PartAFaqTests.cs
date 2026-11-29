@@ -1,7 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using SmartParking.IoTService.Application.Assistant.Guest;
 using SmartParking.IoTService.Application.Assistant.Management;
 using SmartParking.IoTService.Infrastructure.Assistant.Guest;
@@ -183,25 +181,9 @@ public sealed class PartAFaqTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "SmartParking.slnx"))) root = root.Parent;
         Assert.NotNull(root);
-        // Synthetic publication in a disposable directory exercises the production loader.
-        // This never writes to the deployment corpus or approves the editorial source.
-        var content = File.ReadAllText(Path.Combine(root.FullName, "docs/03-design/ai/p1/knowledge/smartpark-knowledge.md"))
-            .Replace("publication_state: draft", "publication_state: published")
-            .Replace("review_status: pending", "review_status: approved");
-        var directory = Directory.CreateTempSubdirectory("part-a-corpus-");
-        var document = Path.Combine(directory.FullName, "smartpark-knowledge.md");
-        var manifest = Path.Combine(directory.FullName, "publication.json");
-        try
-        {
-            var bytes = Encoding.UTF8.GetBytes(content);
-            File.WriteAllBytes(document, bytes);
-            File.WriteAllText(manifest, JsonSerializer.Serialize(new {
-                sha256 = Convert.ToHexString(SHA256.HashData(bytes)), version = "0.4.1",
-                approvedBy = "synthetic-test-only", role = "admin", publishedAt = DateTimeOffset.UtcNow.AddDays(-1)
-            }));
-            return new PublicKnowledgeFile(directory.FullName, TimeProvider.System).ReadAsync(default).GetAwaiter().GetResult()!;
-        }
-        finally { File.Delete(document); File.Delete(manifest); directory.Delete(); }
+        var directory = Path.Combine(root.FullName, "docs/03-design/ai/smartparkdocker/knowledge/0.4.1");
+        return new PublicKnowledgeFile(directory, TimeProvider.System).ReadAsync(default).GetAwaiter().GetResult()
+            ?? throw new InvalidOperationException("The published 0.4.1 fixture failed validation.");
     }
 
     [Theory]

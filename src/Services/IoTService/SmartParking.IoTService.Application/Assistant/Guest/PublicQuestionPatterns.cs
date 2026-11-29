@@ -16,9 +16,13 @@ internal static partial class PublicQuestionPatterns
         return null;
     }
 
-    internal static string VehicleNavigationReply(bool english) => english
-        ? "Sign in with your Driver account, open the account menu and select My Vehicles to view your registered vehicles. This is navigation guidance; I have not read your vehicle records."
-        : "Đăng nhập bằng tài khoản Driver, mở menu tài khoản và chọn My Vehicles để xem các xe đã đăng ký. Đây là hướng dẫn mở màn hình; mình chưa tra cứu danh sách xe của bạn.";
+    internal static string VehicleNavigationReply(bool english, bool driver = false) => (english, driver) switch
+    {
+        (true, true) => "Open the account menu and select My Vehicles to view your registered vehicles.",
+        (false, true) => "Mở menu tài khoản và chọn My Vehicles để xem các xe đã đăng ký.",
+        (true, false) => "Sign in with your Driver account, open the account menu and select My Vehicles to view your registered vehicles. This is navigation guidance; I have not read your vehicle records.",
+        _ => "Đăng nhập bằng tài khoản Driver, mở menu tài khoản và chọn My Vehicles để xem các xe đã đăng ký. Đây là hướng dẫn mở màn hình; mình chưa tra cứu danh sách xe của bạn."
+    };
 
     [GeneratedRegex(@"\A[\p{L}\p{M} ?!.,-]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex Characters();

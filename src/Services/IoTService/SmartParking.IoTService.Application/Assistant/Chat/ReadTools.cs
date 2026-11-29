@@ -12,10 +12,12 @@ public sealed partial class ReadTools(ICurrentActor current, IOwnerReadTools own
     private const string DetailPattern = @"^(?:reservation details|chi tiet lich dat) ([a-f0-9-]{36})$";
     private const string DatePattern = @"^(?:my reservations|my bookings|lich dat) (\d{4}-\d{2}-\d{2})(?: (?:to|den) (\d{4}-\d{2}-\d{2}))?$";
 
-    private static bool IsVehicles(string text) =>
-        Regex.IsMatch(text, @"\A(?:(?:show(?: me)?|list) )?my (?:(?:saved|registered) )?vehicles\z") ||
-        Regex.IsMatch(text, @"\A(?:(?:cho(?: (?:toi|minh|tui))? )?(?:xem|coi)(?: giup(?: (?:toi|minh|tui))?)? |danh sach )?" +
-            @"xe cua (?:toi|minh|tui)(?: (?:voi|nhe|nha|di))?\z") ||
+    internal static bool IsVehicles(string text) =>
+        Regex.IsMatch(text, @"\A(?:(?:can you |could you )?(?:show(?: me)?|list) )?(?:(?:the list of )?my " +
+            @"(?:(?:saved|registered) )?vehicles(?: (?:in|on) smartpark)?|the vehicles saved to my (?:smartpark )?account)(?:,? please)?\z") ||
+        Regex.IsMatch(text, @"\A(?:(?:(?:toi|minh|tui|em) (?:muon|can) |cho(?: (?:toi|minh|tui|em))? )?(?:xem|coi)(?: (?:giup|gium)(?: (?:toi|minh|tui|em))?)? )?" +
+            @"(?:danh sach )?xe cua (?:toi|minh|tui)(?: (?:trong|tren) smartpark)?(?: (?:voi|nhe|nha|di))?\z") ||
+        Regex.IsMatch(text, @"\A(?:liet ke|xem|coi) (?:cac |nhung )?xe (?:toi|minh|tui) da (?:luu|dang ky)(?: trong tai khoan)?\z") ||
         text is "toi da dang ky nhung xe nao" or "toi da dang ky xe nao" or "toi co nhung xe nao"
         or "xe toi da dang ky" or "nhung xe toi da dang ky";
     private static bool IsOwnList(string text) => Regex.IsMatch(text,
@@ -41,8 +43,8 @@ public sealed partial class ReadTools(ICurrentActor current, IOwnerReadTools own
         if (vehicles && !options.Vehicles || !vehicles && !options.Reservations)
             return Reply("unavailable", (vehicles, en) switch
             {
-                (true, true) => "This read tool is not connected.",
-                (true, false) => "Công cụ tra cứu này chưa được kết nối.",
+                (true, true) => "This read tool is not connected. Open My Vehicles on the Driver dashboard to check the vehicles registered to your account.",
+                (true, false) => "Công cụ tra cứu này chưa được kết nối. Mở My Vehicles trên màn hình Driver để xem các xe đã đăng ký của tài khoản.",
                 (false, true) => "Reservation lookup is not connected. On the Driver dashboard, use Current booking for upcoming reservations or Booking history for past ones.",
                 _ => "Tra cứu lịch đặt chưa được kết nối. Trên màn hình Driver, chọn Current booking để xem lịch sắp tới hoặc Booking history để xem lịch đã qua."
             });

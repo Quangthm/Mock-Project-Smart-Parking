@@ -1,9 +1,9 @@
 using MediatR;
 using System.Text.Json;
+using SmartParking.IoTService.API.Authentication;
+using SmartParking.IoTService.Application.Assistant.Authorization;
 using SmartParking.IoTService.Application.Assistant.Guest;
 namespace SmartParking.IoTService.API.Http;
-
-public sealed class GuestMessageAdmission;
 
 public static class GuestEndpoints
 {
@@ -40,9 +40,17 @@ public static class GuestEndpoints
             try { request = JsonSerializer.Deserialize<GuestMessage>(body.ToArray(), new JsonSerializerOptions(JsonSerializerDefaults.Web)); }
             catch (JsonException) { throw new GuestFailure(400, "VALIDATION_FAILED"); }
             if (request is null) throw new GuestFailure(400, "VALIDATION_FAILED");
+            request = request with { Role = VerifiedOperator(ctx) is null ? "guest" : "operator" };
             var answer = await mediator.Send(request, deadline.Token).WaitAsync(deadline.Token);
             return Results.Ok(new SuccessEnvelope<GuestReply>(true, answer, ctx.TraceIdentifier));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new GuestFailure(504, "REQUEST_TIMEOUT"); }
     }
+
+    // SPARK-273 TI: the public endpoint never requires a token. A bearer that JwtBearer verified (issuer, audience,
+    // lifetime, signing key, identity claims) and whose role is operator selects Operator navigation; a missing,
+    // expired, forged or other-role token leaves the request anonymous instead of failing it.
+    internal static CurrentActor? VerifiedOperator(HttpContext ctx) =>
+        ctx.User.Identity?.IsAuthenticated == true && ctx.Items[HttpCurrentActor.ItemKey] is CurrentActor { Role: "operator" } actor
+            ? actor : null;
 }

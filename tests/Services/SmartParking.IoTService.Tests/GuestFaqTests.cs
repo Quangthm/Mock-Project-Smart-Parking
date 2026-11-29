@@ -423,7 +423,7 @@ public sealed class GuestFaqTests
 
     internal sealed class Fixture
     {
-        public Store Store = new(); public Corpus Corpus = new(); public Answers Answers = new(); public GuestHandlers Handler;
+        public Store Store = new(); public Corpus Corpus = new(); public FakeGuestAnswerFactory Answers = new(); public GuestHandlers Handler;
         private readonly ManagedDemoGenerator generator;
         public Fixture(int timeout = 20000)
         {
@@ -463,23 +463,5 @@ public sealed class GuestFaqTests
         public bool IsConfigured => true;
         public string Protect(Guid version, string secret) => secret;
         public string Unprotect(Guid version, string protectedValue) => protectedValue;
-    }
-    internal sealed class Answers : IGuestAnswerFactory, IManagedAnswerProvider
-    {
-        public int Calls; public int Generations; public string LastQuestion = ""; public bool Stall; public string? Invalid; public Exception? Fail; public Action? BeforeAnswer;
-        public TaskCompletionSource TwoCalls = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private GroundedSource source = new("booking-guide", "test-v1", "Guidance", "Synthetic public guidance.");
-        public IManagedAnswerProvider Create(PublicKnowledge knowledge, PublicArticle article, string locale)
-        { source = new(article.Id, knowledge.Version, locale == "en" ? article.TitleEn : article.TitleVi, locale == "en" ? article.En : article.Vi); return this; }
-        public Task<GroundedReply> GenerateAsync(string provider, string model, string secret, string message, CancellationToken ct)
-        { Generations++; LastQuestion = message; return Fail is null ? KnowledgeAsync(message, ct) : Task.FromException<GroundedReply>(Fail); }
-        public Task<GroundedReply> KnowledgeAsync(string message, CancellationToken ct)
-        {
-            if (Interlocked.Increment(ref Calls) >= 2) TwoCalls.TrySetResult();
-            BeforeAnswer?.Invoke();
-            if (Stall) return new TaskCompletionSource<GroundedReply>().Task;
-            var outputSource = Invalid == "wrong-id" ? source with { ArticleId = "private-draft" } : Invalid == "old-version" ? source with { Version = "old" } : source;
-            return Task.FromResult(new GroundedReply(Invalid == "oversized" ? new string('x', 8001) : source.Excerpt, [outputSource], "private-provider", "private-model", "knowledge"));
-        }
     }
 }

@@ -239,22 +239,16 @@ public sealed class PublicKnowledgeTests(ITestOutputHelper output)
     [Fact]
     public async Task RepositoryMarkdownSuppliesEveryGuestTopicWithoutEditorialNotes()
     {
-        const string relative = "docs/03-design/ai/p1/knowledge/smartpark-knowledge.md";
+        const string relative = "docs/03-design/ai/smartparkdocker/knowledge/0.4.1/smartpark-knowledge.md";
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, relative))) root = root.Parent;
         Assert.NotNull(root);
-        var markdown = File.ReadAllText(Path.Combine(root.FullName, relative))
-            .Replace("publication_state: draft", "publication_state: published")
-            .Replace("review_status: pending", "review_status: approved");
-        var version = System.Text.RegularExpressions.Regex.Match(markdown, @"(?m)^version: ([^\r\n]+)").Groups[1].Value;
+        var publication = Path.GetDirectoryName(Path.Combine(root.FullName, relative))!;
         var dir = Path.Combine(Path.GetTempPath(), "assistant-repo-md-" + Guid.NewGuid()); Directory.CreateDirectory(dir);
         try
         {
-            var bytes = Encoding.UTF8.GetBytes(markdown);
-            File.WriteAllBytes(Path.Combine(dir, "smartpark-knowledge.md"), bytes);
-            File.WriteAllText(Path.Combine(dir, "publication.json"), JsonSerializer.Serialize(new {
-                sha256 = Convert.ToHexString(SHA256.HashData(bytes)), version, approvedBy = "synthetic-test-only",
-                role = "admin", publishedAt = DateTimeOffset.UtcNow.AddDays(-1), effectiveTo = (DateTimeOffset?)null }));
+            File.Copy(Path.Combine(publication, "smartpark-knowledge.md"), Path.Combine(dir, "smartpark-knowledge.md"));
+            File.Copy(Path.Combine(publication, "publication.json"), Path.Combine(dir, "publication.json"));
             var knowledge = await new PublicKnowledgeFile(dir, TimeProvider.System).ReadAsync(default);
             Assert.NotNull(knowledge);
             foreach (var id in new[] { "smartpark-overview", "vehicle-guide", "discovery-guide", "booking-guide", "payment-guide", "support-guide", "assistant-limits" })
@@ -367,7 +361,7 @@ public sealed class PublicKnowledgeTests(ITestOutputHelper output)
             var answers = new GuestAnswerFactory();
             var corpus = new GuestFaqTests.Corpus { Value = knowledge };
             var generator = new ManagedDemoGenerator(store, new GuestFaqTests.Protector(),
-                new GuestFaqTests.Answers(), TimeProvider.System, NullLogger<ManagedDemoGenerator>.Instance);
+                new FakeGuestAnswerFactory(), TimeProvider.System, NullLogger<ManagedDemoGenerator>.Instance);
             var handler = new GuestHandlers(store, corpus, generator, answers, new GuestOptions(true));
             foreach (var (question, expected) in paraphrases)
             {

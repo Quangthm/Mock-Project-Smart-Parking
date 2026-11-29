@@ -873,34 +873,17 @@ public sealed partial class AuthenticatedChatTests
         {var count=Interlocked.Increment(ref Reads);if(Hook is not null)await Hook(count);if(Stall)await new TaskCompletionSource().Task;return Value;}
     }
     internal sealed class Clock : TimeProvider {public DateTimeOffset Now=DateTimeOffset.UtcNow;public override DateTimeOffset GetUtcNow()=>Now;}
-    private sealed class Answers : IGuestAnswerFactory
-    {
-        public int Calls;public int Generations;public bool Block,Invalid,Fail;public List<string> Inputs=[];
-        public TaskCompletionSource Entered=new(TaskCreationOptions.RunContinuationsAsynchronously),Release=new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public IManagedAnswerProvider Create(PublicKnowledge corpus,PublicArticle article,string locale)=>new Adapter(this,corpus,article);
-        private sealed class Adapter(Answers owner,PublicKnowledge corpus,PublicArticle article):IManagedAnswerProvider
-        {
-            public Task<GroundedReply> GenerateAsync(string provider,string model,string secret,string message,CancellationToken ct){Interlocked.Increment(ref owner.Generations);return KnowledgeAsync(message,ct);}
-            public async Task<GroundedReply> KnowledgeAsync(string message,CancellationToken ct)
-            {
-                Interlocked.Increment(ref owner.Calls);owner.Inputs.Add(message);owner.Entered.TrySetResult();
-                if(owner.Block)await owner.Release.Task; // Deliberately noncooperative to exercise timeout/late completion.
-                if(owner.Fail)throw new DemoGroundedUnavailableException(DemoGroundedFailure.Network);
-                return new("Synthetic public answer",[new(owner.Invalid?"foreign-source":article.Id,corpus.Version,article.TitleEn,article.En)],"private-provider","private-model","knowledge");
-            }
-        }
-    }
     private sealed class Fixture : IAsyncDisposable
     {
         public Guid Account=Guid.NewGuid(),User=Guid.NewGuid();public Clock Clock=new();public ChatMemoryStore Store;
-        public GuestFaqTests.Store Settings=new();public ChatCorpus Corpus=new();public Answers Answers=new();
+        public GuestFaqTests.Store Settings=new();public ChatCorpus Corpus=new();public ChatAnswers Answers=new();
         public HttpClient Client=null!;private WebApplication app=null!;private RSA key=RSA.Create(2048);private string initial="";
         public Meter Meter => app.Services.GetRequiredService<IMeterFactory>().Create("SmartPark.Assistant");
         private Fixture(){Store=new(Clock);}
         public static async Task<Fixture> Create(int generation=20000, int overall=25000, ReadOwner? owner=null,
             bool search=false, bool measure=false, IChatStore? chatStore=null, IHttpClientFactory? providerTransport=null, bool publicFaq=false)
         {
-            var f=new Fixture();var fallback=new GuestFaqTests.Answers();
+            var f=new Fixture();var fallback=new FakeGuestAnswerFactory();
             var generator=new ManagedDemoGenerator(f.Settings,new GuestFaqTests.Protector(),fallback,f.Clock,NullLogger<ManagedDemoGenerator>.Instance);
             f.app=AssistantGuestHost.Build(["--environment","Production"],b=>
             {

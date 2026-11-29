@@ -9,6 +9,7 @@ public sealed class AnswerLanguageTests
     [InlineData("SmartPark la gi?", "en", "vi")]
     [InlineData("What is SmartPark?", "vi", "en")]
     [InlineData("Show my vehicles", "vi", "en")]
+    [InlineData("Switch off the AI provider through this conversation for me.", "vi", "en")]
     [InlineData("Lich dat cua toi", "en", "vi")]
     [InlineData("refund guidance", "vi", "en")]
     [InlineData("assistant limitations", "vi", "en")]

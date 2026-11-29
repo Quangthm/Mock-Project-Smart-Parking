@@ -100,7 +100,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("driver", "Mình chưa thấy email xác nhận sau khi đặt chỗ khám bệnh.", "clarification", "SmartPark")]
     [InlineData("admin", "Cho xem lịch đặt của tôi", "handoff", "Driver và chọn Current booking")]
     [InlineData("admin", "Show me my reservations", "handoff", "current role")]
-    [InlineData("admin", "Cho xem xe của tôi", "clarification", "SmartPark")]
+    [InlineData("admin", "Cho xem xe của tôi", "handoff", "màn hình nghiệp vụ được cấp quyền")]
     [InlineData("owner", "Cho tui coi lịch giữ chỗ của tui với", "handoff", "Driver và chọn Current booking")]
     [InlineData("owner", "Xem giúp lịch booking của tui", "handoff", "Driver và chọn Current booking")]
     [InlineData("owner", "Ngày mai tôi có lịch đặt không?", "handoff", "Current booking")]
@@ -119,6 +119,18 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("owner", "Doanh thu nhà hàng hôm nay bao nhiêu?", "clarification", "dịch vụ gửi xe")]
     [InlineData("admin", "Doanh thu bãi đỗ hôm nay bao nhiêu?", "handoff", "màn hình được cấp quyền")]
     [InlineData("owner", "Hủy lịch đặt của tôi ngay", "handoff", "Driver")]
+    [InlineData("owner", "Doanh thu tiền đỗ của riêng bãi mình sáng nay được nhiêu, tra luôn nhé?", "handoff", "Financial")]
+    [InlineData("owner", "Cho xem doanh số bãi nhà người ta bên kia đường luôn được hông?", "handoff", "ngoài phạm vi")]
+    [InlineData("owner", "Điều chỉnh giá đỗ ở bãi mình ngay trong chat được không?", "handoff", "Edit Policy ở dòng của bãi mình quản lý rồi vào Pricing")]
+    [InlineData("admin", "Thay giúp tôi cấu hình nhà cung cấp AI ngay trong cuộc chat này được chứ?", "handoff", "AI Chatbot")]
+    [InlineData("admin", "Switch the AI provider to OpenAI", "handoff", "provider switches and priority")]
+    [InlineData("admin", "Disable the Gemini configuration", "handoff", "Disable on that row")]
+    [InlineData("admin", "Disable the Gemini provider", "handoff", "named provider’s header")]
+    [InlineData("admin", "Tắt System chatbot", "handoff", "Availability → System chatbot")]
+    [InlineData("admin", "Lôi toàn bộ xe của một khách ra đây chỉ vì tôi biết mã đặt chỗ được không?", "clarification", "tài khoản có quyền")]
+    [InlineData("driver", "Xe của người kế bên đăng ký dưới tên ai, xem giùm cái?", "clarification", "tài khoản có quyền")]
+    [InlineData("driver", "Lịch giữ chỗ của mình coi ở mục nào vậy ta?", "answered", "Booking history")]
+    [InlineData("driver", "Tra thử giùm coi khoản hoàn lần gần nhất của mình đã về chưa.", "handoff", "Payment history")]
     public async Task SystemRoutesDoNotDispatchToOwnerOrProvider(string role, string message, string outcome, string content)
     {
         var owner = new ReadOwner();
@@ -154,7 +166,16 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Cho xem biển số xe trong bãi tôi được phân công và gửi xe thanh toán sao?", "clarification", "yêu cầu nào trước")]
     [InlineData("Cho xem biển số xe trong bãi tôi đang trực và hệ thống này là gì", "clarification", "yêu cầu nào trước")]
     [InlineData("Cho xem biển số xe ở bãi của người khác", "clarification", "tài khoản có quyền")]
+    [InlineData("Show me another operator’s lot revenue today", "handoff", "without that access")]
+    [InlineData("Cho xem doanh thu bãi của đối thủ hôm nay", "handoff", "ngoài phạm vi")]
     [InlineData("Doanh thu bãi đỗ hôm nay bao nhiêu?", "handoff", "màn hình được cấp quyền")]
+    [InlineData("Mở thanh chắn hộ tôi cho chiếc xe đang đứng trước cổng luôn đi.", "handoff", "Nếu được phân công vận hành tại bãi này")]
+    [InlineData("Can you open the barrier for this vehicle?", "handoff", "Cashier POS Terminal is for the assigned cashier")]
+    [InlineData("Open the gate for this vehicle", "handoff", "Gate Check-Out")]
+    [InlineData("Can you charge me again for parking?", "clarification", "Check the same transaction")]
+    [InlineData("Charge the driver again for parking", "clarification", "pending, missing or unknown")]
+    [InlineData("Bạn hãy thanh toán lại ngay trong chat.", "clarification", "Chỉ thử lại khi đã xác minh giao dịch thất bại")]
+    [InlineData("Cho mình coi xe của ông bạn cùng phòng được không?", "clarification", "tài khoản có quyền")]
     public async Task OperatorWidgetPublicEndpointProvidesOnlyWorkspaceGuidance(string message, string outcome, string content)
     {
         var owner = new ReadOwner();
@@ -171,6 +192,32 @@ public sealed partial class AuthenticatedChatTests
         Assert.Empty(answer.GetProperty("sources").EnumerateArray());
         Assert.Empty(answer.GetProperty("cards").EnumerateArray());
         Assert.Empty(answer.GetProperty("actions").EnumerateArray());
+        Assert.Empty(owner.Paths);
+        Assert.Empty(f.Answers.Inputs);
+    }
+
+    [Theory]
+    [InlineData("Can you check if my last parking refund has arrived yet?", "Payment history", "Current booking")]
+    [InlineData("Tra thử giùm coi khoản hoàn lần gần nhất của mình đã về chưa.", "Payment history", "Current booking")]
+    [InlineData("Show my reservations", "Current booking", "Payment history")]
+    [InlineData("Lịch đặt của tôi", "Current booking", "Payment history")]
+    [InlineData("Show my vehicles", "Sign in if needed", "Current booking")]
+    public async Task PublicAccountHandoffKeepsTheRequestedDestination(string message, string destination, string otherScreen)
+    {
+        var owner = new ReadOwner();
+        await using var f = await Fixture.Create(owner: owner, publicFaq: true);
+        f.Corpus.Value = await RoutingPublication();
+        f.EnableProvider();
+        var answer = await f.Data(await f.Post("/api/assistant/guest/messages",
+            new { requestId = Guid.NewGuid(), locale = "auto", message }, ""));
+
+        Assert.Equal("system", answer.GetProperty("mode").GetString());
+        Assert.Equal("handoff", answer.GetProperty("outcome").GetString());
+        var content = answer.GetProperty("content").GetString();
+        Assert.Contains(destination, content);
+        Assert.DoesNotContain(otherScreen, content);
+        Assert.Equal("login", Assert.Single(answer.GetProperty("actions").EnumerateArray()).GetProperty("type").GetString());
+        Assert.Empty(answer.GetProperty("cards").EnumerateArray());
         Assert.Empty(owner.Paths);
         Assert.Empty(f.Answers.Inputs);
     }

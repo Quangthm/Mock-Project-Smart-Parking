@@ -174,7 +174,7 @@ public sealed class DemoGroundedGeneratorTests
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "SmartParking.slnx"))) directory = directory.Parent;
         Assert.NotNull(directory);
-        var corpus = Path.Combine(directory.FullName, "docs", "03-design", "ai", "p1", "knowledge");
+        var corpus = Path.Combine(directory.FullName, "docs/03-design/ai/smartparkdocker/knowledge/0.4.1");
         Assert.True(File.Exists(Path.Combine(corpus, "smartpark-knowledge.md")));
         var handler = new FakeHandler("openai", id);
         using var client = new HttpClient(handler);

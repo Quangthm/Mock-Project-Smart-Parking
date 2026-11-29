@@ -122,7 +122,7 @@ public sealed class AssistantPostgresTests
         var otherDriverToken = Token("driver");
         var requestId = Guid.NewGuid();
         var diagnostics = new SyntheticDiagnostics();
-        var answers = new GuestFaqTests.Answers();
+        var answers = new FakeGuestAnswerFactory();
         var stages = new ConcurrentQueue<(double Duration, KeyValuePair<string, object?>[] Tags)>();
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, active) =>
