@@ -1,0 +1,99 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
+using SmartParking.OperationService.Application.Discovery;
+using SmartParking.OperationService.Application.Reservations;
+using SmartParking.OperationService.Domain.Reservations;
+
+namespace SmartParking.OperationService.Persistence.Repositories;
+
+internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : IDiscoveryCapacityBatchReader
+{
+    public async Task<IReadOnlyList<DiscoveryCapacityResult>> ReadAsync(IReadOnlyList<DiscoveryCapacityScope> sites,
+        string category, DateTimeOffset? targetAt, ReservationInterval? requestedStay, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (category is not ("CAR" or "MOTORCYCLE") || requestedStay is not null && targetAt.HasValue &&
+            requestedStay.Start != targetAt || sites.Count > 100 || sites.Sum(s => (long)s.Resources.Count) > 2048 ||
+            sites.Select(s => s.SiteId).Distinct().Count() != sites.Count ||
+            sites.Any(s => s.SiteId == Guid.Empty || s.TenantId == Guid.Empty || s.ConfigurationVersion == Guid.Empty))
+            throw new ArgumentException("Invalid discovery batch or evaluation scope.");
+        if (sites.Count == 0) return [];
+
+        var ids = sites.Select(s => s.SiteId).ToArray();
+        var tenants = sites.Select(s => s.TenantId).ToArray();
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        var at = await db.Database.SqlQuery<DateTimeOffset>($"SELECT statement_timestamp() AS \"Value\"").SingleAsync(ct);
+        var point = (requestedStay?.Start ?? targetAt ?? at).ToUniversalTime();
+        DiscoveryCapacityResult Result(DiscoveryCapacityScope s, AvailabilityCalculation? calculation) =>
+            new(s.TenantId, s.SiteId, s.ConfigurationVersion, s.FacilityObservedAt, at, calculation);
+        if (point < at) return sites.Select(s => Result(s, null)).ToArray();
+
+        // These two site-keyed owner records must also reveal conflicting tenant attribution.
+        var states = await db.StructureSiteStates.AsNoTracking().Where(s => ids.Contains(s.SiteId))
+            .ToDictionaryAsync(s => s.SiteId, ct);
+        var holds = (await db.StructureEditHolds.AsNoTracking().Where(h => ids.Contains(h.SiteId))
+            .Select(h => h.SiteId).ToArrayAsync(ct)).ToHashSet();
+        var policies = point == at && requestedStay is null ? [] : await db.Set<OperationalPolicyRow>()
+            .FromSqlInterpolated($"""
+                SELECT revisions.* FROM (
+                    SELECT * FROM unnest({tenants}, {ids}) AS requested(tenant, site)
+                    UNION ALL SELECT NULL::uuid, NULL::uuid
+                ) scope CROSS JOIN LATERAL (
+                    SELECT p.* FROM operational_policies p
+                    WHERE p.tenant_id IS NOT DISTINCT FROM scope.tenant AND p.site_id IS NOT DISTINCT FROM scope.site
+                    AND p.is_active AND p.effective_from <= {at} AND (p.effective_until IS NULL OR p.effective_until > {at})
+                    LIMIT 2
+                ) revisions
+                """).AsNoTracking().ToArrayAsync(ct);
+        var revisions = policies.ToLookup(p => (p.TenantId, p.SiteId));
+        OperationalPolicyRow? One(Guid? tenant, Guid? site) =>
+            revisions[(tenant, site)].Count() == 1 ? revisions[(tenant, site)].First() : null;
+        var platform = One(null, null);
+        var plans = sites.Select(s =>
+        {
+            var policy = One(s.TenantId, s.SiteId);
+            bool? allowed = true;
+            var stay = requestedStay is null ? null :
+                DiscoveryCapacityPolicies.EffectiveStay(requestedStay, at, platform, policy, out allowed);
+            var projection = point == at && stay is null ? null :
+                DiscoveryCapacityPolicies.Duration(platform, policy, DiscoveryCapacityPolicies.Projection);
+            return (Scope: s, Target: new AvailabilityTarget(category, at, point, projection, stay), Allowed: allowed);
+        }).ToArray();
+
+        var query = new DiscoveryFactBatchQuery(db, sites, point, plans.Select(p => p.Target.EffectiveStay?.End ?? point).ToArray());
+        var visits = (await query.Sessions().ToArrayAsync(ct)).ToLookup(s => (s.TenantId, s.SiteId));
+        var allocations = (await query.Allocations().ToArrayAsync(ct)).ToLookup(a => (a.TenantId, a.SiteId));
+        var owners = allocations.SelectMany(g => g).Where(a => a.ReservationId.HasValue)
+            .Select(a => (a.TenantId, a.SiteId, a.ReservationId!.Value)).Distinct().ToArray();
+        var reservations = await query.Bookings(owners, at).ToArrayAsync(ct);
+        var evidence = reservations.ToDictionary(r => r.Id, r => AcceptedProtectionEvidence.Read(r.AcceptedOperationalPolicySnapshot));
+        var references = evidence.Values.Where(e => e.Window is null && e.Platform is not null && e.Site is not null)
+            .SelectMany(e => new[] { e.Platform!.Id, e.Site!.Id }).Distinct().ToArray();
+        var history = references.Length == 0 ? [] : await db.Set<OperationalPolicyRow>()
+            .FromSqlInterpolated($"""
+                SELECT p.* FROM operational_policies p WHERE p.id = ANY({references}) AND
+                ((p.site_id IS NULL AND p.tenant_id IS NULL) OR EXISTS (
+                    SELECT 1 FROM unnest({tenants}, {ids}) AS scope(tenant, site)
+                    WHERE p.tenant_id = scope.tenant AND p.site_id = scope.site))
+                """).AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
+        var bookings = reservations.ToLookup(r => (r.TenantId, r.SiteId));
+        var quotas = requestedStay is null ? null : (await query.Quotas(category).ToArrayAsync(ct)).ToLookup(q => (q.TenantId, q.SiteId));
+        await tx.CommitAsync(ct);
+
+        var results = new List<DiscoveryCapacityResult>(plans.Length);
+        foreach (var (scope, target, allowed) in plans)
+        {
+            ct.ThrowIfCancellationRequested();
+            var key = (scope.TenantId, scope.SiteId);
+            var state = states.GetValueOrDefault(scope.SiteId);
+            var limits = quotas?[key].ToArray() ?? [];
+            var siteBookings = bookings[key].ToArray();
+            var sessions = visits[key].ToArray();
+            var pins = allocations[key].ToArray();
+            results.Add(Result(scope, DiscoveryCapacitySnapshot.Calculate(scope, target, allowed, state,
+                holds.Contains(scope.SiteId), limits, siteBookings, sessions, pins, evidence, history, ct)));
+        }
+        return results;
+    }
+}

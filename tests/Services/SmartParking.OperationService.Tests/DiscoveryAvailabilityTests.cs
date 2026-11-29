@@ -357,4 +357,69 @@ public sealed class DiscoveryAvailabilityTests
         Assert.Throws<OperationCanceledException>(() => facts.Calculate(new("CAR", Time(7), Time(7), null),
             Bays, true, new CancellationToken(true)));
     }
+
+    [Fact]
+    public void WrongLocationWithoutAssignmentStopsFencingAtRollingHorizon()
+    {
+        var booking = new CapacityDemand(Guid.NewGuid(), A01, Time(7), Time(14), Status: "PARKING");
+        var visit = new CapacityVisit(Guid.NewGuid(), booking.Id, A02, Time(7));
+        AvailabilityDecision Check(Guid bay, DateTimeOffset evaluated, DateTimeOffset start) =>
+            ReservationAvailability.Evaluate(new(Guid.NewGuid(), bay, start, start.AddHours(1)),
+                [booking], [visit], null, evaluated, TimeSpan.FromHours(4));
+        foreach (var bay in new[] { A01, A02 })
+            Assert.Equal("OCCUPANCY_RECONCILIATION_REQUIRED", Check(bay, Time(8), Time(11, 59)).Rejection);
+        Assert.Equal("SLOT_TIME_CONFLICT", Check(A01, Time(8), Time(12)).Rejection);
+        Assert.True(Check(A02, Time(8), Time(12)).Allowed);
+        Assert.Equal("OCCUPANCY_RECONCILIATION_REQUIRED", Check(A02, Time(12), Time(12)).Rejection);
+        Assert.True(Check(A02, Time(12), Time(16)).Allowed);
+        var forecast = ReservationAvailability.Calculate(new("CAR", Time(8), Time(12), TimeSpan.FromHours(4)),
+            Bays, [booking], [visit], [], null, true, default);
+        Assert.True(forecast.Resources[1].ActuallyOccupied);
+        Assert.False(forecast.Resources[1].OccupiedAtTarget);
+        Assert.False(forecast.Resources[1].EffectiveAllocation);
+    }
+
+    [Theory]
+    [InlineData(11, 59)]
+    [InlineData(12, 0)]
+    [InlineData(12, 30)]
+    [InlineData(12, 59)]
+    [InlineData(13, 0)]
+    public void OccupiedAllocationTailMustAgreeWithItsOpenSessionIdentity(int hour, int minute)
+    {
+        var booking = Booking("PARKING", start: Time(7), end: Time(12));
+        var visit = new ParkingSessionRow { Id = Guid.NewGuid(), ReservationId = booking.Id,
+            CurrentSlotId = A02, VehicleType = "CAR", EntryTime = Time(7), LocationScannedAt = Time(7, 5) };
+        var assignment = new SlotAllocationRow { Id = Guid.NewGuid(), ReservationId = booking.Id,
+            ParkingSessionId = visit.Id, SlotId = A02, AllocationStatus = "OCCUPIED",
+            AllocatedStartTime = Time(7), AllocatedEndTime = Time(13) };
+        var facts = new ReservationAvailabilityFacts([booking], [visit], [assignment], null);
+        var at = Time(hour, minute);
+        var active = at < assignment.AllocatedEndTime;
+        foreach (var matching in new[] { true, false })
+        {
+            assignment.ParkingSessionId = matching ? visit.Id : Guid.NewGuid();
+            var result = Read(facts, Time(8), point: at);
+            var bay = result.Resources[1];
+            Assert.True(bay.ActuallyOccupied);
+            Assert.Equal(at < Time(12), bay.OccupiedAtTarget);
+            Assert.Equal(active, bay.EffectiveAllocation);
+            Assert.Equal(active && !matching, bay.RequiresReconciliation);
+            if (active && !matching)
+                Assert.Null(result.GenerallyAvailableCount);
+            else
+                Assert.Equal(active ? 1 : 2, result.GenerallyAvailableCount);
+
+            var allocation = new CapacityAllocation(A02, assignment.AllocatedStartTime, assignment.AllocatedEndTime,
+                "OCCUPIED", booking.Id, assignment.ParkingSessionId, matching ? visit.LocationScannedAt : null);
+            var demand = new CapacityDemand(booking.Id, booking.ActiveClaimSlotId, Time(7), Time(12),
+                Allocations: [allocation], TargetSlot: booking.TargetSlotId, Status: "PARKING");
+            var occupant = new CapacityVisit(visit.Id, booking.Id, A02, visit.EntryTime,
+                Allocations: matching ? [allocation] : []);
+            var guard = ReservationAvailability.Evaluate(new(Guid.NewGuid(), A02, at, at.AddMinutes(1)),
+                [demand], [occupant], null, Time(8), TimeSpan.FromHours(4));
+            Assert.Equal(active ? (matching ? "SLOT_TIME_CONFLICT" : "OCCUPANCY_RECONCILIATION_REQUIRED") : null,
+                guard.Rejection);
+        }
+    }
 }

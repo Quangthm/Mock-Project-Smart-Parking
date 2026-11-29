@@ -61,3 +61,19 @@ git diff --check
 Operations: 30 passed, 0 failed, 3 skipped. The skipped checks cover the guarded plate overlap/buffer and late paid reacquisition on PostgreSQL. SMARTPARK_QUOTE_TEST_DB was unset. Facility-hosted reservation domain, gate and evaluation suites: 64 passed, 0 failed, 0 skipped. Both focused projects built. During development, fixture writes to immutable terms failed compilation and were replaced with the production PrepareQuote factory. A precedence assertion initially expected a later slot conflict to outrank an earlier quota rejection. Separate same-boundary and cross-boundary cases now pass. Earlier runs are excluded from the final totals. Build output reported NU1900 audit connectivity, NU1903 AutoMapper advisories and existing CS9107 persistence-constructor warnings.
 
 Status: AV-B implementation complete, awaiting review. No staging or commit. No schema, producer, query, public endpoint, dependency, gate workflow, Payment or frontend changes. The original untracked SPARK-272 v0.1 and SPARK-273 v0.8 inputs remain intact. There were no database, broker, live acceptance or performance runs. Next step is lead review before AV-C.
+
+## AV-C preflight — 28 November 2026
+
+AV-B committed at a095d3720598804eb687f83456b97d173c0ffa43. A read-only domain probe reproduced a guarded-admission regression at forecast expiry for a linked visit parked on a different slot without an effective allocation. See the v0.3 continuation for both outcomes, the parent-source comparison and narrow correction. AV-C conditional preflight awaits review. No production or public integration changes.
+
+## 29 November 2026 — AV-B corrective slice, AV-C gate failed
+
+The wrong-location case now gives SLOT_TIME_CONFLICT on A and allows B at the noon forecast boundary. Actual occupancy on B survives, and a fresh noon decision starts a new forecast. A finite OCCUPIED assignment naming a different session from the observed open visit on the same bay failed the reconciliation assertion at noon and 12:30. The matching-session control passed at both targets. Operations finished with 27 passing and two failing cases, Facility with 49 passing. The three historical PostgreSQL cases remain outstanding. The v0.3 continuation records the corrective files, commands and scope of the requested review. AV-C remains held at preflight.
+
+## 29 November 2026 — second corrective gate passed
+
+Both corrective slices passed their shared gate. The scoped Operations group passed 32 tests and Facility passed 49, with zero failures and skips. The intermediate fixture failure and exact command selections are in v0.3. The historical database verification remains outstanding. Internal AV-C retrieval is authorized.
+
+## 29 November 2026 — internal AV-C implementation ready for architecture review
+
+Both corrective gates passed and the internal AV-C batch reader is implemented. Final focused runs built both projects. Operations passed 43 with three new disposable database skips. Facility passed 54 with zero skips. The internal current fixture drops from 57 to 56 at protection start and preserves the earlier stay. Public search still uses the scalar adapter. See v0.3 for file inventory, exact test commands, historical database limitations, technical row bounds, source-derived query counts and the AV-E1 handoff. The working tree is unstaged.

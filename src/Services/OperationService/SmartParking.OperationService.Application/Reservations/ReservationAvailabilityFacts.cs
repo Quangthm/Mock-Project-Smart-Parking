@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.Reservations;
 
@@ -8,6 +7,8 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
     IReadOnlyList<ParkingSessionRow> Sessions, IReadOnlyList<SlotAllocationRow> Allocations,
     int? MaxReservationQuota)
 {
+    public IReadOnlyDictionary<Guid, TimeSpan?>? AcceptedProtectionWindows { get; init; }
+
     internal AvailabilityDecision EvaluateReservation(ReservationRow proposed, DateTimeOffset evaluatedAt,
         TimeSpan projection, CancellationToken ct)
     {
@@ -44,22 +45,6 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
             MaxReservationQuota, inventoryComplete, ct);
     }
 
-    private static TimeSpan? AcceptedProtection(string? snapshot)
-    {
-        if (string.IsNullOrWhiteSpace(snapshot)) return null;
-        try
-        {
-            using var document = JsonDocument.Parse(snapshot);
-            var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Values", out var values) &&
-                values.ValueKind == JsonValueKind.Object && values.TryGetProperty("RESERVATION_PROTECTION_WINDOW", out var value) &&
-                value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var minutes) && minutes >= 0)
-                return TimeSpan.FromMinutes(minutes);
-        }
-        catch (JsonException) { /* A malformed historical snapshot leaves the accepted value unknown. */ }
-        return null;
-    }
-
     private (CapacityDemand[] Commitments, CapacityVisit[] Visits, CapacityAllocation[] Unresolved, CapacityDemand? Proposal)
         BuildInputs(string? quotaCategory, ReservationRow? proposed, bool readAcceptedProtection = false)
     {
@@ -75,10 +60,17 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
                 allocation.AllocationStatus, allocation.ReservationId, allocation.ParkingSessionId, observed);
         }
 
+        TimeSpan? Protection(ReservationRow row)
+        {
+            if (!readAcceptedProtection) return null;
+            return AcceptedProtectionWindows is null ? AcceptedProtectionEvidence.Read(row.AcceptedOperationalPolicySnapshot).Window
+                : AcceptedProtectionWindows.GetValueOrDefault(row.Id);
+        }
+
         CapacityDemand Demand(ReservationRow row) => new(row.Id, row.ActiveClaimSlotId,
             row.ExpectedStartTime, row.ClaimEndTime ?? row.ExpectedEndTime,
             row.VehicleType == quotaCategory, row.VehicleType, byReservation[row.Id].Select(Interval).ToArray(),
-            row.TargetSlotId, row.Status, readAcceptedProtection ? AcceptedProtection(row.AcceptedOperationalPolicySnapshot) : null,
+            row.TargetSlotId, row.Status, Protection(row),
             row.HoldExpiresAt, row.CreatedAt);
         var commitments = Reservations.Select(Demand).ToArray();
         var visits = sessions.Values.Select(s => new CapacityVisit(s.Id, s.ReservationId, s.CurrentSlotId, s.EntryTime,

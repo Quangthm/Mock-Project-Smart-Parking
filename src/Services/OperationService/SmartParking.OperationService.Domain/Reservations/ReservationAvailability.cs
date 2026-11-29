@@ -155,7 +155,14 @@ public static class ReservationAvailability
         var occupantsBySlot = observations.Where(o => o.Visit.Slot.HasValue).ToLookup(o => o.Visit.Slot!.Value);
         var withinProjection = horizon is null || at < horizon;
         // Keep assignment witnesses available after the ordinary occupancy forecast ends.
-        var relevant = withinProjection ? observations : observations.Where(o => o.Visit.ReservationId.HasValue).ToArray();
+        var relevant = observations;
+        if (!withinProjection)
+        {
+            var assignedOwners = bookings.Where(b => b.Allocations?.Any(a =>
+                a.ReservationId == b.Id && a.ActiveAt(at)) == true).Select(b => b.Id).ToHashSet();
+            relevant = observations.Where(o => o.Visit.ReservationId is Guid owner && assignedOwners.Contains(owner) ||
+                o.Visit.Allocations?.Any(a => a.ReservationId.HasValue && a.ActiveAt(at)) == true).ToArray();
+        }
         var linked = relevant.ToLookup(v => v.Visit.ReservationId);
         var linkedClaims = new HashSet<Guid>();
         var state = new SlotAvailabilityAtInstant();
@@ -208,7 +215,14 @@ public static class ReservationAvailability
                 (!observedReplacement || booking.Slot.HasValue && booking.TargetSlot != booking.Slot);
             var assignmentConflict = pins.Length > 1 || conflictingClaim ||
                 effective.Any(a => a.ReservationId.HasValue && a.ReservationId != booking.Id);
-            var inconsistent = assignmentConflict ||
+            // A live occupied pin and a physical visit for its owner on the same bay must identify
+            // the same session, even after the commercial claim ends.
+            var sessionConflict = attached.Length == 1 && effective.Any(a => a.Status == "OCCUPIED" &&
+                a.ReservationId == booking.Id && a.Slot == observed.Visit.Slot &&
+                a.SessionId is Guid sessionId && sessionId != observed.Visit.Id);
+            if (sessionConflict && observed.Visit.Slot is Guid disputed)
+                state.Allocated.Add(disputed);
+            var inconsistent = assignmentConflict || sessionConflict ||
                 attached.Length > 1 || attached.Length == 1 && (observed.Inconsistent ||
                 observed.Visit.Category != booking.Category || observed.Slot.HasValue && slot.HasValue && observed.Slot != slot);
 

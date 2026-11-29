@@ -21,6 +21,22 @@ public static class ReservationPolicyResolver
         return Resolve(platform[0], site.SingleOrDefault());
     }
 
+    public static int ResolveValue(string key, ReservationPolicyRevision platform, ReservationPolicyRevision? site)
+    {
+        if (!platform.Values.TryGetValue(key, out var value))
+            throw new ReservationPolicyUnavailableException($"Required policy {key} is missing.");
+        if (site is not null && site.Values.TryGetValue(key, out var overridden) && overridden != value)
+        {
+            if (key.StartsWith("RAPID_CANCELLATION_", StringComparison.Ordinal) || key == "DAILY_CANCELLATION_LIMIT" ||
+                !platform.OverrideBounds.TryGetValue(key, out var bound) || bound.Minimum > bound.Maximum ||
+                overridden < bound.Minimum || overridden > bound.Maximum)
+                throw new ReservationPolicyUnavailableException($"Policy {key} override has no applicable approved bounds.");
+            value = overridden;
+        }
+        if (value < 0) throw new ReservationPolicyUnavailableException($"Policy {key} cannot be negative.");
+        return value;
+    }
+
     public static EffectiveReservationPolicy Resolve(ReservationPolicyRevision? platform, ReservationPolicyRevision? site)
     {
         if (platform is null || platform.TenantId is not null || platform.SiteId is not null ||
@@ -32,20 +48,7 @@ public static class ReservationPolicyResolver
             throw new ReservationPolicyUnavailableException("Cancellation timezone must retain the approved platform policy.");
         var values = new Dictionary<string, int>();
         foreach (var key in RequiredKeys)
-        {
-            if (!platform.Values.TryGetValue(key, out var value))
-                throw new ReservationPolicyUnavailableException($"Required policy {key} is missing.");
-            if (site.Values.TryGetValue(key, out var overridden) && overridden != value)
-            {
-                if (key.StartsWith("RAPID_CANCELLATION_", StringComparison.Ordinal) || key == "DAILY_CANCELLATION_LIMIT" ||
-                    !platform.OverrideBounds.TryGetValue(key, out var bound) || bound.Minimum > bound.Maximum ||
-                    overridden < bound.Minimum || overridden > bound.Maximum)
-                    throw new ReservationPolicyUnavailableException($"Policy {key} override has no applicable approved bounds.");
-                value = overridden;
-            }
-            if (value < 0) throw new ReservationPolicyUnavailableException($"Policy {key} cannot be negative.");
-            values.Add(key, value);
-        }
+            values.Add(key, ResolveValue(key, platform, site));
         if (values["RESERVATION_MIN_DURATION"] == 0 || values["RESERVATION_MAX_DURATION"] < values["RESERVATION_MIN_DURATION"] ||
             values["PAYMENT_HOLD_DURATION"] == 0 || values["RAPID_CANCELLATION_COUNT"] == 0 ||
             values["DAILY_CANCELLATION_LIMIT"] == 0 || values["ARRIVAL_LATE_TOLERANCE"] is < 15 or > 30)
