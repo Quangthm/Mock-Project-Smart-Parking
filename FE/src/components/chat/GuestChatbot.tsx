@@ -3,10 +3,10 @@ import { assistantApi, assistantConfigured } from "../../lib/assistantApi"
 import type { Role } from "../../lib/types"
 import { FloatingChatbot, type GuestChatTransport } from "./FloatingChatbot"
 
-async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean): ReturnType<GuestChatTransport["send"]> {
+async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean, operator: boolean): ReturnType<GuestChatTransport["send"]> {
   let data
   try {
-    data = await assistantApi.guest(message, "auto", signal)
+    data = await assistantApi.guest(message, "auto", signal, operator)
   } catch (error) {
     if (signal.aborted) throw error
     if (error instanceof DOMException && error.name === "TimeoutError")
@@ -22,13 +22,7 @@ async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean
   if (mode !== "provider" && mode !== "knowledge" && mode !== "system") throw new Error("SmartParking couldn't return guidance right now.")
   const loginRequired = data.outcome === "handoff" && Array.isArray(data.actions) &&
     data.actions.some(action => action?.type === "login")
-  let reply = data.content
-  if (loginRequired && signedIn) {
-    reply = data.replyLocale === "en"
-      ? "Use your assigned workspace to access records or perform parking operations. For your own parking reservations, use a Driver account and select Current booking."
-      : "Dùng màn hình nghiệp vụ được phân công để tra cứu hoặc thao tác tại bãi. Với lịch đặt cá nhân, hãy dùng tài khoản Driver và chọn Current booking."
-  }
-  return { reply, mode, loginRequired: loginRequired && !signedIn }
+  return { reply: data.content, mode, loginRequired: loginRequired && !signedIn }
 }
 
 export function GuestChatbot({ role = "driver", onSignIn }: { role?: Role; onSignIn?: (question: string) => void }) {
@@ -64,7 +58,7 @@ export function GuestChatbot({ role = "driver", onSignIn }: { role?: Role; onSig
     }
   }, [open])
   return ready ? <FloatingChatbot role={role} onOpenChange={setOpen} guest={{
-    send: (message, signal) => sendGuest(message, signal, !onSignIn),
+    send: (message, signal) => sendGuest(message, signal, !onSignIn, role === "operator"),
     onSignIn,
   }} /> : null
 }

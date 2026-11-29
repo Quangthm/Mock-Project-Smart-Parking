@@ -26,6 +26,45 @@ test('live guest widget renders a sign-in handoff even with Demo disabled', asyn
   f.button('Sign in').props.onClick();
   assert.deepEqual(signIn, ['Show my reservations']);
 });
+
+for (const signedIn of [false, true]) {
+  for (const [question, content] of [
+    ['Check my last parking refund', 'Use the Driver account that made the payment. Open Payment history.'],
+    ['Show my reservations', 'Use your Driver account. Open Current booking or Booking history.'],
+    ['Show my private records', 'Use the account and workspace authorized for the record. Sign in if needed.'],
+  ]) {
+    test(`public widget preserves ${question} guidance with signedIn=${signedIn}`, async () => {
+      const context = {
+        exports: {},
+        require: name => {
+          if (name === 'react') return { useState: initial => [initial === false, () => {}], useEffect: () => {} };
+          if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }) };
+          if (name === './FloatingChatbot') return { FloatingChatbot: 'FloatingChatbot' };
+          if (name === '../../lib/assistantApi') return { assistantConfigured: true, assistantApi: {
+            guest: async (sent, locale, _signal, operator) => {
+              assert.equal(sent, question);
+              assert.equal(locale, 'auto');
+              // Only the signed-in Operator widget sends its session to the public FAQ.
+              assert.equal(operator, signedIn);
+              return { content, mode: 'system', outcome: 'handoff', actions: [{ type: 'login' }], replyLocale: 'en' };
+            },
+          } };
+          throw new Error(`Unexpected import: ${name}`);
+        },
+      };
+      vm.runInNewContext(compile('components/chat/GuestChatbot.tsx', {}), context);
+      const widget = context.exports.GuestChatbot(signedIn ? { role: 'operator' } : { onSignIn() {} });
+      const f = fixture({ enabled: false });
+      f.render(widget.props);
+      f.button('Open SmartParking AI').props.onClick();
+      f.submit(question);
+      await settle();
+      assert.ok(f.text().includes(content));
+      assert.equal(Boolean(f.button('Sign in')), !signedIn);
+      if (question !== 'Show my reservations') assert.doesNotMatch(f.text(), /Current booking/);
+    });
+  }
+}
 const reply = (text = 'Parking guidance') => ({
   isDemo: true, mode: 'provider', reply: text, notice: 'Public FAQ only', provider: 'gemini', model: 'configured-model',
   sources: [{ articleId: 'parking-guide', version: '1', title: '<b>Guide</b>', excerpt: 'Public guidance' }],

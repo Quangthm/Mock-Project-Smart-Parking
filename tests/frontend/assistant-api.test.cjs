@@ -4,11 +4,11 @@ const vm = require('node:vm');
 const test = require('node:test');
 const ts = require('../../FE/node_modules/typescript');
 const uuid = '11111111-1111-4111-8111-111111111111';
-function load({ request = async () => { throw Error('Unexpected private request'); }, fetch = async () => { throw Error('Unexpected public request'); }, base = 'https://localhost:5075' } = {}) {
+function load({ request = async () => { throw Error('Unexpected private request'); }, fetch = async () => { throw Error('Unexpected public request'); }, base = 'https://localhost:5075', ensureAccessToken = async () => { throw Error('Unexpected token read'); }, getSessionGeneration = () => 1 } = {}) {
   const source = fs.readFileSync(require('node:path').join(__dirname, '../../FE/src/lib/assistantApi.ts'), 'utf8')
     .replace('import.meta.env.VITE_ASSISTANT_API_BASE_URL', JSON.stringify(base));
   const context = { exports: {}, URL, AbortSignal, crypto: { randomUUID: () => uuid }, fetch, require: name => {
-    assert.equal(name, './authApi'); return { request };
+    assert.equal(name, './authApi'); return { request, ensureAccessToken, getSessionGeneration };
   } };
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context);
   return context.exports.assistantApi;
@@ -23,6 +23,34 @@ test('guest uses correlation ID and sends no account token or cookie', async () 
     return { ok: true, json: async () => ({ success: true, data: { reply: 'synthetic' } }) };
   } });
   assert.equal((await api.guest(' SmartPark là gì? ', 'auto')).reply, 'synthetic'); assert.equal(calls, 1);
+});
+test('operator FAQ sends the session bearer to the public endpoint only', async () => {
+  const sent = [];
+  const api = load({ ensureAccessToken: async () => 'synthetic-operator-token', fetch: async (url, options) => {
+    sent.push(options); assert.equal(url, 'https://localhost:5075/api/assistant/guest/messages');
+    assert.equal(options.credentials, 'omit');
+    return { ok: true, json: async () => ({ success: true, data: { reply: 'synthetic' } }) };
+  } });
+  assert.equal((await api.guest('Kiểm khoản thu ở đâu?', 'auto', undefined, true)).reply, 'synthetic');
+  assert.equal(sent[0].headers.Authorization, 'Bearer synthetic-operator-token');
+  assert.deepEqual(JSON.parse(sent[0].body), { requestId: uuid, message: 'Kiểm khoản thu ở đâu?', locale: 'auto' });
+});
+test('operator FAQ without a usable session is sent anonymously', async () => {
+  for (const ensureAccessToken of [async () => '', async () => { throw Error('Please sign in again.'); }]) {
+    let headers;
+    const api = load({ ensureAccessToken, fetch: async (_, options) => {
+      headers = options.headers; return { ok: true, json: async () => ({ success: true, data: { reply: 'synthetic' } }) };
+    } });
+    await api.guest('Giờ mở cửa?', 'auto', undefined, true);
+    assert.equal(headers.Authorization, undefined);
+  }
+});
+test('operator FAQ drops a token from a session that changed during the refresh', async () => {
+  let generation = 1; let headers;
+  const api = load({ getSessionGeneration: () => generation, ensureAccessToken: async () => { generation = 2; return 'synthetic-other-token'; },
+    fetch: async (_, options) => { headers = options.headers; return { ok: true, json: async () => ({ success: true, data: { reply: 'synthetic' } }) }; } });
+  await api.guest('Giờ mở cửa?', 'auto', undefined, true);
+  assert.equal(headers.Authorization, undefined);
 });
 test('private sends preserve request identity, auth handling and dedicated budget', async () => {
   let calls = 0; const controller = new AbortController();

@@ -1,4 +1,4 @@
-import { request } from "./authApi"
+import { ensureAccessToken, getSessionGeneration, request } from "./authApi"
 
 export interface AssistantStatus { enabled: boolean; guestFaq: boolean; locales: string[]; contractVersion: string }
 export interface Conversation { id: string; title: string; locale: string; revision: number; createdAt: string; lastMessageAt: string | null; expiresAt: string | null }
@@ -29,12 +29,16 @@ async function privateCall<T>(path: string, body?: unknown, signal?: AbortSignal
     "/api/assistant", server, undefined,
     { expireSessionOnUnauthorized: false, timeoutMs: 30_000, signal, redirect: "error", credentials: "omit" }))
 }
-async function publicCall<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+// The public FAQ endpoint; a signed-in Operator adds its bearer so the Assistant answers with Operator navigation.
+async function publicCall<T>(path: string, body?: unknown, signal?: AbortSignal, bearer = ""): Promise<T> {
   requireServer()
   const response = await fetch(server + "/api/assistant" + path, {
     method: body === undefined ? "GET" : "POST", cache: "no-store", credentials: "omit", redirect: "error",
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    ...(body === undefined ? {} : {
+      headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: "Bearer " + bearer } : {}) },
+      body: JSON.stringify(body),
+    }),
   })
   if (!response.ok) throw Object.assign(new Error("ASSISTANT_REQUEST_FAILED"), { status: response.status })
   return data(await response.json())
@@ -42,10 +46,20 @@ async function publicCall<T>(path: string, body?: unknown, signal?: AbortSignal)
 function paging(cursor?: string | null) { return cursor ? "?cursor=" + encodeURIComponent(cursor) : "" }
 export const assistantApi = {
   status: (signal?: AbortSignal) => publicCall<AssistantStatus>("/status", undefined, signal),
-  guest: (message: string, locale: "vi" | "en" | "auto", signal?: AbortSignal) => {
+  guest: (message: string, locale: "vi" | "en" | "auto", signal?: AbortSignal, operator = false) => {
     const text = message.trim()
     if (!text || text.length > 4000) throw new Error("INVALID_ASSISTANT_MESSAGE")
-    return publicCall<Record<string, unknown>>("/guest/messages", { requestId: crypto.randomUUID(), message: text, locale }, signal)
+    const body = { requestId: crypto.randomUUID(), message: text, locale }
+    if (!operator) return publicCall<Record<string, unknown>>("/guest/messages", body, signal)
+    return (async () => {
+      // Without a usable session the question is still answered as an anonymous guest.
+      // A logout or another login during the refresh must not attach a different session's token.
+      const generation = getSessionGeneration()
+      let token = ""
+      try { token = await ensureAccessToken() } catch { token = "" }
+      if (getSessionGeneration() !== generation) token = ""
+      return publicCall<Record<string, unknown>>("/guest/messages", body, signal, token)
+    })()
   },
   capabilities: (signal?: AbortSignal) => privateCall<Record<string, unknown>>("/capabilities", undefined, signal),
   create: (clientConversationId: string, locale: "vi" | "en", signal?: AbortSignal) => privateCall<Conversation>("/conversations", { clientConversationId: id(clientConversationId), locale }, signal),

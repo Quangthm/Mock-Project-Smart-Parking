@@ -284,6 +284,7 @@ test('Owner dashboard shares backend sites with overview and refreshes after sit
   const api = { parkingApi: { list: async () => listed }, operatorsApi: { list: async () => [operator] } };
   const component = load('roles/owner/dashboard/OwnerDashboard.tsx', {
     react: h.react, 'react/jsx-runtime': h.runtime,
+    '../../../lib/operatorLive': { watchOperators: () => () => {} },
     '../../../context/AppContext': { useApp: () => ({ user: { id: 'owner-id', onboardingComplete: true } }) },
     '../../../lib/parkingApi': api,
     '../../../lib/ownerLotSetup': { reconcileOwnerLotSetups: async () => {} },
