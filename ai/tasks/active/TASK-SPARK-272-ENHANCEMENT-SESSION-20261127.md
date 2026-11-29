@@ -1,5 +1,11 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 29 November 2026 — AV-E1a current CAR walk-in headroom submitted for review
+
+The AV-20 checkpoint started at `416f243a73a8df9aaba68f17c1348abd0934a6e0`, one ahead of local origin tracking at `11c5882d9485c82e3175875acc643c34126ea140`. The initial index was empty and the supplied v0.6 decision record was untracked. Current CAR search and the seed preview now use separate walk-in headroom from the shared evaluator. Five compatible bays with one independently occupied protected bay yielded four distinct available bays and headroom for three. The isolated 57-bay HTTP fixture returned 56, 55 and 56 through occupation and verified departure. Interval and guarded reservation consumers retain their existing calculations.
+
+Final focused groups passed 58 Operations, 49 public HTTP, 49 Facility-hosted shared/gate and nine chatbot cases, all with zero skips. The authorized temporary database container was removed. Gate enforcement is proposed separately; normal walk-in check-in can still create an unlocated session without a site headroom check. The [AV-E1a verification and gate review](../../../docs/05-project-management/handoffs/SPARK-272-AV-E1a-headroom-and-gate-review.md) records exact commands, assumptions, open policy cases, file inventory and the independent AV-E2 design recommendation.
+
 ## 29 November 2026 — AV-E1 accepted, AV-D1 blocked on Facility evidence
 
 At entry the feature branch and its origin tracking ref both pointed to `11c5882d9485c82e3175875acc643c34126ea140`. The index and worktree were clean. Facility production source has no delta since AV-A. Its candidate route validates CAR, filters CAR publications and compatibility, and supplies no guarantee that named bays exhaust site/category motorcycle stock. Operations already supports category-aware internal named calculations. The public motorcycle inventory count remains unknown where coverage is unproven; the existing published-closure zero is independent. No production code changed.

@@ -44,7 +44,7 @@ Identify by permitted ticket/QR, recognition evidence or authorized manual verif
 **Actors:** Operator, Driver  
 **Stories:** US-O01
 
-Walk-in intake does not require a customer account. Entry is subject to lot physical authorization and current capacity/operational conditions; an Operator may refuse entry when applicable capacity is unavailable.
+Ordinary intake must verify actual compatible accommodation and AV-20 protection headroom under the admission guard. An admitted vehicle awaiting its scan consumes accommodation once through entry, location and departure. The public discovery value is advisory. The current intake writer still requires separate implementation and concurrency verification for this safeguard. Walk-in intake does not require a customer account. Entry is subject to lot physical authorization and current capacity/operational conditions; an Operator may refuse entry when applicable capacity is unavailable.
 
 ### FR-GATE-03
 

@@ -55,6 +55,7 @@ public sealed class ParkingSearchEnhancementTests
             .GetProperty("items")[0].GetProperty("siteId").GetGuid());
         host.CapacitySource!.CountOverride = 0;
         await host.Error(path + "&cursor=" + cursor, 409);
+        Assert.Empty((await host.Data(Search + "&availableOnly=true")).GetProperty("items").EnumerateArray());
     }
 
     [Fact]

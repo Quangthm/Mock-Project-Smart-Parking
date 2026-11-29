@@ -24,6 +24,8 @@ Report compatible category capacity, distinct unavailable units/claims, pending-
 
 `OCCUPIED` does not identify the reservation holder. A resource may be `OCCUPIED + RESERVED` or `OCCUPIED + PROTECTED` while the current occupant and reservation claimant are either the same Driver or different Drivers. Fulfillment requires authoritative session/allocation/reservation linkage. The earlier `100 total / 60 occupied / 20 protected / 5 pending payment / 10 backup = 5 available` illustration is valid only when those sets are mutually distinct; overlap is unioned before subtraction.
 
+For current named CAR discovery, distinct resource availability counts each unavailable bay once. Walk-in headroom separately retains one additional ordinary compatible unit when an unrelated vehicle occupies a protected bay and the confirmed claimant remains unfulfilled. Existing fixed backup does not offset that deduction. A verified departure or release of the entitlement ends that conflict. A fulfilling visit linked to the same entitlement consumes no additional unit. Whole-stay compatibility and commercial quota are evaluated independently.
+
 **Trace:** FR-CAP-03/06; UC-RES-01
 
 ## BR-CAP-03

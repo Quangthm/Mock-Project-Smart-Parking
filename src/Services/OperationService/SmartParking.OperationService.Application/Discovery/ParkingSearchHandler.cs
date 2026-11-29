@@ -198,7 +198,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 if (read.SiteId != scope.SiteId || read.TenantId != scope.TenantId ||
                     read.ConfigurationVersion != scope.ConfigurationVersion || read.FacilityObservedAt != scope.FacilityObservedAt ||
                     read.EvaluatedAt == default) throw DiscoveryFailure.Unavailable();
-                var count = stay is null ? read.Calculation?.GenerallyAvailableCount : read.Calculation?.BookableCount;
+                var count = stay is null ? read.Calculation?.WalkInAdmissibleCount : read.Calculation?.BookableCount;
                 var now = clock.GetUtcNow();
                 var fresh = Fresh(read.FacilityObservedAt, now) && Fresh(read.EvaluatedAt, now);
                 counts.Add(scope.SiteId, new(kind, fresh ? count : null, read.EvaluatedAt,

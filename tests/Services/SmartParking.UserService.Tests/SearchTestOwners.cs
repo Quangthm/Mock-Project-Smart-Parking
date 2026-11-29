@@ -18,6 +18,7 @@ namespace SmartParking.UserService.Tests;
 
 internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : HttpMessageHandler
 {
+    public Guid? OccupiedSlot { get; set; }
     public Guid ProtectionTenant { get; } = Guid.NewGuid();
     public Guid[] ProtectionSlots { get; } = Enumerable.Range(0, 57).Select(_ => Guid.NewGuid()).ToArray();
     public Guid Version = ParkingSearchHttpTests.FirstVersion;
@@ -52,7 +53,7 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
                 complete = mode is not (null or "partial" or "coverage") &&
                     (day.ValueKind == JsonValueKind.Null || day.GetDateTimeOffset() < clock.Now.AddDays(1)),
                 slots = slots.Select(id => new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
-                    physicalState = mode == "contradiction" ? "UNKNOWN" : "AVAILABLE", outcome = "ELIGIBLE", slotUpdatedAt = clock.Now })
+                    physicalState = mode == "contradiction" ? "UNKNOWN" : id == OccupiedSlot ? "OCCUPIED" : "AVAILABLE", outcome = "ELIGIBLE", slotUpdatedAt = clock.Now })
             });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data = new
                 { items, at = query.GetProperty("at"), startAt = day, endAt = query.GetProperty("endAt"),

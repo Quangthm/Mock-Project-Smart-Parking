@@ -27,7 +27,7 @@ internal sealed class SearchTestCapacity(SearchTestClock clock, string mode) : I
             var count = CountOverride ?? (mode == "full" ? 0 : stay is null ? Math.Max(0, site.Resources.Count - 1) : site.Resources.Count);
             var target = new AvailabilityTarget(category, clock.Now, stay?.Start ?? clock.Now, null, stay);
             return new DiscoveryCapacityResult(site.TenantId, site.SiteId, site.ConfigurationVersion, site.FacilityObservedAt,
-                clock.Now, new(target, [], true, count, stay is null ? null : count));
+                clock.Now, new(target, [], true, site.Resources.Count, stay is null ? null : count, stay is null ? count : null));
         }).ToArray();
     }
 }

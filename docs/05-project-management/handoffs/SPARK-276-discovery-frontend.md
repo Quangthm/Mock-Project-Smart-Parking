@@ -2,6 +2,8 @@
 
 This is an integration requirement, not a claim that the guest or Driver map has shipped. SPARK-272 delivers the backend reads. Replace the legacy `/parking-lots` integration in `FE/src/lib/driverDiscoveryApi.ts` with Operations `GET /api/parking-search`; retain the project's existing HTTP, session and authentication conventions. See [the canonical contract](../../03-design/api/SPARK-272-parking-search.md).
 
+Display current CAR `availableCount` as ordinary walk-in headroom and retain null for unknown. A resource view may show more available bays. Use each bay’s own overlay and the backend aggregate as supplied. An extra protection deduction has no corresponding colored bay. Interval counts still describe the requested stay.
+
 ## Driver origin and first search
 
 1. Open Find Parking, initialize the map, and show a location-resolution loading state.

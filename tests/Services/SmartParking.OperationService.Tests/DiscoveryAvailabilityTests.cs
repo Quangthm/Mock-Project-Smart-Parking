@@ -116,6 +116,130 @@ public sealed class DiscoveryAvailabilityTests
         facts.Calculate(new(category, evaluated, stay?.Start ?? point ?? evaluated,
             projectionMinutes is int minutes ? TimeSpan.FromMinutes(minutes) : null, stay), bays ?? Bays, complete, default);
 
+
+    [Theory]
+    [InlineData(5, false, 4, 3)]
+    [InlineData(5, true, 3, 2)]
+    [InlineData(6, true, 4, 3)]
+    [InlineData(57, false, 56, 55)]
+    [InlineData(1, false, 0, 0)]
+    public void CurrentWalkInHeadroomTracksActualVisitAndAcceptedEntitlement(int size, bool backup, int general, int headroom)
+    {
+        var resources = Enumerable.Range(0, size).Select(i => new NamedCapacityResource(
+            i == 0 ? A01 : Guid.NewGuid(), ["CAR"], FixedBackup: backup && i == size - 1)).ToArray();
+        var booking = Booking();
+        Assert.Null(booking.ZeroReceiptId);
+        var visit = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = Time(5), CurrentSlotId = A01, VehicleType = "CAR" };
+        var facts = new ReservationAvailabilityFacts([booking], [visit], [], null);
+        AvailabilityCalculation At(DateTimeOffset time) => Read(facts, time, bays: resources);
+        Assert.Equal(general, At(Time(6, 15).AddTicks(-1)).WalkInAdmissibleCount);
+        foreach (var time in new[] { Time(6, 15), Time(7) })
+        {
+            var result = At(time);
+            Assert.Equal(general, result.GenerallyAvailableCount);
+            Assert.Equal(headroom, result.WalkInAdmissibleCount);
+            var first = result.Resources[0];
+            Assert.True(first.ActuallyOccupied);
+            Assert.True(first.AdvanceProtection);
+            Assert.False(first.GenerallyAvailable);
+            Assert.Equal("PROTECTED", first.Overlay);
+            Assert.All(result.Resources.Skip(1).Where(x => !x.FixedBackup), x => Assert.True(x.GenerallyAvailable));
+        }
+
+        visit.ReservationId = booking.Id;
+        Assert.Equal(general, At(Time(7)).WalkInAdmissibleCount);
+        visit.ReservationId = null;
+        booking.Status = "CANCELLED";
+        Assert.Equal(general, At(Time(7)).WalkInAdmissibleCount);
+        visit.ExitTime = Time(7);
+        Assert.Equal(general + 1, At(Time(7)).WalkInAdmissibleCount);
+        booking.Status = "CONFIRMED";
+        Assert.Equal(general, At(Time(7)).WalkInAdmissibleCount);
+        Assert.True(At(Time(7)).Resources[0].AdvanceProtection);
+        Assert.Null(Read(facts, Time(7), point: Time(8), bays: resources).WalkInAdmissibleCount);
+        Assert.Null(Read(facts, Time(7), stay: new(Time(8), Time(9)), bays: resources).WalkInAdmissibleCount);
+    }
+
+    [Fact]
+    public void OccupiedBayCanHideMissingProtectionFromDistinctCount()
+    {
+        var booking = Booking();
+        booking.AcceptedOperationalPolicySnapshot = null;
+        var visit = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = Time(5), CurrentSlotId = A01, VehicleType = "CAR" };
+        var facts = new ReservationAvailabilityFacts([booking], [visit], [], null);
+        var result = Read(facts, Time(7));
+        Assert.Equal(1, result.GenerallyAvailableCount);
+        Assert.Null(result.WalkInAdmissibleCount);
+        var missingClaimant = Booking("PARKING");
+        Assert.Null(Read(facts with { Reservations = [missingClaimant] }, Time(7)).WalkInAdmissibleCount);
+        visit.CurrentSlotId = null;
+        Assert.Null(Read(facts with { Reservations = [] }, Time(7)).WalkInAdmissibleCount);
+        visit.CurrentSlotId = A02;
+        Assert.Equal(1, Read(facts with { Reservations = [] }, Time(7)).WalkInAdmissibleCount);
+    }
+
+    [Fact]
+    public void DifferentAffectedBaysClampWalkInHeadroomAtZeroAndOtherCategoryStaysScoped()
+    {
+        var first = Booking();
+        var second = Booking();
+        second.TargetSlotId = second.ActiveClaimSlotId = A02;
+        var visitors = new[] { A01, A02 }.Select(id => new ParkingSessionRow
+        {
+            Id = Guid.NewGuid(), VehicleType = "CAR", CurrentSlotId = id, EntryTime = Time(5)
+        }).ToArray();
+        NamedCapacityResource[] resources = [.. Bays, new(Guid.NewGuid(), ["CAR"])];
+        var facts = new ReservationAvailabilityFacts([first, second], visitors, [], null);
+        var result = Read(facts, Time(7), bays: resources);
+        Assert.Equal(1, result.GenerallyAvailableCount);
+        Assert.Equal(0, result.WalkInAdmissibleCount);
+
+        second.VehicleType = "MOTORCYCLE";
+        visitors[1].VehicleType = "MOTORCYCLE";
+        NamedCapacityResource[] separate = [Bays[0], new(A02, ["MOTORCYCLE"]), resources[2]];
+        var car = Read(facts with { Reservations = [second], Sessions = [visitors[1]] }, Time(7), bays: separate);
+        Assert.Equal(2, car.WalkInAdmissibleCount);
+    }
+
+    [Fact]
+    public void CurrentHeadroomUsesCorroboratedReplacementAndDetectsContradictorySession()
+    {
+        var booking = Booking("PARKING");
+        var claimant = new ParkingSessionRow { Id = Guid.NewGuid(), ReservationId = booking.Id, VehicleType = "CAR",
+            CurrentSlotId = A02, EntryTime = Time(6), LocationScannedAt = Time(6, 30) };
+        var other = new ParkingSessionRow { Id = Guid.NewGuid(), VehicleType = "MOTORCYCLE", CurrentSlotId = A01, EntryTime = Time(5) };
+        var replacement = new SlotAllocationRow { ReservationId = booking.Id, ParkingSessionId = claimant.Id,
+            SlotId = A02, AllocationStatus = "OCCUPIED", AllocatedStartTime = Time(6), AllocatedEndTime = Time(13) };
+        var facts = new ReservationAvailabilityFacts([booking], [claimant, other], [replacement], null);
+        NamedCapacityResource[] resources = [.. Bays, new(Guid.NewGuid(), ["CAR"])];
+        var result = Read(facts, Time(7), bays: resources);
+        Assert.Equal(1, result.GenerallyAvailableCount);
+        Assert.Equal(1, result.WalkInAdmissibleCount);
+        Assert.True(result.Resources[1].AdvanceProtection);
+        Assert.False(result.Resources[0].AdvanceProtection);
+        replacement.ParkingSessionId = Guid.NewGuid();
+        Assert.Null(Read(facts, Time(7), bays: resources).WalkInAdmissibleCount);
+        // A distinct, unfulfilled confirmed entitlement on a shared bay.
+        booking.Status = "CONFIRMED";
+        facts = facts with { Allocations = [], Sessions = [other] };
+        Assert.Equal(1, Read(facts, Time(7), bays: resources).WalkInAdmissibleCount);
+        Assert.Null(Read(facts, Time(7), category: "MOTORCYCLE", bays: resources).WalkInAdmissibleCount);
+    }
+
+    [Fact]
+    public void PendingHoldDoesNotGenerateWalkInProtectionBeforeOrAtDeadline()
+    {
+        var booking = Booking("PENDING_PAYMENT");
+        var visit = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = Time(5), CurrentSlotId = A01, VehicleType = "CAR" };
+        var facts = new ReservationAvailabilityFacts([booking], [visit], [], null);
+        foreach (var at in new[] { Time(6, 34), Time(6, 35) })
+        {
+            var result = Read(facts, at);
+            Assert.False(result.Resources[0].AdvanceProtection);
+            Assert.Equal(1, result.WalkInAdmissibleCount);
+        }
+    }
+
     [Fact]
     public void ProtectionAt0615PreservesEarlierOffersAndBufferedAdjacency()
     {
@@ -240,6 +364,7 @@ public sealed class DiscoveryAvailabilityTests
         Assert.True(linked.Resources[0].OccupiedAtTarget);
         Assert.Equal("RESERVED", linked.Resources[0].Overlay);
         Assert.Equal(1, linked.GenerallyAvailableCount);
+        Assert.Equal(0, linked.WalkInAdmissibleCount);
         visit.ExitTime = Time(9);
         var departed = Read(facts, Time(9));
         Assert.False(departed.Resources[0].ActuallyOccupied);

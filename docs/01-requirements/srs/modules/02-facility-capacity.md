@@ -103,7 +103,7 @@ Show connectivity, last observation and errors to assigned Operator and read-onl
 **Actors:** Driver, Operator, Owner  
 **Stories:** US-D03, US-O03
 
-Report compatible category capacity, distinct unavailable units/claims, pending-payment holds, confirmed reservations and actual occupancy separately. Pending payment blocks incompatible claims but is not counted as confirmed reserved capacity. Union overlapping occupied/protected/backup coverage rather than subtracting it twice.
+Report compatible category capacity, distinct unavailable units/claims, pending-payment holds, confirmed reservations and actual occupancy separately. Pending payment blocks incompatible claims but is not counted as confirmed reserved capacity. Union overlapping occupied/protected/backup coverage rather than subtracting it twice. For current named CAR discovery, distinct resource availability counts each unavailable bay once. Walk-in headroom separately retains one additional ordinary compatible unit when an unrelated vehicle occupies a protected bay and the confirmed claimant remains unfulfilled. Existing fixed backup does not offset that deduction. A verified departure or release of the entitlement ends that conflict. A fulfilling visit linked to the same entitlement consumes no additional unit. Whole-stay compatibility and commercial quota are evaluated independently.
 
 ### FR-CAP-03
 

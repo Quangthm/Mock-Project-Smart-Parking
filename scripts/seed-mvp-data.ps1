@@ -474,7 +474,7 @@ function Get-LedgerAvailability($Slots,$Stay,$Evaluated,$Projection,$Claims,$Vis
     $result = [SmartParking.OperationService.Domain.Reservations.ReservationAvailability]::Calculate(
         $target,$resources,$Claims,$Visits,$empty,$Quota,$true,[Threading.CancellationToken]::None)
     if ($Stay) { return $result.BookableCount }
-    return $result.GenerallyAvailableCount
+    return $result.WalkInAdmissibleCount
 }
 
 function Assert-Ledger($Ledger,$Data,$Policy) {

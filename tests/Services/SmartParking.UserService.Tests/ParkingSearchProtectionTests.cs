@@ -62,6 +62,16 @@ public sealed class ParkingSearchProtectionTests
         Assert.Equal(57, await Count(now.AddHours(1), now.AddHours(2)));
         Assert.Equal(57, await Count(now.AddHours(2), booking.ExpectedStartTime));
         Assert.Equal(56, await Count(now.AddHours(2), booking.ExpectedStartTime.AddMinutes(1)));
+        var visit = new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
+            VehicleType = "CAR", SessionStatus = "ACTIVE", EntryTime = now, CurrentSlotId = slot, LocationScannedAt = now };
+        host.Owners.OccupiedSlot = slot;
+        db.Add(visit);
+        await db.SaveChangesAsync();
+        Assert.Equal(55, await Count());
+        visit.RecordDeparture(DateTimeOffset.UtcNow, null);
+        await db.SaveChangesAsync();
+        host.Owners.OccupiedSlot = null;
+        Assert.Equal(56, await Count());
         booking.AcceptedOperationalPolicySnapshot = null;
         await db.SaveChangesAsync();
         Assert.Null(await Count());
