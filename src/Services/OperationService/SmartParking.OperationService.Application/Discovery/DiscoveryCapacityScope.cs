@@ -2,9 +2,11 @@ using SmartParking.OperationService.Domain.Reservations;
 
 namespace SmartParking.OperationService.Application.Discovery;
 
-// InventoryComplete attests ordinary membership. PhysicallyOccupied independently lists all occupied
-// ordinary IDs at the Facility observation; null means the physical evidence is missing or partial.
+// Each certificate covers ordinary stock for its own structural time window.
 public sealed record DiscoveryCapacityScope(Guid TenantId, Guid SiteId, Guid ConfigurationVersion,
     DateTimeOffset FacilityObservedAt, IReadOnlyCollection<NamedCapacityResource> Resources,
-    IReadOnlySet<Guid>? PhysicallyOccupied, bool InventoryComplete,
-    IReadOnlySet<Guid>? ExcludedWithPossibleOccupants = null, DiscoveryVisibleInventory? VisibleInventory = null);
+    bool PointStockComplete, bool StayStockComplete, DiscoveryVisibleInventory? VisibleInventory = null)
+{
+    public const int MaxSitesPerBatch = 100;
+    public const int MaxRegisteredIdsPerBatch = 2048;
+}

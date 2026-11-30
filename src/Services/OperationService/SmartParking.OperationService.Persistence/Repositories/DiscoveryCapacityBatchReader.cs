@@ -57,24 +57,34 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
         }).ToArray();
 
         var query = new DiscoveryFactBatchQuery(db, sites, point, plans.Select(p => p.Target.EffectiveStay?.End ?? point).ToArray());
-        var visits = (await query.Sessions().ToArrayAsync(ct)).ToLookup(s => (s.TenantId, s.SiteId));
-        var allocations = (await query.Allocations().ToArrayAsync(ct)).ToLookup(a => (a.TenantId, a.SiteId));
-        var owners = allocations.SelectMany(g => g).Where(a => a.ReservationId.HasValue)
-            .Select(a => (a.TenantId, a.SiteId, Owner: a.ReservationId!.Value)).ToHashSet();
-        var unpinnedAdmissions = new HashSet<(Guid Tenant, Guid Site, Guid Owner)>();
-        if (category == "CAR" && purpose == AvailabilityEvaluationPurpose.Current)
+        var requestedPairs = sites.Select(s => (s.TenantId, s.SiteId)).ToHashSet();
+        ILookup<(Guid, Guid), T> ByScope<T>(T[] rows, Func<T, (Guid, Guid)> pair) =>
+            rows.ToLookup(row =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var key = pair(row);
+                if (!requestedPairs.Contains(key)) throw DiscoveryFailure.Unavailable();
+                return key;
+            });
+
+        var visits = ByScope(await query.Sessions().ToArrayAsync(ct), v => (v.TenantId, v.SiteId));
+        var allocations = ByScope(await query.Allocations().ToArrayAsync(ct), a => (a.TenantId, a.SiteId));
+        var currentCar = category == "CAR" && purpose == AvailabilityEvaluationPurpose.Current;
+        var bookings = ByScope(await query.Bookings(at, currentCar).ToArrayAsync(ct), r => (r.TenantId, r.SiteId));
+        var populations = plans.Select(plan =>
         {
-            var unlocated = visits.SelectMany(g => g).Where(v => v.VehicleType == category &&
-                v.CurrentSlotId is null && v.ReservationId.HasValue);
-            unpinnedAdmissions.UnionWith(unlocated.Select(v => (v.TenantId, v.SiteId, v.ReservationId!.Value)));
-            unpinnedAdmissions.ExceptWith(owners);
-            owners.UnionWith(unpinnedAdmissions);
-        }
-        var reservations = await query.Bookings(owners.ToArray(), at, unpinnedAdmissions).ToArrayAsync(ct);
-        // A contradictory identity must never select a policy from an arbitrary row.
-        var evidence = reservations.GroupBy(r => r.Id).Where(g => g.Key != Guid.Empty && g.Count() == 1)
-            .ToDictionary(g => g.Key, g => AcceptedProtectionEvidence.Read(g.Single().AcceptedOperationalPolicySnapshot));
-        var references = evidence.Values.Where(e => e.Window is null && e.Platform is not null && e.Site is not null)
+            ct.ThrowIfCancellationRequested();
+            var key = (plan.Scope.TenantId, plan.Scope.SiteId);
+            var rows = bookings[key].ToArray();
+            var sessions = visits[key].ToArray();
+            var pins = allocations[key].ToArray();
+            return (plan.Scope, plan.Target, Rows: rows,
+                Sessions: ReservationAvailabilityFacts.ValidVisitPopulation(sessions, at) ? sessions : null,
+                Pins: ReservationAvailabilityFacts.ValidAllocationPopulation(pins) ? pins : null,
+                Evidence: DiscoveryCapacitySnapshot.ReadEvidence(rows, ct));
+        }).ToArray();
+        var references = populations.Where(p => p.Evidence is not null).SelectMany(p => p.Evidence!.Values)
+            .Where(e => e.Window is null && e.Platform is not null && e.Site is not null)
             .SelectMany(e => new[] { e.Platform!.Id, e.Site!.Id }).Distinct().ToArray();
         var history = references.Length == 0 ? [] : await db.Set<OperationalPolicyRow>()
             .FromSqlInterpolated($"""
@@ -83,20 +93,17 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
                     SELECT 1 FROM unnest({tenants}, {ids}) AS scope(tenant, site)
                     WHERE p.tenant_id = scope.tenant AND p.site_id = scope.site))
                 """).AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
-        var bookings = reservations.ToLookup(r => (r.TenantId, r.SiteId));
-        var quotas = requestedStay is null ? null : (await query.Quotas(category).ToArrayAsync(ct)).ToLookup(q => (q.TenantId, q.SiteId));
+        var quotas = requestedStay is null ? null :
+            ByScope(await query.Quotas(category).ToArrayAsync(ct), q => (q.TenantId, q.SiteId));
         await tx.CommitAsync(ct);
 
         var results = new List<DiscoveryCapacityResult>(plans.Length);
-        foreach (var (scope, target) in plans)
+        foreach (var (scope, target, siteBookings, sessions, pins, evidence) in populations)
         {
             ct.ThrowIfCancellationRequested();
             var key = (scope.TenantId, scope.SiteId);
             var state = states.GetValueOrDefault(scope.SiteId);
-            var limits = quotas?[key].ToArray() ?? [];
-            var siteBookings = bookings[key].ToArray();
-            var sessions = visits[key].ToArray();
-            var pins = allocations[key].ToArray();
+            var limits = quotas?[key].ToArray();
             results.Add(new DiscoveryCapacityResult(scope, at, DiscoveryCapacitySnapshot.Calculate(scope, target, state,
                 holds.Contains(scope.SiteId), limits, siteBookings, sessions, pins, evidence, history, ct)));
         }
@@ -108,9 +115,10 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
     {
         ct.ThrowIfCancellationRequested();
         if (category is not ("CAR" or "MOTORCYCLE") || requestedStay is not null && targetAt.HasValue &&
-            requestedStay.Start != targetAt || sites.Count > 100 || sites.Sum(s => (long)s.Resources.Count) > 2048 ||
+            requestedStay.Start != targetAt || sites.Count > DiscoveryCapacityScope.MaxSitesPerBatch ||
+            sites.Sum(s => (long)s.Resources.Count) > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch ||
             sites.Select(s => s.SiteId).Distinct().Count() != sites.Count ||
-            sites.Any(s => s.SiteId == Guid.Empty || s.TenantId == Guid.Empty || s.ConfigurationVersion == Guid.Empty))
+            sites.Any(s => s.SiteId == Guid.Empty || s.TenantId == Guid.Empty || s.ConfigurationVersion == Guid.Empty || s.FacilityObservedAt == default))
             throw new ArgumentException("Invalid discovery batch or evaluation scope.");
 
         // Ordinary reads address IDs inside tenant/site. A registered model join also requires
@@ -119,11 +127,11 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
         var resourceCount = 0;
         foreach (var scope in sites)
         {
-            if (scope.VisibleInventory?.Resources.Count > 2048 || scope.ExcludedWithPossibleOccupants?.Count > 2048)
+            if (scope.VisibleInventory?.Resources.Count > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch)
                 throw new ArgumentException("Resource inventory exceeds the discovery read limit.");
             var siteIds = DiscoveryCapacitySnapshot.RegisteredIds(scope, category, targetAt, requestedStay, ct);
             resourceCount += siteIds.Count;
-            if (resourceCount > 2048 || modelIds?.Overlaps(siteIds) == true)
+            if (resourceCount > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch || modelIds?.Overlaps(siteIds) == true)
                 throw new ArgumentException("Duplicate site attribution or oversized discovery inventory.");
             modelIds?.UnionWith(siteIds);
         }

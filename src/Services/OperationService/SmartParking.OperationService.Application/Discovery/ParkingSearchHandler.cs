@@ -10,6 +10,16 @@ namespace SmartParking.OperationService.Application.Discovery;
 public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCursors cursors,
     TimeProvider clock, DiscoveryPolicy policy, IDiscoveryCapacityBatchReader capacity) : IRequestHandler<SearchParking, SearchPage>
 {
+    private const int MaxCataloguePageSize = 100;
+    private const int MaxCatalogueCursorLength = 2048;
+    private const int MaxPageSize = 50;
+    private const int MaxRadiusKm = 50;
+    private const int MaxKeywordLength = 100;
+    private static readonly TimeSpan MaxSearchStay = TimeSpan.FromDays(1);
+    private static readonly TimeSpan MaxSearchAdvance = TimeSpan.FromDays(7);
+    private const int MaxCatalogueSites = 1000;
+    private static readonly TimeSpan SearchDeadline = TimeSpan.FromSeconds(5);
+
     public async Task<SearchPage> Handle(SearchParking request, CancellationToken ct)
     {
         var at = clock.GetUtcNow();
@@ -30,7 +40,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             if (at >= after.Anchor.AddMinutes(5)) throw new DiscoveryFailure(409, "CURSOR_EXPIRED");
         }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        deadline.CancelAfter(SearchDeadline);
         try
         {
             return await Assemble(filter, hash, after, at, deadline.Token);
@@ -58,7 +68,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             ct.ThrowIfCancellationRequested();
             var page = await owners.Sites(filter, cursor, ct);
             if (!Fresh(page.AsOf, clock.GetUtcNow()) || string.IsNullOrWhiteSpace(page.CatalogueVersion)
-                || page.CatalogueVersion.Length > 256 || page.Items is null || page.Items.Length > 100)
+                || page.CatalogueVersion.Length > 256 || page.Items is null || page.Items.Length > MaxCataloguePageSize)
                 throw DiscoveryFailure.Unavailable();
             version ??= page.CatalogueVersion;
             if (version != page.CatalogueVersion) throw DiscoveryFailure.Changed();
@@ -70,9 +80,9 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 candidates.Add(site);
             }
             cursor = page.NextCursor;
-            if (candidates.Count > 1000 || cursor is not null &&
-                (string.IsNullOrWhiteSpace(cursor) || cursor.Length > 2048 || !continuations.Add(cursor)
-                 || page.Items.Length == 0 || candidates.Count >= 1000))
+            if (candidates.Count > MaxCatalogueSites || cursor is not null &&
+                (string.IsNullOrWhiteSpace(cursor) || cursor.Length > MaxCatalogueCursorLength || !continuations.Add(cursor)
+                 || page.Items.Length == 0 || candidates.Count >= MaxCatalogueSites))
                 throw DiscoveryFailure.Unavailable();
         } while (cursor is not null);
 
@@ -81,7 +91,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         var registeredSlots = new HashSet<Guid>();
         var facilityTimes = new Dictionary<Guid, DateTimeOffset>();
         var ranked = new List<ParkingSummary>();
-        foreach (var batch in candidates.Chunk(100))
+        foreach (var batch in candidates.Chunk(DiscoveryCapacityScope.MaxSitesPerBatch))
         {
             ct.ThrowIfCancellationRequested();
             var requested = batch.Where(site => filter.VehicleType == "CAR" &&
@@ -171,7 +181,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                     !Guid.TryParse(site.ConfigurationVersion, out var version) || version != item.ConfigurationVersion ||
                     item.Slots is null) throw DiscoveryFailure.Unavailable();
                 foreach (var slot in item.Slots)
-                    if (slot is null || slot.SlotId == Guid.Empty || !registeredSlots.Add(slot.SlotId) || ++slotsInBatch > 2048 ||
+                    if (slot is null || slot.SlotId == Guid.Empty || !registeredSlots.Add(slot.SlotId) || ++slotsInBatch > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch ||
                         slot.SlotUpdatedAt == default || slot.PhysicalState is not ("AVAILABLE" or "OCCUPIED" or "UNKNOWN" or "MAINTENANCE" or "UNAVAILABLE") ||
                         slot.Outcome is not ("ELIGIBLE" or "INELIGIBLE" or "DEPENDENCY_UNAVAILABLE") ||
                         slot.Outcome == "DEPENDENCY_UNAVAILABLE" && item.Complete ||
@@ -187,9 +197,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 var eligible = item.Slots.Where(s => s.Outcome == "ELIGIBLE").ToArray();
                 scopes.Add(new(item.TenantId, site.SiteId, version, evidence.AsOf,
                     eligible.Select(s => new NamedCapacityResource(s.SlotId, ["CAR"], true, filter.StartAt.HasValue ? true : null)).ToArray(),
-                    eligible.Where(s => s.PhysicalState == "OCCUPIED").Select(s => s.SlotId).ToHashSet(), true,
-                    item.Slots.Where(s => s.Outcome == "INELIGIBLE" && s.PhysicalState != "AVAILABLE")
-                        .Select(s => s.SlotId).ToHashSet()));
+                    PointStockComplete: filter.StartAt is null, StayStockComplete: filter.StartAt.HasValue));
             }
             if (scopes.Count == 0) return counts;
             var stay = filter.StartAt is { } start ? new ReservationInterval(start, filter.EndAt!.Value) : null;
@@ -291,12 +299,12 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
 
     private static void Validate(SearchFilter f, DateTimeOffset now)
     {
-        if (!Coordinates(f.Lat, f.Lon) || !double.IsFinite(f.RadiusKm) || f.RadiusKm is <= 0 or > 50 ||
+        if (!Coordinates(f.Lat, f.Lon) || !double.IsFinite(f.RadiusKm) || f.RadiusKm is <= 0 or > MaxRadiusKm ||
             f.VehicleType is not ("CAR" or "MOTORCYCLE") || f.LotType is not (null or "outdoor" or "basement" or "multi_storey") ||
-            f.TimeZone != "Asia/Ho_Chi_Minh" || f.Limit is < 1 or > 50 ||
+            f.TimeZone != "Asia/Ho_Chi_Minh" || f.Limit is < 1 or > MaxPageSize ||
             f.StartAt.HasValue != f.EndAt.HasValue || f.StartAt.HasValue &&
-                (f.EndAt <= f.StartAt || f.EndAt - f.StartAt > TimeSpan.FromDays(1) || f.StartAt - now > TimeSpan.FromDays(7)) ||
-            f.Keyword?.Trim().Length > 100 || f.Sort is not ("distance" or "price" or "availability") ||
+                (f.EndAt <= f.StartAt || f.EndAt - f.StartAt > MaxSearchStay || f.StartAt - now > MaxSearchAdvance) ||
+            f.Keyword?.Trim().Length > MaxKeywordLength || f.Sort is not ("distance" or "price" or "availability") ||
             f.MinTotalVnd is < 0 || f.MaxTotalVnd is < 0 || f.MinTotalVnd > f.MaxTotalVnd ||
             f.StartAt is null && (f.MinTotalVnd is not null || f.MaxTotalVnd is not null))
             throw DiscoveryFailure.Invalid();

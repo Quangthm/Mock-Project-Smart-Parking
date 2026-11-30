@@ -32,6 +32,32 @@ public sealed class ParkingSearchProtectionTests
         Assert.Empty((await host.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
     }
 
+    [Fact]
+    public async Task OnlyExactCountsReachFiltersAndAvailabilityCursors()
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "known");
+        var source = host.CapacitySource!;
+        var path = Path + "&sort=availability&limit=1";
+        foreach (var suffix in new[] { "", "&startAt=2031-01-01T01:00:00Z&endAt=2031-01-01T02:00:00Z" })
+        {
+            foreach (var measure in new[] { AvailabilityMeasure.AtLeast(2), AvailabilityMeasure.Unknown })
+            {
+                source.MeasureOverride = measure;
+                var items = (await host.Data(Path + "&sort=availability" + suffix)).GetProperty("items");
+                Assert.Equal(ParkingSearchHttpTests.Near, items[0].GetProperty("siteId").GetGuid());
+                Assert.Equal(0, items[0].GetProperty("availability").GetProperty("availableCount").GetInt32());
+                Assert.Equal(ParkingSearchHttpTests.Far, items[1].GetProperty("siteId").GetGuid());
+                Assert.Equal(JsonValueKind.Null, items[1].GetProperty("availability").GetProperty("availableCount").ValueKind);
+                Assert.Empty((await host.Data(path + suffix + "&availableOnly=true")).GetProperty("items").EnumerateArray());
+            }
+            var cursor = (await host.Data(path + suffix)).GetProperty("nextCursor").GetString()!;
+            source.MeasureOverride = AvailabilityMeasure.Known(2);
+            var available = await host.Data(path + suffix + "&availableOnly=true");
+            Assert.Equal(2, available.GetProperty("items")[0].GetProperty("availability").GetProperty("availableCount").GetInt32());
+            await host.Error(path + suffix + "&cursor=" + Uri.EscapeDataString(cursor), 409);
+        }
+    }
+
     [QuoteDatabaseFact]
     public async Task PublicCarCountUsesAcceptedProtectionAndKeepsEarlierStaysBookable()
     {
@@ -76,17 +102,27 @@ public sealed class ParkingSearchProtectionTests
         Assert.Equal(56, await Count(now.AddHours(2), booking.ExpectedStartTime.AddMinutes(1)));
         var visit = new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
             VehicleType = "CAR", SessionStatus = "ACTIVE", EntryTime = now, CurrentSlotId = slot, LocationScannedAt = now };
-        host.Owners.OccupiedSlot = slot;
+        // Facility still reports AVAILABLE when the Operations entry commits.
         db.Add(visit);
         await db.SaveChangesAsync();
         Assert.Equal(55, await Count());
+        host.Owners.OccupiedSlot = slot;
         visit.RecordDeparture(DateTimeOffset.UtcNow, null);
         await db.SaveChangesAsync();
-        host.Owners.OccupiedSlot = null;
+        // The replica still reports OCCUPIED after verified departure.
         Assert.Equal(56, await Count());
+        host.Owners.OccupiedSlot = null;
         booking.AcceptedOperationalPolicySnapshot = null;
         await db.SaveChangesAsync();
         Assert.Null(await Count());
         Assert.Empty((await host.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
+        foreach (var (mode, expected) in new[] { ("partial", "unknown"), ("stale", "stale") })
+        {
+            await using var gated = await SearchTestHost.Start(capacityMode: mode, operationsConnection: connection);
+            var items = (await gated.Data(Path)).GetProperty("items");
+            var far = items.EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == site);
+            Assert.Equal(JsonValueKind.Null, far.GetProperty("availability").GetProperty("availableCount").ValueKind);
+            Assert.Equal(expected, far.GetProperty("fieldStatus").GetProperty("availability").GetProperty("freshness").GetString());
+        }
     }
 }

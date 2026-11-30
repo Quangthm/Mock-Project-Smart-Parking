@@ -11,7 +11,18 @@ namespace SmartParking.OperationService.Persistence.Repositories;
 internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnlyList<DiscoveryCapacityScope> scopes,
     DateTimeOffset point, DateTimeOffset[] ends)
 {
-    internal const int SiteFactLimit = 2048;
+    internal const int SentinelCount = ReservationAvailability.AdvisoryFactLimit + 1;
+
+    private static string ApplicableAllocation(string alias) => $"""
+        {alias}.allocation_status IN ('RESERVED','OCCUPIED') AND {alias}.allocated_end_time > @point
+        AND ({alias}.allocated_start_time <= @point OR {alias}.allocated_start_time < scope.until_at)
+        """;
+
+    private static readonly string AllocationOwner = $"""
+        EXISTS (SELECT 1 FROM slot_allocations a
+            WHERE a.tenant_id = scope.tenant AND a.site_id = scope.site AND a.reservation_id = f.id
+            AND {ApplicableAllocation("a")})
+        """;
 
     private IQueryable<T> Rows<T>(string table, string predicate, params NpgsqlParameter[] extra) where T : class
     {
@@ -26,7 +37,7 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
         object[] args = [new NpgsqlParameter("tenants", scopes.Select(s => s.TenantId).ToArray()),
             new NpgsqlParameter("sites", scopes.Select(s => s.SiteId).ToArray()),
             new NpgsqlParameter("ends", ends), new NpgsqlParameter("point", point.ToUniversalTime()),
-            new NpgsqlParameter("limit", SiteFactLimit + 1), .. extra];
+            new NpgsqlParameter("limit", SentinelCount), .. extra];
         return db.Set<T>().FromSqlRaw(sql, args).AsNoTracking();
     }
 
@@ -37,19 +48,16 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
                 VehicleType = v.VehicleType, SessionStatus = v.SessionStatus, LocationScannedAt = v.LocationScannedAt });
 
     internal IQueryable<SlotAllocationRow> Allocations() =>
-        Rows<SlotAllocationRow>("slot_allocations", """
-            f.allocation_status IN ('RESERVED','OCCUPIED') AND f.allocated_end_time > @point
-            AND (f.allocated_start_time <= @point OR f.allocated_start_time < scope.until_at)
-            """);
+        Rows<SlotAllocationRow>("slot_allocations", ApplicableAllocation("f"));
 
-    internal IQueryable<ReservationRow> Bookings((Guid Tenant, Guid Site, Guid Owner)[] owners, DateTimeOffset evaluated,
-        IReadOnlySet<(Guid Tenant, Guid Site, Guid Owner)>? unpinnedAdmissions = null) =>
-        Rows<ReservationRow>("reservations", """
-            EXISTS (SELECT 1 FROM unnest(@owner_ids, @owner_tenants, @owner_sites, @unpinned)
-                AS pin(id, tenant, site, unpinned)
-                WHERE pin.id = f.id AND pin.tenant = scope.tenant AND pin.site = scope.site
-                AND (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT') OR
-                    pin.unpinned AND f.status='CANCELLED' AND f.active_claim_slot_id IS NULL))
+    internal IQueryable<ReservationRow> Bookings(DateTimeOffset evaluated, bool currentCar) =>
+        Rows<ReservationRow>("reservations", $"""
+            (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT') AND {AllocationOwner})
+            OR (@current_car AND EXISTS (SELECT 1 FROM parking_sessions v
+                    WHERE v.tenant_id = scope.tenant AND v.site_id = scope.site AND v.reservation_id = f.id
+                    AND v.exit_time IS NULL AND v.vehicle_type = 'CAR' AND v.current_slot_id IS NULL)
+                AND (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT')
+                    OR f.status = 'CANCELLED' AND f.active_claim_slot_id IS NULL AND NOT {AllocationOwner}))
             OR (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT') AND
                     coalesce(f.claim_end_time, f.expected_end_time) > @point AND (
                         (f.status = 'PENDING_PAYMENT' AND
@@ -71,9 +79,7 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
                         ))
                     )
             )
-            """, new("owner_ids", owners.Select(k => k.Owner).ToArray()),
-            new("owner_tenants", owners.Select(k => k.Tenant).ToArray()), new("owner_sites", owners.Select(k => k.Site).ToArray()),
-            new("unpinned", owners.Select(k => unpinnedAdmissions?.Contains(k) == true).ToArray()), new("evaluated", evaluated))
+            """, new("current_car", currentCar), new("evaluated", evaluated))
             .Select(r => new ReservationRow { Id = r.Id, TenantId = r.TenantId, SiteId = r.SiteId,
                 VehicleType = r.VehicleType, TargetSlotId = r.TargetSlotId, ActiveClaimSlotId = r.ActiveClaimSlotId,
                 ExpectedStartTime = r.ExpectedStartTime, ExpectedEndTime = r.ClaimEndTime ?? r.ExpectedEndTime,

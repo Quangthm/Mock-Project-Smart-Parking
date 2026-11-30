@@ -363,8 +363,8 @@ public sealed class CertifiedAvailabilityProofTests
         var bay = Bay();
         var site = Guid.NewGuid();
         var tenant = Guid.NewGuid();
-        var scope = new DiscoveryCapacityScope(tenant, site, Guid.NewGuid(), At(8), [bay], new HashSet<Guid>(), true);
-        Assert.Equal(DiscoveryFactBatchQuery.SiteFactLimit, ReservationAvailability.AdvisoryFactLimit);
+        var scope = new DiscoveryCapacityScope(tenant, site, Guid.NewGuid(), At(8), [bay], true, true);
+        Assert.Equal(ReservationAvailability.AdvisoryFactLimit + 1, DiscoveryFactBatchQuery.SentinelCount);
         var sessions = Enumerable.Range(0, 2049).Select(_ => new ParkingSessionRow { Id = Guid.NewGuid(),
             TenantId = tenant, SiteId = site, EntryTime = At(7), VehicleType = "CAR", SessionStatus = "ACTIVE" }).ToArray();
         var claims = Enumerable.Range(0, 2049).Select(_ => new ReservationRow { Id = Guid.NewGuid(), TenantId = tenant,
@@ -378,9 +378,9 @@ public sealed class CertifiedAvailabilityProofTests
         Assert.Equal(1, Snapshot(claims[..2048], [], [])?.G.Exact);
         Assert.Equal(1, Snapshot([], sessions[..2048], [])?.G.Exact);
         Assert.Equal(1, Snapshot([], [], pins[..2048])?.G.Exact);
-        Assert.Null(Snapshot(claims, [], []));
-        Assert.Null(Snapshot([], sessions, []));
-        Assert.Null(Snapshot([], [], pins));
+        Assert.Equal(AvailabilityMeasure.Unknown, Snapshot(claims, [], [])!.G);
+        Assert.Equal(AvailabilityMeasure.Unknown, Snapshot([], sessions, [])!.G);
+        Assert.Equal(AvailabilityMeasure.Unknown, Snapshot([], [], pins)!.G);
         var attached = pins.Select(p => new CapacityAllocation(p.SlotId, At(8), At(10))).ToArray();
         var owner = new CapacityDemand(Guid.NewGuid(), bay.SlotId, At(8), At(10), Allocations: attached);
         var truncated = Read(Current, [bay], [owner]);
