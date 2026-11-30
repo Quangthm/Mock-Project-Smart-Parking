@@ -2,6 +2,8 @@ namespace SmartParking.OperationService.Domain.Reservations;
 
 internal sealed class SlotAvailabilityAtInstant
 {
+    private const AvailabilityCoverage NamedReservationFacts = AvailabilityCoverage.Reservations | AvailabilityCoverage.Allocations;
+
     public HashSet<Guid> Claimed { get; } = [];
     public HashSet<Guid> Occupied { get; } = [];
     public HashSet<Guid> Uncertain { get; } = [];
@@ -34,7 +36,8 @@ internal sealed class SlotAvailabilityAtInstant
         var eligible = resource.Eligibility(target.IsInterval, wholeStay);
         var occupied = Occupation(id, target, at, coverage);
         if (eligible == false || occupied == true) return false;
-        if (!coverage.HasFlag(AvailabilityCoverage.Operational)) return null;
+        if (!coverage.HasFlag(AvailabilityCoverage.Operational))
+            return coverage.HasFlag(NamedReservationFacts) && Commercial.Contains(id) ? false : null;
         if (Claimed.Contains(id)) return false;
         if (UnlocatedCommitment || Uncertain.Contains(id) || eligible is null || occupied is null) return null;
         return true;
@@ -45,10 +48,14 @@ internal sealed class SlotAvailabilityAtInstant
     {
         var id = resource.SlotId;
         bool complete = coverage.HasFlag(AvailabilityCoverage.Operational);
+        bool namedReservationKnown = coverage.HasFlag(NamedReservationFacts);
         bool disputed = Uncertain.Contains(id);
-        bool? Present(HashSet<Guid> facts, bool unknown) =>
-            !complete ? null : facts.Contains(id) ? true : unknown ? null : false;
-        bool? protection = Present(Protected, UnlocatedProtection || ProtectionUnknown.Contains(id) || disputed);
+        bool? Present(HashSet<Guid> facts, bool unknown, bool sufficientForPresence = false)
+        {
+            if ((complete || sufficientForPresence) && facts.Contains(id)) return true;
+            return complete && !unknown ? false : null;
+        }
+        bool? protection = Present(Protected, UnlocatedProtection || ProtectionUnknown.Contains(id) || disputed, namedReservationKnown);
         var general = Free(resource, target, target.TargetAt, false, coverage);
         if (protection == true) general = false;
         else if (protection is null && general == true) general = null;
@@ -62,7 +69,7 @@ internal sealed class SlotAvailabilityAtInstant
             else if (protection == false && !UnlocatedCommitment && !Commercial.Contains(id) && !Allocated.Contains(id)) overlay = "UNRESERVED";
         }
         return new(id, coverage.HasFlag(AvailabilityCoverage.Visits) ? actuallyOccupied : null,
-            Occupation(id, target, target.TargetAt, coverage), Present(Commercial, disputed || UnlocatedCommitment),
+            Occupation(id, target, target.TargetAt, coverage), Present(Commercial, disputed || UnlocatedCommitment, namedReservationKnown),
             Present(Pending, disputed || UnlocatedCommitment), protection, Present(Allocated, AllocationUnknown.Contains(id)),
             resource.FixedBackup, resource.EligibleAtPoint, disputed, overlay, general, intervalCompatible);
     }

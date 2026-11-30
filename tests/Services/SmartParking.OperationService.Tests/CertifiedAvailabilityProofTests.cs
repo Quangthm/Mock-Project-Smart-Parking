@@ -32,6 +32,94 @@ public sealed class CertifiedAvailabilityProofTests
     }
 
     [Fact]
+    public void PartialCoveragePreservesNamedAdvanceProtection()
+    {
+        var bay = Bay();
+        var claim = new CapacityDemand(Guid.NewGuid(), bay.SlotId, At(9), At(11), AcceptedProtection: TimeSpan.FromHours(2));
+        var result = Read(Current, [bay], [claim], coverage: AvailabilityCoverage.Complete & ~AvailabilityCoverage.Visits);
+        var row = Assert.Single(result.Resources);
+        Assert.Equal((true, false, AvailabilityMeasure.Known(0)), (row.AdvanceProtection, row.GenerallyAvailable, result.G));
+        Assert.Null(row.ActuallyOccupied);
+        Assert.Null(row.OccupiedAtTarget);
+        Assert.Equal(AvailabilityMeasure.Unknown, result.W);
+    }
+
+    [Fact]
+    public void PartialCoveragePreservesNamedCommercialOverlap()
+    {
+        var bay = Bay();
+        var claim = new CapacityDemand(Guid.NewGuid(), bay.SlotId, At(9), At(11), AcceptedProtection: TimeSpan.FromHours(2));
+        var coverage = AvailabilityCoverage.Complete & ~AvailabilityCoverage.Visits;
+        var result = Read(Interval(), [bay], [claim], coverage: coverage);
+        var row = Assert.Single(result.Resources);
+        Assert.Equal((true, false, AvailabilityMeasure.Known(0)), (row.CommercialCommitment, row.IntervalCompatible, result.B));
+        Assert.Null(row.ActuallyOccupied);
+        // A claim beginning mid-stay also rules out the bay. An adjacent stay has no proven blocker.
+        Assert.Equal(AvailabilityMeasure.Known(0), Read(Interval(8, 10), [bay], [claim], coverage: coverage).B);
+        Assert.Equal(AvailabilityMeasure.Unknown, Read(Interval(8, 9), [bay], [claim], coverage: coverage).B);
+    }
+
+    [Theory]
+    [InlineData(AvailabilityCoverage.Allocations)]
+    [InlineData(AvailabilityCoverage.Visits)]
+    public void PartialCoverageRequiresEvidenceForTheEffectiveBay(AvailabilityCoverage missing)
+    {
+        var original = Bay();
+        var replacement = Bay();
+        var booking = new CapacityDemand(Guid.NewGuid(), null, At(9), At(11), TargetSlot: original.SlotId,
+            AcceptedProtection: TimeSpan.FromHours(2));
+        var visit = Visit(replacement.SlotId, booking.Id);
+        var pin = new CapacityAllocation(replacement.SlotId, At(8), At(11), "OCCUPIED", booking.Id, visit.Id, At(8));
+        var reassigned = booking with { Allocations = [pin] };
+        var coverage = AvailabilityCoverage.Complete & ~missing;
+        NamedCapacityResource[] stock = [original, replacement];
+        var current = Read(Current, stock, [reassigned], [visit], coverage: coverage);
+        var interval = Read(Interval(), stock, [reassigned], [visit], coverage: coverage);
+        Assert.Equal(AvailabilityMeasure.Unknown, current.G);
+        Assert.Equal(AvailabilityMeasure.Unknown, interval.B);
+        Assert.All(current.Resources, row => Assert.Null(row.AdvanceProtection));
+        Assert.All(interval.Resources, row =>
+        {
+            Assert.Null(row.CommercialCommitment);
+            Assert.Null(row.IntervalCompatible);
+        });
+        if (missing == AvailabilityCoverage.Allocations)
+        {
+            Assert.True(current.Resources[1].ActuallyOccupied);
+            Assert.False(current.Resources[1].GenerallyAvailable);
+            Assert.Equal(AvailabilityMeasure.Known(0), Read(Current, [replacement], [reassigned], [visit], coverage: coverage).G);
+        }
+        var restricted = original with { EligibleAtPoint = false, EligibleThroughoutRequestedStay = false };
+        Assert.Equal(AvailabilityMeasure.Known(0), Read(Interval(), [restricted], [reassigned], [visit], coverage: coverage).B);
+
+        // A corroborated reassignment releases the original bay only for its effective interval.
+        Assert.Equal(1, Read(Interval(), [original], [reassigned], [visit]).B.Exact);
+        Assert.Equal(0, Read(Interval(), [original], [booking]).B.Exact);
+    }
+
+    [Fact]
+    public void PartialCoverageRequiresAnIndependentWitnessForEachReservation()
+    {
+        var bay = Bay();
+        var named = new CapacityDemand(Guid.NewGuid(), bay.SlotId, At(9), At(11), AcceptedProtection: TimeSpan.FromHours(2));
+        var unnamed = named with { Id = Guid.NewGuid(), Slot = null };
+        var pin = new CapacityAllocation(bay.SlotId, At(8), At(11), "OCCUPIED", unnamed.Id, Guid.NewGuid(), At(8));
+        var disputed = unnamed with { Allocations = [pin] };
+        var coverage = AvailabilityCoverage.Complete & ~AvailabilityCoverage.Visits;
+
+        var point = Read(Current, [bay], [disputed], coverage: coverage);
+        var stay = Read(Interval(), [bay], [disputed], coverage: coverage);
+        Assert.Null(point.Resources[0].AdvanceProtection);
+        Assert.Null(stay.Resources[0].CommercialCommitment);
+        Assert.Equal(AvailabilityMeasure.Unknown, point.G);
+        Assert.Equal(AvailabilityMeasure.Unknown, stay.B);
+
+        // A different reservation independently names this bay, even while the pin is disputed.
+        Assert.Equal(AvailabilityMeasure.Known(0), Read(Current, [bay], [disputed, named], coverage: coverage).G);
+        Assert.Equal(AvailabilityMeasure.Known(0), Read(Interval(), [bay], [disputed, named], coverage: coverage).B);
+    }
+
+    [Fact]
     public void PurposeSurvivesEqualityAndElapsedSelection()
     {
         var bay = Bay();

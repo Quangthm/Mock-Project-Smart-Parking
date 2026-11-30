@@ -84,7 +84,8 @@ public static class ReservationAvailability
         SlotAvailabilityAtInstant State(DateTimeOffset at, DateTimeOffset holdDecisionAt) =>
             ObserveAt(null, holdDecisionAt, at,
                 at == target.EvaluatedAt && target.Purpose != AvailabilityEvaluationPurpose.FuturePoint ? null : horizon,
-                true, bookings, visits, unresolved, ct, target.VehicleType, headroom);
+                true, bookings, visits, unresolved, ct, target.VehicleType, headroom,
+                visitsComplete: coverage.HasFlag(AvailabilityCoverage.Visits));
 
         var first = State(point, point);
         var intervalStart = interval && point != target.EvaluatedAt && bookings.Any(b => b.Status == "PENDING_PAYMENT")
@@ -199,7 +200,7 @@ public static class ReservationAvailability
         DateTimeOffset? horizon, bool completeLifecycleFacts,
         IReadOnlyList<CapacityDemand> bookings, IReadOnlyList<CapacityVisit> visits,
         IReadOnlyList<CapacityAllocation>? unresolvedAllocations, CancellationToken ct,
-        string? category = null, WalkInProtectionHeadroom? headroom = null)
+        string? category = null, WalkInProtectionHeadroom? headroom = null, bool visitsComplete = true)
     {
         var observations = visits.Where(v => v.Entry <= at || !completeLifecycleFacts && horizon is null)
             .Select(v => v.LocateAt(at)).Where(v => v.HasValue).Select(v => v.GetValueOrDefault()).ToArray();
@@ -335,6 +336,9 @@ public static class ReservationAvailability
                 if (completeLifecycleFacts && assignmentConflict) state.AllocationUnknown.UnionWith(pins);
                 foreach (var observation in attached) uncertainty.UnionWith(observation.Pins);
             }
+            // Without visits, only the reservation's own named bay can establish a blocker.
+            // A conflicting pin or an assignment that needs a scan has no corroborating witness.
+            if (!visitsComplete && (original is null || slot != original || inconsistent)) continue;
             // A wrong physical observation fences the decision while leaving an unambiguous assignment intact.
             if (!assignmentConflict && booking.Id != proposedId && (slot ?? observed.Slot) is Guid claimed)
             {
