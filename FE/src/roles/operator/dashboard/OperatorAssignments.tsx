@@ -48,7 +48,7 @@ export function OperatorAssignments({ currentLot, sites = [] }: OperatorAssignme
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My Operator Assignments & Permissions" description={<>Operational sites, authority scopes, and facility dispatch roster for {user?.name}.</>} actions={<button
+      <PageHeader title="My Operator Assignments" description={<>Operational sites and facility roster for {user?.name}.</>} actions={<button
           type="button"
           className="btn-outline text-xs py-2 px-3 self-start sm:self-auto"
           disabled={loading}
@@ -59,7 +59,7 @@ export function OperatorAssignments({ currentLot, sites = [] }: OperatorAssignme
 
       {loading && (
         <div role="status" className="sr-only">
-          Loading assigned facilities and permissions…
+          Loading assigned facilities...
         </div>
       )}
 
@@ -90,7 +90,7 @@ export function OperatorAssignments({ currentLot, sites = [] }: OperatorAssignme
           <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
             <span className="text-[var(--muted)] block">Operator Role:</span>
             <strong className="text-[var(--fg)] text-sm uppercase">
-              {user?.operatorRole || "Standard Operation"}
+              Site Operator
             </strong>
           </div>
         </div>
@@ -122,17 +122,10 @@ export function OperatorAssignments({ currentLot, sites = [] }: OperatorAssignme
                   </span>
                 </div>
                 <div>
-                  <span className="text-[var(--muted)] block mb-1">Granted Permissions:</span>
-                  <div className="flex flex-wrap gap-1">
-                    {assignment.permissions.map((perm) => (
-                      <span
-                        key={perm}
-                        className="rounded bg-[var(--card)] border border-[var(--border)] px-2 py-0.5 text-[10px] font-mono text-[var(--fg)]"
-                      >
-                        {perm}
-                      </span>
-                    ))}
-                  </div>
+                  <span className="text-[var(--muted)] block mb-1">Assigned Role:</span>
+                  <span className="rounded bg-[var(--card)] border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg)]">
+                    Site Operator
+                  </span>
                 </div>
               </div>
             ))}
@@ -144,7 +137,7 @@ export function OperatorAssignments({ currentLot, sites = [] }: OperatorAssignme
               <span>Current Facility Assignment: {currentLot?.name || "No site assigned"}</span>
             </div>
             <p className="text-[var(--muted)]">
-              No site permissions were returned by the assignment service.
+              No assigned facilities were returned by the assignment service.
             </p>
           </div>
         )}

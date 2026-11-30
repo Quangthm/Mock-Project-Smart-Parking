@@ -1,7 +1,25 @@
 import { useEffect, useRef, useState } from "react"
 import { useApp } from "../../../context/AppContext"
-import { usersApi, type UserDetail, type UsersPage } from "../../../lib/usersApi"
+import {
+  usersApi,
+  type AccountActionCode,
+  type UserActionCode,
+  type UserDetail,
+  type UsersPage,
+} from "../../../lib/usersApi"
 import { useServerRefresh } from "../../../lib/serverRefresh"
+
+const USER_ACTION_NOTICE: Record<UserActionCode, string> = {
+  LOCK_USER: "User locked. Existing sessions have been revoked.",
+  UNLOCK_USER: "User unlocked. They can sign in again.",
+  DISABLE_USER: "User disabled. Existing sessions have been revoked.",
+  RE_ENABLE_USER: "User re-enabled. They can sign in again.",
+}
+
+const ACCOUNT_ACTION_NOTICE: Record<AccountActionCode, string> = {
+  DISABLE_ACCOUNT: "Account disabled. Its sessions have been revoked.",
+  RE_ENABLE_ACCOUNT: "Account re-enabled. It can sign in again.",
+}
 
 export function useUsers() {
   const { user: admin } = useApp()
@@ -65,24 +83,69 @@ export function useUsers() {
     return () => { current = false }
   }, [selectedId, detailReload, admin?.id, admin?.role])
 
-  async function changeStatus() {
-    if (!detail || saving) return
-    const status = detail.user.status === "locked" ? "active" : "locked"
+  async function applyUserAction(action: UserActionCode, reason: string): Promise<boolean> {
+    const target = detail?.user
+    if (!target || saving) return false
+    const trimmed = reason.trim()
+    if (!trimmed) {
+      setDetailError("Enter a reason before changing user access.")
+      return false
+    }
     setSaving(true)
     setDetailError("")
     setNotice("")
     try {
-      const updated = await usersApi.setStatus(detail.user.id, status)
+      const updated = await usersApi.setUserStatus(target.id, { action, reason: trimmed })
+      const revokesAll = action === "LOCK_USER" || action === "DISABLE_USER"
       setDetail((current) => current?.user.id === updated.id ? {
         user: updated,
-        loginActivity: current.loginActivity.map((activity) => status === "locked" ? { ...activity, isRevoked: true } : activity),
+        loginActivity: revokesAll
+          ? current.loginActivity.map((activity) => ({ ...activity, isRevoked: true }))
+          : current.loginActivity,
       } : current)
-      setNotice(status === "locked"
-        ? "Account locked. Existing sessions have been revoked."
-        : "Account unlocked. The user can sign in again.")
+      setNotice(USER_ACTION_NOTICE[action])
+      setDetailReload((value) => value + 1)
       setReload((value) => value + 1)
+      return true
     } catch (err) {
-      setDetailError(err instanceof Error ? err.message : "Cannot update account status.")
+      setDetailError(err instanceof Error ? err.message : "Cannot update user access.")
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function applyAccountAction(
+    accountId: string,
+    action: AccountActionCode,
+    reason: string,
+  ): Promise<boolean> {
+    const target = detail?.user
+    if (!target || saving) return false
+    const trimmed = reason.trim()
+    if (!trimmed) {
+      setDetailError("Enter a reason before changing account access.")
+      return false
+    }
+    setSaving(true)
+    setDetailError("")
+    setNotice("")
+    try {
+      const updated = await usersApi.setAccountStatus(target.id, accountId, { action, reason: trimmed })
+      setDetail((current) => current?.user.id === updated.id ? {
+        user: updated,
+        loginActivity: action === "DISABLE_ACCOUNT"
+          ? current.loginActivity.map((activity) =>
+              activity.accountId === accountId ? { ...activity, isRevoked: true } : activity)
+          : current.loginActivity,
+      } : current)
+      setNotice(ACCOUNT_ACTION_NOTICE[action])
+      setDetailReload((value) => value + 1)
+      setReload((value) => value + 1)
+      return true
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : "Cannot update account access.")
+      return false
     } finally {
       setSaving(false)
     }
@@ -112,7 +175,10 @@ export function useUsers() {
   }
 
   const managed = detail?.user
-  const canChange = !!managed && managed.id !== admin?.id && !managed.roles.includes("admin") && ["active", "locked"].includes(managed.status)
+  const canManageAccess = !!managed
+    && !managed.isProtectedAdmin
+    && managed.id !== admin?.id
+    && ["active", "locked", "disabled"].includes(managed.status)
   const totalItems = page?.total ?? 0
   const pageSize = page?.pageSize ?? 10
   const currentPage = page?.page ?? query.page
@@ -125,8 +191,9 @@ export function useUsers() {
     detail, loading, detailLoading, saving, error, detailError, notice,
     retryList: () => setReload((value) => value + 1),
     retryDetail: () => setDetailReload((value) => value + 1),
-    changeStatus, handleSearchSubmit, handleResetFilters, setFilter, setPageNumber,
-    managed, canChange, totalItems, currentPage, totalPages, startIdx, endIdx,
+    applyUserAction, applyAccountAction,
+    handleSearchSubmit, handleResetFilters, setFilter, setPageNumber,
+    managed, canManageAccess, totalItems, currentPage, totalPages, startIdx, endIdx,
   }
 }
 

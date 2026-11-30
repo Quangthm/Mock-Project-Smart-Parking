@@ -1,7 +1,7 @@
 import { HubConnectionBuilder, HttpTransportType, LogLevel } from "@microsoft/signalr"
 import { ensureAccessToken } from "./authApi"
 
-export type AccessRevokedReason = "USER_LOCKED" | "ACCOUNT_DISABLED" | "SESSION_REVOKED"
+export type AccessRevokedReason = "USER_LOCKED" | "USER_DISABLED" | "ACCOUNT_DISABLED" | "SESSION_REVOKED"
 
 const serverUrl = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5035").replace(/\/$/, "")
 const retryDelays = [2_000, 10_000, 30_000]
@@ -38,7 +38,8 @@ export function watchAccessRevocation(onRevoked: (reason: AccessRevokedReason) =
   }
   const revoked = (message: { reasonCode?: string } | undefined) => {
     if (stopped) return
-    onRevoked(message?.reasonCode === "USER_LOCKED" || message?.reasonCode === "ACCOUNT_DISABLED"
+    onRevoked(message?.reasonCode === "USER_LOCKED" || message?.reasonCode === "USER_DISABLED"
+      || message?.reasonCode === "ACCOUNT_DISABLED"
       ? message.reasonCode : "SESSION_REVOKED")
     stop()
   }
