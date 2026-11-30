@@ -425,7 +425,7 @@ function New-Ledger($Data,[DateTimeOffset]$T,[DateTimeOffset]$HistoryStart,$Plat
             }
         }
     ) | Sort-Object -Unique
-    Assert-Ledger $ledger $Data $current
+    Assert-Ledger $ledger $Data $PlatformHistory
     $ledger
 }
 
@@ -462,23 +462,39 @@ function Show-Ledger($Ledger, [string]$Evidence) {
     Write-Host 'Provider-shaped references are synthetic. Use only local Payment reads for these references.'
 }
 
-function Get-LedgerAvailability($Slots,$Stay,$Evaluated,$Projection,$Claims,$Visits,$Quota,[switch]$Distinct) {
+function Get-LedgerAvailability($Slots,$Stay,$Evaluated,$Policy,$Claims,$Visits,$Quota,[switch]$Distinct) {
+    $purpose = [SmartParking.OperationService.Domain.Reservations.AvailabilityEvaluationPurpose]::Current
+    $point = $Evaluated
+    $effectiveStay = $allowed = $projection = $stayEligible = $null
+    # The ledger enumerates the named stock in this check, plus every relevant Operations fact at the site.
+    $coverage = [SmartParking.OperationService.Domain.Reservations.AvailabilityCoverage]'PointStock, Operational, Admissions'
+    if ($null -ne $Stay) {
+        $purpose = [SmartParking.OperationService.Domain.Reservations.AvailabilityEvaluationPurpose]::Interval
+        $point = $Stay.Start
+        $stayEligible = $true
+        $projection = [TimeSpan]::FromMinutes($Policy.Values['OCCUPANCY_VALIDITY_TIMESPAN'])
+        $allowed = $Policy.AllowsWindow($Stay,$Evaluated)
+        $effectiveStay = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new(
+            $point,$Stay.End.AddMinutes($Policy.Values['INTER_BOOKING_BUFFER']))
+        $coverage = $coverage -bor [SmartParking.OperationService.Domain.Reservations.AvailabilityCoverage]'StayStock, Quota'
+    }
     $resources = [SmartParking.OperationService.Domain.Reservations.NamedCapacityResource[]]@(
         foreach ($id in $Slots) {
-            [SmartParking.OperationService.Domain.Reservations.NamedCapacityResource]::new($id,[string[]]@('CAR'),$true,$false)
+            [SmartParking.OperationService.Domain.Reservations.NamedCapacityResource]::new(
+                $id,[string[]]@('CAR'),$true,$stayEligible,$false)
         }
     )
-    $point = if ($Stay) { $Stay.Start } else { $Evaluated }
-    $target = [SmartParking.OperationService.Domain.Reservations.AvailabilityTarget]::new('CAR',$Evaluated,$point,$Projection,$Stay)
+    $target = [SmartParking.OperationService.Domain.Reservations.AvailabilityTarget]::new(
+        $purpose,'CAR',$Evaluated,$point,$projection,$Stay,$effectiveStay,$allowed)
     $empty = [SmartParking.OperationService.Domain.Reservations.CapacityAllocation[]]@()
     $result = [SmartParking.OperationService.Domain.Reservations.ReservationAvailability]::Calculate(
-        $target,$resources,$Claims,$Visits,$empty,$Quota,$true,[Threading.CancellationToken]::None)
+        $target,$resources,$Claims,$Visits,$empty,$Quota,$coverage,[Threading.CancellationToken]::None)
     if ($Stay) { return $result.BookableCount }
     if ($Distinct) { return $result.GenerallyAvailableCount }
     return $result.WalkInAdmissibleCount
 }
 
-function Assert-Ledger($Ledger,$Data,$Policy) {
+function Assert-Ledger($Ledger,$Data,$PlatformHistory) {
     foreach ($expected in @{reservations=131;reservation_requests=131;account_access_decisions=131;reservation_quotes=131
         parking_sessions=113;occupied=12;slot_allocations=51;reservation_cancellation_evidence=10;payment_orders=183
         payment_transactions=162;invoices=53}.GetEnumerator()) {
@@ -507,7 +523,7 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
             if ($overlaps.Where({$_.target_slot_id -eq $booking.target_slot_id -or $_.normalized_plate -eq $booking.normalized_plate}).Count) {
                 throw "Overlapping reservation commitment at $($booking.id)."
             }
-            if ($quota -and ($accepted.Where({
+            if ($null -ne $quota -and ($accepted.Where({
                 $_.expected_start_time -le $booking.expected_start_time -and $booking.expected_start_time -lt $_.claim_end_time
             }).Count -gt $quota)) { throw "Fixture quota exceeded at $($booking.id)." }
         }
@@ -526,10 +542,11 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
     }
     $ledger.availability = @{}
     $allocationType = [SmartParking.OperationService.Domain.Reservations.CapacityAllocation]
-    $projection = [TimeSpan]::FromMinutes($Policy.Values['OCCUPANCY_VALIDITY_TIMESPAN'])
     $at = $Ledger.t
     foreach ($site in $Data.sites) {
         $commercial = $Data.commercial[[int]$site.n-1]
+        $policy = Get-LedgerPolicy $commercial $site $at $PlatformHistory
+        $projection = [TimeSpan]::FromMinutes($policy.Values['OCCUPANCY_VALIDITY_TIMESPAN'])
         $claims = [Collections.Generic.List[SmartParking.OperationService.Domain.Reservations.CapacityDemand]]::new()
         $visits = [Collections.Generic.List[SmartParking.OperationService.Domain.Reservations.CapacityVisit]]::new()
         foreach ($row in $Ledger.reservations.Where({$_.site_id -eq $site.id -and
@@ -555,18 +572,18 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
         $interval = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($at.AddHours(5),$at.AddHours(6))
         $evaluator = [SmartParking.OperationService.Domain.Reservations.ReservationAvailability]
         $ct = [Threading.CancellationToken]::None
-        $nowCount = Get-LedgerAvailability $candidates $null $at $null $claims $visits $null
-        $laterCount = Get-LedgerAvailability $candidates $interval $at $projection $claims $visits $commercial.quota
+        $nowCount = Get-LedgerAvailability $candidates $null $at $policy $claims $visits $null
+        $laterCount = Get-LedgerAvailability $candidates $interval $at $policy $claims $visits $commercial.quota
         $protection = $Ledger.scenarios.Where({$_.site -eq $site.code -and $_.label -eq 'protection-window'})
         if ($protection.Count) {
             $p = $protection[0]
-            if ((Get-LedgerAvailability @($p.slot) $null $at $null $claims $visits $null -Distinct) -ne 0) {
+            if ((Get-LedgerAvailability @($p.slot) $null $at $policy $claims $visits $null -Distinct) -ne 0) {
                 throw 'Confirmed advance protection must exclude the empty bay from current general availability.'
             }
             $both = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($p.start.AddMinutes(-15),$p.start.AddMinutes(15))
             $clear = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($p.start.AddMinutes(-30),$p.start)
-            if ((Get-LedgerAvailability @($p.slot) $both $at $projection $claims $visits $null) -ne 0 -or
-                (Get-LedgerAvailability @($p.slot) $clear $at $projection $claims $visits $null) -ne 1) {
+            if ((Get-LedgerAvailability @($p.slot) $both $at $policy $claims $visits $commercial.quota) -ne 0 -or
+                (Get-LedgerAvailability @($p.slot) $clear $at $policy $claims $visits $commercial.quota) -ne 1) {
                 throw 'Expected the protection fixture bay to reject a stay that crosses into its booking.'
             }
         }
@@ -575,7 +592,7 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
         }
         if ($site.n -eq '04') {
             $unlocated = @($open.Where({$_.site_id -eq $site.id -and !$_.current_slot_id}))
-            $distinct = Get-LedgerAvailability $candidates $null $at $null $claims $visits $null -Distinct
+            $distinct = Get-LedgerAvailability $candidates $null $at $policy $claims $visits $null -Distinct
             if ($unlocated.Count -ne 1 -or $unlocated[0].vehicle_type -ne 'CAR' -or
                 $unlocated[0].session_status -ne 'ACTIVE' -or $unlocated[0].reservation_id -or
                 $Ledger.slot_allocations.Where({$_['parking_session_id'] -eq $unlocated[0].id}).Count -or
@@ -590,10 +607,13 @@ function Assert-Ledger($Ledger,$Data,$Policy) {
         }
         if ($site.n -eq '01') {
             $hold = $Ledger.reservations.Where({$_.status -eq 'PENDING_PAYMENT'})[0]
-            $stay = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($hold.expected_start_time,$hold.claim_end_time)
+            $stay = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($hold.expected_start_time,$hold.expected_end_time)
             $onlyBay = [guid[]]@($hold.target_slot_id)
-            $beforeCount = Get-LedgerAvailability $onlyBay $stay ($hold.hold_expires_at.AddSeconds(-1)) $projection $claims $visits $null
-            $afterCount = Get-LedgerAvailability $onlyBay $stay $hold.hold_expires_at $projection $claims $visits $null
+            $before = $hold.hold_expires_at.AddSeconds(-1)
+            $beforePolicy = Get-LedgerPolicy $commercial $site $before $PlatformHistory
+            $expiryPolicy = Get-LedgerPolicy $commercial $site $hold.hold_expires_at $PlatformHistory
+            $beforeCount = Get-LedgerAvailability $onlyBay $stay $before $beforePolicy $claims $visits $commercial.quota
+            $afterCount = Get-LedgerAvailability $onlyBay $stay $hold.hold_expires_at $expiryPolicy $claims $visits $commercial.quota
             if ($beforeCount -ne 0 -or $afterCount -ne 1) { throw 'Pending hold must release its availability claim at expiry.' }
         }
     }
