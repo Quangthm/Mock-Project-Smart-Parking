@@ -29,6 +29,8 @@ public static class PersistenceDependencyInjection
         services.AddScoped<Application.Reservations.IReservationWorkflowConcurrency, ReservationWorkflowConcurrency>();
         services.AddScoped<Application.Reservations.IReservationPolicyRepository, ReservationPolicyRepository>();
         services.AddScoped<Application.Reservations.IReservationAvailabilityRepository, ReservationAvailabilityRepository>();
+        services.AddScoped<Application.Discovery.IDiscoveryCapacityBatchReader, DiscoveryCapacityBatchReader>();
+        services.AddScoped<Application.Discovery.IHistoricalBookingSiteReader, HistoricalBookingSiteReader>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IStructureRepository, StructureRepository>();
         services.AddScoped<OperationsConcurrency>();

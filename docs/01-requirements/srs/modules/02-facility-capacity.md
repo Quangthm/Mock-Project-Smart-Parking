@@ -79,7 +79,7 @@ Spatial deactivation never silently cascades to descendants. Explicitly select/h
 **Actors:** Operator  
 **Stories:** US-O03, US-O05
 
-Manage, link, enable and disable lot devices within the Operator's assigned parking-lot scope. Owner grants the Operator access through account provisioning.
+Manage, link, enable and disable lot devices within the Operator's assigned parking-lot scope. Owner assigns the Operator to eligible owned facilities through provisioning or assignment.
 
 ### FR-LOT-06
 
@@ -103,7 +103,7 @@ Show connectivity, last observation and errors to assigned Operator and read-onl
 **Actors:** Driver, Operator, Owner  
 **Stories:** US-D03, US-O03
 
-Report compatible category capacity, distinct unavailable units/claims, pending-payment holds, confirmed reservations and actual occupancy separately. Pending payment blocks incompatible claims but is not counted as confirmed reserved capacity. Union overlapping occupied/protected/backup coverage rather than subtracting it twice.
+Report compatible category capacity, distinct unavailable units/claims, pending-payment holds, confirmed reservations and actual occupancy separately. Pending payment blocks incompatible claims but is not counted as confirmed reserved capacity. Union overlapping occupied/protected/backup coverage rather than subtracting it twice. For current named CAR inventory, count distinct generally available bays as G. Signed ordinary headroom is W = G - R - U. R counts each effective occupied bay once when an independent occupant leaves one or more successively protected entitlements unfulfilled. Fixed backup never offsets R. U counts independently admitted compatible vehicles whose consumption is still unrepresented. Correlate actual sessions, effective claims and scans across entry, location changes and verified departure. Preserve uncertainty for material conflicts even with G equal to zero. Interval compatibility and commercial quota remain independent. MVP registered slots have one vehicle category each.
 
 ### FR-CAP-03
 
@@ -135,7 +135,7 @@ Convert a fulfilled reservation claim to actual occupancy once. A pre-existing `
 **Actors:** Driver, Operator  
 **Stories:** US-O01, US-O02, US-O03
 
-Reject ordinary walk-in admission if actual compatible space is unavailable. Reserved and monthly arrivals still require safe accommodation; no paid right permits impossible entry or automatic displacement. An available-only monthly pass holds no space outside the lot.
+Ordinary headroom advises the authorized Operator. Physical entry can be permitted for turnaround at zero, negative or unknown headroom, subject to independent identity, closure and safety controls. Reserved and monthly arrivals still require safe accommodation; no paid right permits impossible entry or automatic displacement. An available-only monthly pass holds no space outside the lot.
 
 ### FR-CAP-07
 
@@ -150,3 +150,7 @@ A resource with no reservation/protection record is not reserved; a dedicated NO
 
 
 Design/implementation owners and exit criteria: [V11-DES-04 and 09](../../../05-project-management/decision-log/deferred-and-implementation-register.md#v11-design-and-implementation-actions). Requirement approval does not imply an approved wire contract or completed implementation.
+
+## Driver visibility of affected reservations
+
+Facility owns maintenance, closure and availability facts. Operations owns the accepted reservation outcome and recorded reason based on applicable facts and policy. The authorized reservation or supported notification projection exposes that outcome to the Driver. Existing maintenance, safety, emergency, compensation and payment responsibilities apply. See [UC-RES-03](../../use-cases/uc-res-03.md).
