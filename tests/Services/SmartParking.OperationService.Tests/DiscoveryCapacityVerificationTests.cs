@@ -21,7 +21,7 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
     }
 
     private static DiscoveryCapacityScope Scope() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-        DateTimeOffset.UtcNow, [new(Guid.NewGuid(), ["CAR"])], new HashSet<Guid>(), true);
+        DateTimeOffset.UtcNow, [new(Guid.NewGuid(), ["CAR"], true, true)], new HashSet<Guid>(), true);
 
     [QuoteDatabaseFact]
     public async Task PostgresAv21LinkedAdmissions()
@@ -29,7 +29,7 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
         await using var db = Context();
         var reader = new DiscoveryCapacityBatchReader(db);
         var scope = Scope() with { Resources = Enumerable.Range(0, 5)
-            .Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"])).ToArray() };
+            .Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"], true, true)).ToArray() };
         var slot = scope.Resources.First().SlotId;
         var now = DateTimeOffset.UtcNow;
         var empty = new HashSet<Guid>();

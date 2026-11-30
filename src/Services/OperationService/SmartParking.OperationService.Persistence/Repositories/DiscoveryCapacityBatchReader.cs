@@ -27,7 +27,8 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
             .ToDictionaryAsync(s => s.SiteId, ct);
         var holds = (await db.StructureEditHolds.AsNoTracking().Where(h => ids.Contains(h.SiteId))
             .Select(h => h.SiteId).ToArrayAsync(ct)).ToHashSet();
-        var policies = point == at && requestedStay is null ? [] : await db.Set<OperationalPolicyRow>()
+        var purpose = AvailabilityTarget.PurposeFor(targetAt, requestedStay);
+        var policies = purpose == AvailabilityEvaluationPurpose.Current ? [] : await db.Set<OperationalPolicyRow>()
             .FromSqlInterpolated($"""
                 SELECT revisions.* FROM (
                     SELECT * FROM unnest({tenants}, {ids}) AS requested(tenant, site)
@@ -49,9 +50,10 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
             bool? allowed = true;
             var stay = requestedStay is null ? null :
                 DiscoveryCapacityPolicies.EffectiveStay(requestedStay, at, platform, policy, out allowed);
-            var projection = point == at && stay is null ? null :
+            var projection = purpose == AvailabilityEvaluationPurpose.Current ? null :
                 DiscoveryCapacityPolicies.Duration(platform, policy, DiscoveryCapacityPolicies.Projection);
-            return (Scope: s, Target: new AvailabilityTarget(category, at, point, projection, stay), Allowed: allowed);
+            return (Scope: s, Target: new AvailabilityTarget(purpose, category, at, point, projection, requestedStay, stay,
+                requestedStay is null ? null : allowed));
         }).ToArray();
 
         var query = new DiscoveryFactBatchQuery(db, sites, point, plans.Select(p => p.Target.EffectiveStay?.End ?? point).ToArray());
@@ -60,7 +62,7 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
         var owners = allocations.SelectMany(g => g).Where(a => a.ReservationId.HasValue)
             .Select(a => (a.TenantId, a.SiteId, Owner: a.ReservationId!.Value)).ToHashSet();
         var unpinnedAdmissions = new HashSet<(Guid Tenant, Guid Site, Guid Owner)>();
-        if (category == "CAR" && point == at && requestedStay is null)
+        if (category == "CAR" && purpose == AvailabilityEvaluationPurpose.Current)
         {
             var unlocated = visits.SelectMany(g => g).Where(v => v.VehicleType == category &&
                 v.CurrentSlotId is null && v.ReservationId.HasValue);
@@ -69,7 +71,9 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
             owners.UnionWith(unpinnedAdmissions);
         }
         var reservations = await query.Bookings(owners.ToArray(), at, unpinnedAdmissions).ToArrayAsync(ct);
-        var evidence = reservations.ToDictionary(r => r.Id, r => AcceptedProtectionEvidence.Read(r.AcceptedOperationalPolicySnapshot));
+        // A contradictory identity must never select a policy from an arbitrary row.
+        var evidence = reservations.GroupBy(r => r.Id).Where(g => g.Key != Guid.Empty && g.Count() == 1)
+            .ToDictionary(g => g.Key, g => AcceptedProtectionEvidence.Read(g.Single().AcceptedOperationalPolicySnapshot));
         var references = evidence.Values.Where(e => e.Window is null && e.Platform is not null && e.Site is not null)
             .SelectMany(e => new[] { e.Platform!.Id, e.Site!.Id }).Distinct().ToArray();
         var history = references.Length == 0 ? [] : await db.Set<OperationalPolicyRow>()
@@ -84,7 +88,7 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
         await tx.CommitAsync(ct);
 
         var results = new List<DiscoveryCapacityResult>(plans.Length);
-        foreach (var (scope, target, allowed) in plans)
+        foreach (var (scope, target) in plans)
         {
             ct.ThrowIfCancellationRequested();
             var key = (scope.TenantId, scope.SiteId);
@@ -93,7 +97,7 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
             var siteBookings = bookings[key].ToArray();
             var sessions = visits[key].ToArray();
             var pins = allocations[key].ToArray();
-            results.Add(new DiscoveryCapacityResult(scope, at, DiscoveryCapacitySnapshot.Calculate(scope, target, allowed, state,
+            results.Add(new DiscoveryCapacityResult(scope, at, DiscoveryCapacitySnapshot.Calculate(scope, target, state,
                 holds.Contains(scope.SiteId), limits, siteBookings, sessions, pins, evidence, history, ct)));
         }
         return results;

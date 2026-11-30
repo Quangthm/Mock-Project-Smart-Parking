@@ -186,7 +186,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 }
                 var eligible = item.Slots.Where(s => s.Outcome == "ELIGIBLE").ToArray();
                 scopes.Add(new(item.TenantId, site.SiteId, version, evidence.AsOf,
-                    eligible.Select(s => new NamedCapacityResource(s.SlotId, ["CAR"])).ToArray(),
+                    eligible.Select(s => new NamedCapacityResource(s.SlotId, ["CAR"], true, filter.StartAt.HasValue ? true : null)).ToArray(),
                     eligible.Where(s => s.PhysicalState == "OCCUPIED").Select(s => s.SlotId).ToHashSet(), true,
                     item.Slots.Where(s => s.Outcome == "INELIGIBLE" && s.PhysicalState != "AVAILABLE")
                         .Select(s => s.SlotId).ToHashSet()));

@@ -11,7 +11,7 @@ public sealed class DiscoveryCapacitySnapshotTests
 {
     private static DiscoveryCapacityScope Scope(Guid tenant, Guid site, Guid[] slots, IReadOnlySet<Guid>? occupied = null) =>
         new(tenant, site, Guid.NewGuid(), DateTimeOffset.UtcNow,
-            slots.Select(id => new NamedCapacityResource(id, ["CAR"])).ToArray(), occupied ?? new HashSet<Guid>(), true);
+            slots.Select(id => new NamedCapacityResource(id, ["CAR"], true, true)).ToArray(), occupied ?? new HashSet<Guid>(), true);
 
     private static async Task<ReservationDbContext> OpenAsync(Guid tenant, Guid site, DiscoveryBatchCommandObserver? observer = null)
     {

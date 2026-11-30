@@ -12,8 +12,9 @@ public sealed class DiscoveryAvailabilityTests
     private static int? Count(ReservationAvailabilityFacts facts, Guid[] slots, ReservationInterval? stay,
         DateTimeOffset at, TimeSpan projection, CancellationToken ct)
     {
-        var result = facts.Calculate(new("CAR", at, stay?.Start ?? at, projection, stay),
-            slots.Select(id => new NamedCapacityResource(id, ["CAR"])).ToArray(), true, ct);
+        var result = facts.Calculate(new(AvailabilityTarget.PurposeFor(null, stay), "CAR", at, stay?.Start ?? at, projection,
+            stay, stay, stay is null ? null : true),
+            slots.Select(id => new NamedCapacityResource(id, ["CAR"], true, true)).ToArray(), AvailabilityCoverage.Complete, ct);
         return stay is null ? result.GenerallyAvailableCount : result.BookableCount;
     }
 
@@ -46,8 +47,8 @@ public sealed class DiscoveryAvailabilityTests
         var middle = Stay.Start.AddMinutes(30);
         CapacityDemand[] bookings = [new(Guid.NewGuid(), first, Stay.Start, middle),
             new(Guid.NewGuid(), second, middle, Stay.End)];
-        Assert.Equal(0, ReservationAvailability.Calculate(new("CAR", Now, Stay.Start, TimeSpan.Zero, Stay),
-            [new(first, ["CAR"]), new(second, ["CAR"])], bookings, [], [], null, true, default).BookableCount);
+        Assert.Equal(0, ReservationAvailability.Calculate(new(AvailabilityEvaluationPurpose.Interval, "CAR", Now, Stay.Start, TimeSpan.Zero, Stay, Stay, true),
+            [new(first, ["CAR"], true, true), new(second, ["CAR"], true, true)], bookings, [], [], null, AvailabilityCoverage.Complete, default).BookableCount);
     }
 
     [Fact]
@@ -91,7 +92,7 @@ public sealed class DiscoveryAvailabilityTests
     private static readonly Guid A01 = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly Guid A02 = Guid.Parse("00000000-0000-0000-0000-000000000002");
     private static DateTimeOffset Time(int hour, int minute = 0) => new(2026, 11, 28, hour, minute, 0, TimeSpan.Zero);
-    private static readonly NamedCapacityResource[] Bays = [new(A01, ["CAR"]), new(A02, ["CAR"])];
+    private static readonly NamedCapacityResource[] Bays = [new(A01, ["CAR"], true, true), new(A02, ["CAR"], true, true)];
 
     private static ReservationRow Booking(string status = "CONFIRMED", int protectionMinutes = 240,
         DateTimeOffset? start = null, DateTimeOffset? end = null, DateTimeOffset? claimEnd = null)
@@ -113,8 +114,9 @@ public sealed class DiscoveryAvailabilityTests
     private static AvailabilityCalculation Read(ReservationAvailabilityFacts facts, DateTimeOffset evaluated,
         DateTimeOffset? point = null, ReservationInterval? stay = null, int? projectionMinutes = 240,
         string category = "CAR", NamedCapacityResource[]? bays = null, bool complete = true) =>
-        facts.Calculate(new(category, evaluated, stay?.Start ?? point ?? evaluated,
-            projectionMinutes is int minutes ? TimeSpan.FromMinutes(minutes) : null, stay), bays ?? Bays, complete, default);
+        facts.Calculate(new(AvailabilityTarget.PurposeFor(point, stay), category, evaluated, stay?.Start ?? point ?? evaluated,
+            projectionMinutes is int minutes ? TimeSpan.FromMinutes(minutes) : null, stay, stay, stay is null ? null : true), bays ?? Bays,
+            complete ? AvailabilityCoverage.Complete : AvailabilityCoverage.Complete & ~(AvailabilityCoverage.PointStock | AvailabilityCoverage.StayStock), default);
 
 
     [Theory]
@@ -126,7 +128,7 @@ public sealed class DiscoveryAvailabilityTests
     public void CurrentWalkInHeadroomTracksActualVisitAndAcceptedEntitlement(int size, bool backup, int general, int headroom)
     {
         var resources = Enumerable.Range(0, size).Select(i => new NamedCapacityResource(
-            i == 0 ? A01 : Guid.NewGuid(), ["CAR"], FixedBackup: backup && i == size - 1)).ToArray();
+            i == 0 ? A01 : Guid.NewGuid(), ["CAR"], true, true, FixedBackup: backup && i == size - 1)).ToArray();
         var booking = Booking();
         Assert.Null(booking.ZeroReceiptId);
         var visit = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = Time(5), CurrentSlotId = A01, VehicleType = "CAR" };
@@ -143,7 +145,7 @@ public sealed class DiscoveryAvailabilityTests
             Assert.True(first.AdvanceProtection);
             Assert.False(first.GenerallyAvailable);
             Assert.Equal("PROTECTED", first.Overlay);
-            Assert.All(result.Resources.Skip(1).Where(x => !x.FixedBackup), x => Assert.True(x.GenerallyAvailable));
+            Assert.All(result.Resources.Skip(1).Where(x => x.FixedBackup == false), x => Assert.True(x.GenerallyAvailable));
         }
 
         visit.ReservationId = booking.Id;
@@ -173,6 +175,7 @@ public sealed class DiscoveryAvailabilityTests
         var missingClaimant = Booking("PARKING");
         Assert.Null(Read(facts with { Reservations = [missingClaimant] }, Time(7)).WalkInAdmissibleCount);
         visit.CurrentSlotId = null;
+        visit.SessionStatus = "ACTIVE";
         Assert.Equal(1, Read(facts with { Reservations = [] }, Time(7)).WalkInAdmissibleCount);
         visit.CurrentSlotId = A02;
         Assert.Equal(1, Read(facts with { Reservations = [] }, Time(7)).WalkInAdmissibleCount);
@@ -188,7 +191,7 @@ public sealed class DiscoveryAvailabilityTests
         {
             Id = Guid.NewGuid(), VehicleType = "CAR", CurrentSlotId = id, EntryTime = Time(5)
         }).ToArray();
-        NamedCapacityResource[] resources = [.. Bays, new(Guid.NewGuid(), ["CAR"])];
+        NamedCapacityResource[] resources = [.. Bays, new(Guid.NewGuid(), ["CAR"], true, true)];
         var facts = new ReservationAvailabilityFacts([first, second], visitors, [], null);
         var result = Read(facts, Time(7), bays: resources);
         Assert.Equal(1, result.GenerallyAvailableCount);
@@ -196,7 +199,7 @@ public sealed class DiscoveryAvailabilityTests
 
         second.VehicleType = "MOTORCYCLE";
         visitors[1].VehicleType = "MOTORCYCLE";
-        NamedCapacityResource[] separate = [Bays[0], new(A02, ["MOTORCYCLE"]), resources[2]];
+        NamedCapacityResource[] separate = [Bays[0], new(A02, ["MOTORCYCLE"], true, true), resources[2]];
         var car = Read(facts with { Reservations = [second], Sessions = [visitors[1]] }, Time(7), bays: separate);
         Assert.Equal(2, car.WalkInAdmissibleCount);
     }
@@ -208,10 +211,10 @@ public sealed class DiscoveryAvailabilityTests
         var claimant = new ParkingSessionRow { Id = Guid.NewGuid(), ReservationId = booking.Id, VehicleType = "CAR",
             CurrentSlotId = A02, EntryTime = Time(6), LocationScannedAt = Time(6, 30) };
         var other = new ParkingSessionRow { Id = Guid.NewGuid(), VehicleType = "MOTORCYCLE", CurrentSlotId = A01, EntryTime = Time(5) };
-        var replacement = new SlotAllocationRow { ReservationId = booking.Id, ParkingSessionId = claimant.Id,
+        var replacement = new SlotAllocationRow { Id = Guid.NewGuid(), ReservationId = booking.Id, ParkingSessionId = claimant.Id,
             SlotId = A02, AllocationStatus = "OCCUPIED", AllocatedStartTime = Time(6), AllocatedEndTime = Time(13) };
         var facts = new ReservationAvailabilityFacts([booking], [claimant, other], [replacement], null);
-        NamedCapacityResource[] resources = [.. Bays, new(Guid.NewGuid(), ["CAR"])];
+        NamedCapacityResource[] resources = [.. Bays, new(Guid.NewGuid(), ["CAR"], true, true)];
         var result = Read(facts, Time(7), bays: resources);
         Assert.Equal(1, result.GenerallyAvailableCount);
         Assert.Equal(1, result.WalkInAdmissibleCount);
@@ -227,7 +230,7 @@ public sealed class DiscoveryAvailabilityTests
     }
 
     private static NamedCapacityResource[] FiveCarBays() =>
-        [new(A01, ["CAR"]), new(A02, ["CAR"]), .. Enumerable.Range(0, 3).Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"]))];
+        [new(A01, ["CAR"], true, true), new(A02, ["CAR"], true, true), .. Enumerable.Range(0, 3).Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"], true, true))];
 
     private static ParkingSessionRow Admitted(Guid? slot = null, Guid? reservation = null) => new()
     {
@@ -341,7 +344,7 @@ public sealed class DiscoveryAvailabilityTests
     public void RestrictedClaimRequiresReleaseOrAuthoritativeReassignment(bool maintenance)
     {
         var resources = FiveCarBays();
-        resources[0] = resources[0] with { Eligible = !maintenance };
+        resources[0] = resources[0] with { EligibleAtPoint = !maintenance, EligibleThroughoutRequestedStay = !maintenance };
         var claim = Booking();
         var facts = new ReservationAvailabilityFacts([claim], [Admitted(A01)], [], null);
         if (maintenance) Assert.Null(Read(facts, Time(7), bays: resources).WalkInAdmissibleCount);
@@ -561,8 +564,8 @@ public sealed class DiscoveryAvailabilityTests
     [Fact]
     public void CategoryCompatibilityQuotaAndFixedBackupUseDistinctResourceIdentities()
     {
-        var carOnly = new NamedCapacityResource(A02, ["CAR"]);
-        var bikeOnly = new NamedCapacityResource(A01, ["MOTORCYCLE"]);
+        var carOnly = new NamedCapacityResource(A02, ["CAR"], true, true);
+        var bikeOnly = new NamedCapacityResource(A01, ["MOTORCYCLE"], true, true);
         var visit = new ParkingSessionRow { Id = Guid.NewGuid(), VehicleType = "MOTORCYCLE",
             EntryTime = Time(5), CurrentSlotId = A01 };
         var facts = new ReservationAvailabilityFacts([], [visit], [], 0);
@@ -583,7 +586,7 @@ public sealed class DiscoveryAvailabilityTests
         Assert.Equal(0, interval.BookableCount);
         Assert.Equal(0, Read(facts, Time(7), bays: []).GenerallyAvailableCount);
         Assert.Null(Read(facts, Time(7), bays: [], complete: false).GenerallyAvailableCount);
-        Assert.Null(Read(facts, Time(7), bays: [carOnly with { Eligible = null }]).GenerallyAvailableCount);
+        Assert.Null(Read(facts, Time(7), bays: [carOnly with { EligibleAtPoint = null }]).GenerallyAvailableCount);
     }
 
     [Fact]
@@ -615,12 +618,12 @@ public sealed class DiscoveryAvailabilityTests
         var facts = new ReservationAvailabilityFacts([car], [], [], 1);
         var stay = new ReservationInterval(Time(11), Time(12));
         Assert.Equal(0, Read(facts, Time(7), stay: stay).BookableCount);
-        Assert.Equal(1, Read(facts, Time(7), stay: stay, category: "MOTORCYCLE", bays: [new(A01, ["MOTORCYCLE"])]).BookableCount);
+        Assert.Equal(1, Read(facts, Time(7), stay: stay, category: "MOTORCYCLE", bays: [new(A01, ["MOTORCYCLE"], true, true)]).BookableCount);
         car.ActiveClaimSlotId = A01;
         car.TargetSlotId = A01;
-        Assert.Equal(0, Read(facts, Time(7), stay: stay, category: "MOTORCYCLE", bays: [new(A01, ["MOTORCYCLE"])]).BookableCount);
-        Assert.Throws<OperationCanceledException>(() => facts.Calculate(new("CAR", Time(7), Time(7), null),
-            Bays, true, new CancellationToken(true)));
+        Assert.Equal(0, Read(facts, Time(7), stay: stay, category: "MOTORCYCLE", bays: [new(A01, ["MOTORCYCLE"], true, true)]).BookableCount);
+        Assert.Throws<OperationCanceledException>(() => facts.Calculate(new(AvailabilityEvaluationPurpose.Current, "CAR", Time(7), Time(7), null),
+            Bays, AvailabilityCoverage.Complete, new CancellationToken(true)));
     }
 
     [Fact]
@@ -637,8 +640,8 @@ public sealed class DiscoveryAvailabilityTests
         Assert.True(Check(A02, Time(8), Time(12)).Allowed);
         Assert.Equal("OCCUPANCY_RECONCILIATION_REQUIRED", Check(A02, Time(12), Time(12)).Rejection);
         Assert.True(Check(A02, Time(12), Time(16)).Allowed);
-        var forecast = ReservationAvailability.Calculate(new("CAR", Time(8), Time(12), TimeSpan.FromHours(4)),
-            Bays, [booking], [visit], [], null, true, default);
+        var forecast = ReservationAvailability.Calculate(new(AvailabilityEvaluationPurpose.FuturePoint, "CAR", Time(8), Time(12), TimeSpan.FromHours(4)),
+            Bays, [booking], [visit], [], null, AvailabilityCoverage.Complete, default);
         Assert.True(forecast.Resources[1].ActuallyOccupied);
         Assert.False(forecast.Resources[1].OccupiedAtTarget);
         Assert.False(forecast.Resources[1].EffectiveAllocation);

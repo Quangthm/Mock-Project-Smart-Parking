@@ -11,53 +11,60 @@ internal sealed class SlotAvailabilityAtInstant
     public HashSet<Guid> ProtectionUnknown { get; } = [];
     public bool UnlocatedProtection { get; set; }
     public HashSet<Guid> Allocated { get; } = [];
+    public HashSet<Guid> AllocationUnknown { get; } = [];
     public HashSet<Guid> ReservedAssignment { get; } = [];
     public HashSet<Guid> GuardOccupied { get; } = [];
-    public bool UncertainQuotaUsage { get; set; }
+    public int PossibleAdditionalQuotaUsage { get; set; }
     public int QuotaUsage { get; set; }
     public bool UnlocatedCommitment { get; set; }
 
-    private bool? OccupiedAtTarget(Guid id, AvailabilityTarget target, DateTimeOffset at)
+    private bool? Occupation(Guid id, AvailabilityTarget target, DateTimeOffset at, AvailabilityCoverage coverage)
     {
+        var forecast = target.Purpose == AvailabilityEvaluationPurpose.FuturePoint || at > target.EvaluatedAt;
+        if (!coverage.HasFlag(AvailabilityCoverage.Visits)) return null;
         if (!Occupied.Contains(id)) return false;
-        if (at > target.EvaluatedAt && (target.OccupancyValidity is null || target.OccupancyValidity < TimeSpan.Zero))
-            return null;
+        if (forecast && (target.OccupancyValidity is null || target.OccupancyValidity < TimeSpan.Zero)) return null;
         return true;
     }
 
-    public bool? FreeForStay(NamedCapacityResource resource, AvailabilityTarget target, DateTimeOffset at)
+    public bool? Free(NamedCapacityResource resource, AvailabilityTarget target, DateTimeOffset at,
+        bool wholeStay, AvailabilityCoverage coverage)
     {
         var id = resource.SlotId;
-        if (resource.FixedBackup || resource.Eligible == false) return false;
-        if (UnlocatedCommitment || Uncertain.Contains(id)) return null;
+        var eligible = resource.Eligibility(target.IsInterval, wholeStay);
+        var occupied = Occupation(id, target, at, coverage);
+        if (eligible == false || occupied == true) return false;
+        if (!coverage.HasFlag(AvailabilityCoverage.Operational)) return null;
         if (Claimed.Contains(id)) return false;
-        var occupied = OccupiedAtTarget(id, target, at);
-        if (occupied == true) return false;
-        return resource.Eligible is null || occupied is null ? null : true;
+        if (UnlocatedCommitment || Uncertain.Contains(id) || eligible is null || occupied is null) return null;
+        return true;
     }
 
     public ResourceAvailability Project(NamedCapacityResource resource, AvailabilityTarget target,
-        bool actuallyOccupied, bool? intervalCompatible)
+        bool actuallyOccupied, bool? intervalCompatible, AvailabilityCoverage coverage)
     {
         var id = resource.SlotId;
-        bool? protection = Protected.Contains(id) ? true :
-            UnlocatedProtection || ProtectionUnknown.Contains(id) ? null : false;
-        var general = FreeForStay(resource, target, target.TargetAt);
+        bool complete = coverage.HasFlag(AvailabilityCoverage.Operational);
+        bool disputed = Uncertain.Contains(id);
+        bool? Present(HashSet<Guid> facts, bool unknown) =>
+            !complete ? null : facts.Contains(id) ? true : unknown ? null : false;
+        bool? protection = Present(Protected, UnlocatedProtection || ProtectionUnknown.Contains(id) || disputed);
+        var general = Free(resource, target, target.TargetAt, false, coverage);
         if (protection == true) general = false;
         else if (protection is null && general == true) general = null;
 
         string? overlay = null;
-        if (!Uncertain.Contains(id))
+        if (resource.FixedBackup == true) overlay = "BACKUP";
+        else if (complete && !disputed)
         {
-            if (resource.FixedBackup) overlay = "BACKUP";
-            else if (ReservedAssignment.Contains(id) && resource.Eligible == true) overlay = "RESERVED";
+            if (ReservedAssignment.Contains(id) && resource.EligibleAtPoint == true) overlay = "RESERVED";
             else if (protection == true) overlay = "PROTECTED";
-            // A booked interval alone does not establish a usable assignment or a lifecycle transition.
-            else if (protection == false && !Commercial.Contains(id) && !Allocated.Contains(id)) overlay = "UNRESERVED";
+            else if (protection == false && !UnlocatedCommitment && !Commercial.Contains(id) && !Allocated.Contains(id)) overlay = "UNRESERVED";
         }
-        return new(id, actuallyOccupied, OccupiedAtTarget(id, target, target.TargetAt), Commercial.Contains(id),
-            Pending.Contains(id), protection, Allocated.Contains(id), resource.FixedBackup, resource.Eligible,
-            Uncertain.Contains(id), overlay, general, intervalCompatible);
+        return new(id, coverage.HasFlag(AvailabilityCoverage.Visits) ? actuallyOccupied : null,
+            Occupation(id, target, target.TargetAt, coverage), Present(Commercial, disputed || UnlocatedCommitment),
+            Present(Pending, disputed || UnlocatedCommitment), protection, Present(Allocated, AllocationUnknown.Contains(id)),
+            resource.FixedBackup, resource.EligibleAtPoint, disputed, overlay, general, intervalCompatible);
     }
 
     // Preserve the SPARK-273 admission rejection precedence.

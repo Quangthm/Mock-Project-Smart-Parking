@@ -25,9 +25,12 @@ internal sealed class SearchTestCapacity(SearchTestClock clock, string mode) : I
         {
             Assert.NotEqual(Guid.Empty, site.TenantId);
             var count = CountOverride ?? (mode == "full" ? 0 : stay is null ? Math.Max(0, site.Resources.Count - 1) : site.Resources.Count);
-            var target = new AvailabilityTarget(category, clock.Now, stay?.Start ?? clock.Now, null, stay);
+            var target = new AvailabilityTarget(AvailabilityTarget.PurposeFor(targetAt, stay), category, clock.Now,
+                stay?.Start ?? targetAt ?? clock.Now, null, stay, stay, stay is null ? null : true);
             return new DiscoveryCapacityResult(site.TenantId, site.SiteId, site.ConfigurationVersion, site.FacilityObservedAt,
-                clock.Now, new(target, [], true, site.Resources.Count, stay is null ? null : count, stay is null ? count : null));
+                clock.Now, new(target, [], true, AvailabilityMeasure.Known(site.Resources.Count),
+                    stay is null ? AvailabilityMeasure.Known(count) : AvailabilityMeasure.Inapplicable,
+                    stay is null ? AvailabilityMeasure.Inapplicable : AvailabilityMeasure.Known(count)));
         }).ToArray();
     }
 }

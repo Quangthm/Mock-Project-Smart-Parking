@@ -17,7 +17,7 @@ public sealed class DiscoveryCapacityBatchTests
     private readonly Guid bay = Guid.NewGuid();
 
     private DiscoveryCapacityScope Scope() => new(tenant, site, Guid.NewGuid(), At.AddSeconds(-2),
-        [new(bay, ["CAR"])], new HashSet<Guid>(), true);
+        [new(bay, ["CAR"], true, true)], new HashSet<Guid>(), true);
 
     private static ReservationDbContext Context(string? connection = null) => new(new DbContextOptionsBuilder<ReservationDbContext>()
         .UseNpgsql(connection ?? "Host=localhost;Database=unused").Options);
@@ -60,10 +60,10 @@ public sealed class DiscoveryCapacityBatchTests
     private static DiscoveryCapacityResult EvaluateScope(DiscoveryCapacityScope scope, AvailabilityTarget target,
         ParkingSessionRow[] visits, params ReservationRow[] bookings)
     {
-        var point = target.EffectiveStay?.Start ?? (target.TargetAt == target.EvaluatedAt ? (DateTimeOffset?)null : target.TargetAt);
-        DiscoveryCapacityBatchReader.ValidateScopes([scope], target.VehicleType, point, target.EffectiveStay, default);
+        var point = target.Purpose == AvailabilityEvaluationPurpose.Current ? (DateTimeOffset?)null : target.TargetAt;
+        DiscoveryCapacityBatchReader.ValidateScopes([scope], target.VehicleType, point, target.RequestedStay, default);
         var evidence = bookings.ToDictionary(b => b.Id, b => AcceptedProtectionEvidence.Read(b.AcceptedOperationalPolicySnapshot));
-        var calculation = DiscoveryCapacitySnapshot.Calculate(scope, target, true, null, false, [], bookings, visits,
+        var calculation = DiscoveryCapacitySnapshot.Calculate(scope, target, null, false, [], bookings, visits,
             [], evidence, new Dictionary<Guid, OperationalPolicyRow>(), default);
         return new(scope, target.EvaluatedAt, calculation);
     }
@@ -74,7 +74,7 @@ public sealed class DiscoveryCapacityBatchTests
     [InlineData("interval")]
     public void VisibleCarModelPreservesOrdinaryRowsAndSiteTotals(string mode)
     {
-        var ordinary = Enumerable.Range(0, 5).Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"])).ToArray();
+        var ordinary = Enumerable.Range(0, 5).Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"], true, true)).ToArray();
         var first = ordinary[0].SlotId;
         var scope = Scope() with { Resources = ordinary, PhysicallyOccupied = new HashSet<Guid> { first } };
         var backup = new DiscoveryVisibleResource(Guid.NewGuid(), "CAR", true, true);
@@ -84,7 +84,8 @@ public sealed class DiscoveryCapacityBatchTests
             backup, maintenance, motorcycle];
         var point = mode == "current" ? At : At.AddHours(6);
         var stay = mode == "interval" ? new ReservationInterval(point, point.AddHours(1)) : null;
-        var target = new AvailabilityTarget("CAR", At, point, TimeSpan.FromHours(4), stay);
+        var target = new AvailabilityTarget(AvailabilityTarget.PurposeFor(mode == "current" ? null : point, stay), "CAR", At,
+            point, TimeSpan.FromHours(4), stay, stay, stay is null ? null : true);
         var manifest = Manifest(scope, visible) with { TargetAt = mode == "current" ? null : point, RequestedStay = stay };
         var occupant = new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site, VehicleType = "CAR",
             SessionStatus = "ACTIVE", CurrentSlotId = first, EntryTime = At.AddHours(-1) };
@@ -116,7 +117,8 @@ public sealed class DiscoveryCapacityBatchTests
         else
         {
             Assert.False(s1.OccupiedAtTarget);
-            Assert.Equal(5, calculation.GenerallyAvailableCount);
+            Assert.Equal(mode == "interval" ? (int?)null : 5, calculation.GenerallyAvailableCount);
+            Assert.Equal(5, calculation.G.Minimum);
             Assert.Null(calculation.WalkInAdmissibleCount);
         }
         Assert.Equal(mode == "interval" ? 5 : (int?)null, calculation.BookableCount);
@@ -151,7 +153,7 @@ public sealed class DiscoveryCapacityBatchTests
     [Fact]
     public void VisibleExclusionsNeedIndependentEvidenceForHeadroomAndRelease()
     {
-        var target = new AvailabilityTarget("CAR", At, At, null);
+        var target = new AvailabilityTarget(AvailabilityEvaluationPurpose.Current, "CAR", At, At, null);
         var excluded = Guid.NewGuid();
         var scope = Scope() with { ExcludedWithPossibleOccupants = new HashSet<Guid> { excluded } };
         var ordinary = new DiscoveryVisibleResource(bay, "CAR", true, false);
@@ -209,10 +211,10 @@ public sealed class DiscoveryCapacityBatchTests
             Manifest(scope, row with { FixedBackup = true }), Manifest(scope, row with { Eligible = false }),
             Manifest(scope, row with { SlotId = Guid.NewGuid() }) })
             await Reject(scope with { VisibleInventory = invalid });
-        await Reject(scope with { Resources = [new(bay, ["CAR", "MOTORCYCLE"])] });
+        await Reject(scope with { Resources = [new(bay, ["CAR", "MOTORCYCLE"], true, true)] });
         await Reject(scope with { ExcludedWithPossibleOccupants = new HashSet<Guid> { bay } });
         var hidden = row with { SlotId = Guid.NewGuid(), Eligible = false };
-        var other = scope with { SiteId = Guid.NewGuid(), Resources = [new(hidden.SlotId, ["CAR"])] };
+        var other = scope with { SiteId = Guid.NewGuid(), Resources = [new(hidden.SlotId, ["CAR"], true, true)] };
         await Reject(scope with { VisibleInventory = Manifest(scope, hidden) }, other);
 
         var excluded = Enumerable.Range(0, 2048).Select(_ => hidden with { SlotId = Guid.NewGuid() }).ToArray();
@@ -281,10 +283,10 @@ public sealed class DiscoveryCapacityBatchTests
     public void IncompleteOrContradictorySiteEvidenceCannotSupplyAnExactCount()
     {
         var scope = Scope();
-        var target = new AvailabilityTarget("CAR", At, At, null);
+        var target = new AvailabilityTarget(AvailabilityEvaluationPurpose.Current, "CAR", At, At, null);
         AvailabilityCalculation? Read(DiscoveryCapacityScope input, ParkingSessionRow[] visits,
             StructureSiteStateRow? state = null, bool held = false) => DiscoveryCapacitySnapshot.Calculate(input,
-            target, true, state, held, [], [], visits, [], new Dictionary<Guid, AcceptedProtectionEvidence>(),
+            target, state, held, [], [], visits, [], new Dictionary<Guid, AcceptedProtectionEvidence>(),
             new Dictionary<Guid, OperationalPolicyRow>(), default);
         Assert.Equal(1, Read(scope, [])?.GenerallyAvailableCount);
         Assert.Equal(0, Read(scope with { Resources = [] }, [])?.GenerallyAvailableCount);
@@ -305,11 +307,11 @@ public sealed class DiscoveryCapacityBatchTests
     [Fact]
     public void UnlocatedCountingRequiresScopeLifecycleAndIdentifiablePhysicalOccupation()
     {
-        var scope = Scope() with { Resources = [new(bay, ["CAR"])] };
+        var scope = Scope() with { Resources = [new(bay, ["CAR"], true, true)] };
         var visitor = new ParkingSessionRow { Id = Guid.NewGuid(), EntryTime = At.AddMinutes(-1),
             TenantId = tenant, SiteId = site, VehicleType = "CAR", SessionStatus = "ACTIVE" };
         AvailabilityCalculation? Read(DiscoveryCapacityScope input, params ParkingSessionRow[] visits) =>
-            DiscoveryCapacitySnapshot.Calculate(input, new("CAR", At, At, null), true, null, false,
+            DiscoveryCapacitySnapshot.Calculate(input, new(AvailabilityEvaluationPurpose.Current, "CAR", At, At, null), null, false,
                 [], [], visits, [], new Dictionary<Guid, AcceptedProtectionEvidence>(), new Dictionary<Guid, OperationalPolicyRow>(), default);
         Assert.Equal(0, Read(scope, visitor)?.WalkInAdmissibleCount);
         Assert.Null(Read(scope, visitor, visitor));
@@ -331,18 +333,18 @@ public sealed class DiscoveryCapacityBatchTests
     [InlineData(119, 56)]
     public void SnapshotUsesAcceptedWindowForCurrentCountAndAllowsEarlierStay(int offsetMinutes, int expected)
     {
-        var scope = Scope() with { Resources = Enumerable.Range(0, 56).Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"]))
-            .Append(new(bay, ["CAR"])).ToArray() };
+        var scope = Scope() with { Resources = Enumerable.Range(0, 56).Select(_ => new NamedCapacityResource(Guid.NewGuid(), ["CAR"], true, true))
+            .Append(new(bay, ["CAR"], true, true)).ToArray() };
         var row = new ReservationRow { Id = Guid.NewGuid(), SiteId = site, TenantId = tenant, TargetSlotId = bay,
             VehicleType = "CAR", Status = "CONFIRMED", ExpectedStartTime = At.AddHours(4), ExpectedEndTime = At.AddHours(6) };
         var point = At.AddMinutes(offsetMinutes);
         var evidence = new Dictionary<Guid, AcceptedProtectionEvidence> { [row.Id] =
             AcceptedProtectionEvidence.Read("""{"Values":{"RESERVATION_PROTECTION_WINDOW":240}}""") };
         AvailabilityCalculation? Run(AvailabilityTarget target) => DiscoveryCapacitySnapshot.Calculate(scope,
-            target, true, null, false, [], [row], [], [], evidence, new Dictionary<Guid, OperationalPolicyRow>(), default);
-        Assert.Equal(expected, Run(new("CAR", point, point, null))?.GenerallyAvailableCount);
+            target, null, false, [], [row], [], [], evidence, new Dictionary<Guid, OperationalPolicyRow>(), default);
+        Assert.Equal(expected, Run(new(AvailabilityEvaluationPurpose.Current, "CAR", point, point, null))?.GenerallyAvailableCount);
         var stay = new ReservationInterval(At.AddMinutes(45), At.AddHours(2).AddMinutes(45));
-        Assert.Equal(57, Run(new("CAR", At, stay.Start, null, stay))?.BookableCount);
+        Assert.Equal(57, Run(new(AvailabilityEvaluationPurpose.Interval, "CAR", At, stay.Start, null, stay, stay, true))?.BookableCount);
     }
 
     [QuoteDatabaseFact]

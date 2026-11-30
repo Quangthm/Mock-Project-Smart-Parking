@@ -27,12 +27,38 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
     }
 
     public AvailabilityCalculation Calculate(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
-        bool inventoryComplete, CancellationToken ct)
+        AvailabilityCoverage coverage, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var (bookings, visits, unresolved, _) = BuildInputs(target.VehicleType, null, readAcceptedProtection: true);
+        static bool ValidIds(IEnumerable<Guid> ids)
+        {
+            var seen = new HashSet<Guid>();
+            return ids.All(id => id != Guid.Empty && seen.Add(id));
+        }
+
+        if (Sessions.Count > ReservationAvailability.AdvisoryFactLimit || !ValidIds(Sessions.Select(s => s.Id)) ||
+            Sessions.Any(s => s.EntryTime > target.EvaluatedAt))
+            coverage &= ~(AvailabilityCoverage.Visits | AvailabilityCoverage.Admissions);
+        if (Reservations.Count > ReservationAvailability.AdvisoryFactLimit || !ValidIds(Reservations.Select(r => r.Id)))
+            coverage &= ~AvailabilityCoverage.Reservations;
+        if (Allocations.Count > ReservationAvailability.AdvisoryFactLimit || !ValidIds(Allocations.Select(a => a.Id)) || Allocations.Any(a =>
+            a.SlotId == Guid.Empty || a.AllocatedEndTime <= a.AllocatedStartTime))
+            coverage &= ~AvailabilityCoverage.Allocations;
+        if (coverage.HasFlag(AvailabilityCoverage.Visits) && Sessions.Any(s => s.ExitTime is null && s.CurrentSlotId is null && s.VehicleType == target.VehicleType &&
+            s.SessionStatus is not ("ACTIVE" or "PENDING_PAYMENT" or "OVERSTAYED")))
+            coverage &= ~AvailabilityCoverage.Admissions;
+
+        // Discard an uncertified family before building identity indexes. Other families
+        // can still establish physical observations, a structural exclusion or a quota zero.
+        var trusted = this with
+        {
+            Sessions = coverage.HasFlag(AvailabilityCoverage.Visits) ? Sessions : [],
+            Reservations = coverage.HasFlag(AvailabilityCoverage.Reservations) ? Reservations : [],
+            Allocations = coverage.HasFlag(AvailabilityCoverage.Allocations) ? Allocations : []
+        };
+        var (bookings, visits, unresolved, _) = trusted.BuildInputs(target.VehicleType, null, readAcceptedProtection: true);
         return ReservationAvailability.Calculate(target, resources, bookings, visits, unresolved,
-            MaxReservationQuota, inventoryComplete, ct);
+            MaxReservationQuota, coverage, ct);
     }
 
     private (CapacityDemand[] Commitments, CapacityVisit[] Visits, CapacityAllocation[] Unresolved, CapacityDemand? Proposal)

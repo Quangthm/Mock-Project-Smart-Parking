@@ -19,7 +19,8 @@ internal static class DiscoveryCapacitySnapshot
             if (resource.SlotId == Guid.Empty || !ordinary.Add(resource.SlotId) ||
                 resource.CompatibleCategories.Count != 1 || !resource.CompatibleCategories.Contains(category))
                 throw new ArgumentException("Invalid ordinary resource identity or category.");
-            if (inventory is not null && (resource.Eligible != true || resource.FixedBackup))
+            if (inventory is not null && (resource.EligibleAtPoint != true || resource.FixedBackup != false ||
+                requestedStay is not null && resource.EligibleThroughoutRequestedStay != true))
                 throw new ArgumentException("Combined scope requires established ordinary members.");
         }
         var excluded = scope.ExcludedWithPossibleOccupants;
@@ -55,14 +56,15 @@ internal static class DiscoveryCapacitySnapshot
     }
 
     internal static AvailabilityCalculation? Calculate(DiscoveryCapacityScope scope, AvailabilityTarget target,
-        bool? allowed, StructureSiteStateRow? state, bool held, ReservationQuotaConfig[] limits,
+        StructureSiteStateRow? state, bool held, ReservationQuotaConfig[] limits,
         ReservationRow[] siteBookings, ParkingSessionRow[] sessions, SlotAllocationRow[] pins,
         IReadOnlyDictionary<Guid, AcceptedProtectionEvidence> evidence, IReadOnlyDictionary<Guid, OperationalPolicyRow> history,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         bool Outside(Guid tenant, Guid site) => tenant != scope.TenantId || site != scope.SiteId;
-        if (held || allowed is null || state is not null && Outside(state.TenantId, state.SiteId) ||
+        if (held || target.IsInterval && target.BookingWindowAllowed is null ||
+            state is not null && Outside(state.TenantId, state.SiteId) ||
             siteBookings.Length > DiscoveryFactBatchQuery.SiteFactLimit || sessions.Length > DiscoveryFactBatchQuery.SiteFactLimit ||
             pins.Length > DiscoveryFactBatchQuery.SiteFactLimit || siteBookings.Any(r => Outside(r.TenantId, r.SiteId)) ||
             sessions.Any(v => Outside(v.TenantId, v.SiteId) || v.EntryTime > target.EvaluatedAt) ||
@@ -73,7 +75,9 @@ internal static class DiscoveryCapacitySnapshot
         var physicallyLocated = sessions.Where(v => v.CurrentSlotId is Guid slot && candidates.Contains(slot))
             .Select(v => v.CurrentSlotId!.Value);
         if (scope.PhysicallyOccupied?.SetEquals(physicallyLocated) != true) return null;
-        if (sessions.Select(v => v.Id).Distinct().Count() != sessions.Length) return null;
+        if (sessions.Any(v => v.Id == Guid.Empty) || sessions.Select(v => v.Id).Distinct().Count() != sessions.Length ||
+            siteBookings.Any(r => !evidence.ContainsKey(r.Id) || r.Id == Guid.Empty) ||
+            siteBookings.Select(r => r.Id).Distinct().Count() != siteBookings.Length) return null;
         var quota = limits.Length > 1 ? -1 : limits.SingleOrDefault()?.MaxReservationQuota;
         var windows = new Dictionary<(Guid, Guid), TimeSpan?>();
         var facts = new ReservationAvailabilityFacts(siteBookings, sessions, pins, quota)
@@ -82,18 +86,24 @@ internal static class DiscoveryCapacitySnapshot
                 r => DiscoveryCapacityPolicies.Accepted(r, evidence[r.Id], history, windows))
         };
         // Only ordinary membership reaches reconciliation, entitlement correlation and G/W/B.
-        var resources = state is { Active: false } ? scope.Resources.Select(r => r with { Eligible = false }).ToArray() : scope.Resources;
-        var calculation = facts.Calculate(target, resources, scope.InventoryComplete, ct);
-        if (calculation.WalkInAdmissibleCount.HasValue && sessions.Any(v => v.CurrentSlotId is null && v.VehicleType == "CAR"))
+        var resources = state is { Active: false }
+            ? scope.Resources.Select(r => r with { EligibleAtPoint = false, EligibleThroughoutRequestedStay = false }).ToArray()
+            : scope.Resources;
+        // The legacy interval cohort contains only original-stay-eligible rows. Even an
+        // exhaustive cohort can omit bays free at its start.
+        var coverage = AvailabilityCoverage.Operational | AvailabilityCoverage.Admissions;
+        if (target.IsInterval) coverage |= AvailabilityCoverage.Quota;
+        if (scope.InventoryComplete)
+            coverage |= target.IsInterval ? AvailabilityCoverage.StayStock : AvailabilityCoverage.PointStock;
+        var calculation = facts.Calculate(target, resources, coverage, ct);
+        if (target.Purpose == AvailabilityEvaluationPurpose.Current && sessions.Any(v => v.CurrentSlotId is null && v.VehicleType == "CAR"))
         {
             // An excluded bay can hide occupation without contributing ordinary stock.
             var located = sessions.Where(v => v.CurrentSlotId.HasValue).GroupBy(v => v.CurrentSlotId!.Value)
                 .Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
-            var uncertainLifecycle = sessions.Any(v => v.CurrentSlotId is null && v.VehicleType == "CAR" &&
-                v.SessionStatus is not ("ACTIVE" or "PENDING_PAYMENT" or "OVERSTAYED"));
-            if (uncertainLifecycle || scope.ExcludedWithPossibleOccupants?.IsSubsetOf(located) == false)
-                calculation = calculation with { WalkInAdmissibleCount = null };
+            if (scope.ExcludedWithPossibleOccupants?.IsSubsetOf(located) == false)
+                calculation = calculation with { W = AvailabilityMeasure.Unknown };
         }
-        return allowed == false ? calculation with { BookableCount = 0 } : calculation;
+        return calculation;
     }
 }

@@ -2,6 +2,9 @@ namespace SmartParking.OperationService.Domain.Reservations;
 
 public static class ReservationAvailability
 {
+    // The read-side family limit is also checked by the bounded SQL reader before mapping.
+    public const int AdvisoryFactLimit = 2048;
+
     public static AvailabilityDecision Evaluate(CapacityDemand proposed, IReadOnlyList<CapacityDemand> claims,
         IReadOnlyList<CapacityVisit> visits, int? maxReservationQuota,
         DateTimeOffset evaluatedAt, TimeSpan occupancyProjection,
@@ -33,13 +36,19 @@ public static class ReservationAvailability
 
     public static AvailabilityCalculation Calculate(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
         IReadOnlyList<CapacityDemand> bookings, IReadOnlyList<CapacityVisit> visits,
-        IReadOnlyList<CapacityAllocation> unresolved, int? categoryQuota, bool inventoryComplete, CancellationToken ct)
+        IReadOnlyList<CapacityAllocation> unresolved, int? categoryQuota, AvailabilityCoverage coverage, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        bool interval = target.IsInterval;
+        bool current = target.Purpose == AvailabilityEvaluationPurpose.Current;
+        bool currentCar = current && target.VehicleType == "CAR";
         var stay = target.EffectiveStay;
-        if (target.VehicleType is not ("CAR" or "MOTORCYCLE") || target.TargetAt < target.EvaluatedAt ||
-            stay is not null && stay.Start != target.TargetAt)
-            throw new ArgumentException("Supply a supported category and a current or future target.", nameof(target));
+        target.Validate();
+        if (target.TargetAt < target.EvaluatedAt)
+            return new(target, [], false, AvailabilityMeasure.Unknown,
+                interval || target.VehicleType != "CAR" ? AvailabilityMeasure.Inapplicable : AvailabilityMeasure.Unknown,
+                interval ? AvailabilityMeasure.Unknown : AvailabilityMeasure.Inapplicable);
+
         var ids = new HashSet<Guid>();
         var candidates = new List<NamedCapacityResource>();
         foreach (var resource in resources)
@@ -47,70 +56,129 @@ public static class ReservationAvailability
             ct.ThrowIfCancellationRequested();
             if (resource.SlotId == Guid.Empty || !ids.Add(resource.SlotId))
                 throw new ArgumentException("Candidate identities must be distinct and nonempty.", nameof(resources));
-            if (resource.CompatibleCategories.Contains(target.VehicleType)) candidates.Add(resource);
+            if (resource.CompatibleCategories.Any(c => c is not ("CAR" or "MOTORCYCLE")))
+                throw new ArgumentException("Unsupported resource category.", nameof(resources));
+            if (resource.CompatibleCategories.Count == 0 || resource.CompatibleCategories.Contains(target.VehicleType))
+                candidates.Add(resource);
         }
 
-        visits = visits.Where(v => v.Entry <= target.EvaluatedAt).ToArray();
-        var actual = visits.Where(v => v.Entry <= target.EvaluatedAt && v.Slot.HasValue)
-            .Select(v => v.Slot!.Value).ToHashSet();
-        DateTimeOffset? horizon = null;
-        if (target.OccupancyValidity is { } validity && validity >= TimeSpan.Zero)
-            horizon = validity > DateTimeOffset.MaxValue - target.EvaluatedAt
-                ? DateTimeOffset.MaxValue : target.EvaluatedAt.ToUniversalTime().Add(validity);
+        if (bookings.Count > AdvisoryFactLimit || !DistinctIds(bookings.Select(b => b.Id)) || bookings.Any(b =>
+            b.Start >= b.End || b.Slot == Guid.Empty || b.TargetSlot == Guid.Empty))
+            coverage &= ~AvailabilityCoverage.Reservations;
+        if (visits.Count > AdvisoryFactLimit || !DistinctIds(visits.Select(v => v.Id)) ||
+            visits.Any(v => v.Entry > target.EvaluatedAt || v.Slot == Guid.Empty))
+            coverage &= ~(AvailabilityCoverage.Visits | AvailabilityCoverage.Admissions);
+        if (!coverage.HasFlag(AvailabilityCoverage.Visits)) visits = [];
+        if (!coverage.HasFlag(AvailabilityCoverage.Reservations)) bookings = [];
+        if (!coverage.HasFlag(AvailabilityCoverage.Allocations) || !ValidAllocations(bookings, visits, unresolved))
+        {
+            coverage &= ~AvailabilityCoverage.Allocations;
+            unresolved = [];
+            bookings = bookings.Select(b => b with { Allocations = null }).ToArray();
+            visits = visits.Select(v => v with { Allocations = null }).ToArray();
+        }
+        var actual = visits.Where(v => v.Slot.HasValue).Select(v => v.Slot!.Value).ToHashSet();
+        var horizon = target.ProjectionHorizon();
         var point = target.TargetAt;
-        var headroom = stay is null && point == target.EvaluatedAt && target.VehicleType == "CAR"
-            ? new WalkInProtectionHeadroom(candidates, visits, point) : null;
-        SlotAvailabilityAtInstant State(DateTimeOffset at, DateTimeOffset holdDecisionAt) => ObserveAt(null, holdDecisionAt, at,
-            at == target.EvaluatedAt ? null : horizon, true, bookings, visits, unresolved, ct,
-            target.VehicleType, headroom);
+        var headroom = currentCar ? new WalkInProtectionHeadroom(candidates, visits, bookings, point) : null;
+        SlotAvailabilityAtInstant State(DateTimeOffset at, DateTimeOffset holdDecisionAt) =>
+            ObserveAt(null, holdDecisionAt, at,
+                at == target.EvaluatedAt && target.Purpose != AvailabilityEvaluationPurpose.FuturePoint ? null : horizon,
+                true, bookings, visits, unresolved, ct, target.VehicleType, headroom);
+
         var first = State(point, point);
-        var intervalStart = stay is not null && point != target.EvaluatedAt &&
-            bookings.Any(b => b.Status == "PENDING_PAYMENT") ? State(point, target.EvaluatedAt) : first;
+        var intervalStart = interval && point != target.EvaluatedAt && bookings.Any(b => b.Status == "PENDING_PAYMENT")
+            ? State(point, target.EvaluatedAt) : first;
         var rows = new ResourceAvailability[candidates.Count];
         for (var i = 0; i < rows.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
             var resource = candidates[i];
-            var compatible = stay is null ? (bool?)null : intervalStart.FreeForStay(resource, target, point);
-            rows[i] = first.Project(resource, target, actual.Contains(resource.SlotId), compatible);
+            bool? compatible = interval ? intervalStart.Free(resource, target, point, true, coverage) : null;
+            if (compatible == true && stay is null) compatible = null;
+            rows[i] = first.Project(resource, target, actual.Contains(resource.SlotId), compatible, coverage);
         }
 
-        var unlocatedDuringStay = intervalStart.UnlocatedCommitment;
-        int? remaining = categoryQuota ?? int.MaxValue;
-        if (stay is not null)
+        var general = Count(rows.Select(r => r.GenerallyAvailable), coverage.HasFlag(AvailabilityCoverage.PointStock),
+            coverage.HasFlag(AvailabilityCoverage.Operational));
+        var walkIn = currentCar ? headroom!.Count(general, first.Uncertain, coverage, unresolved, point) :
+            interval || target.VehicleType != "CAR" ? AvailabilityMeasure.Inapplicable : AvailabilityMeasure.Unknown;
+        var bookable = AvailabilityMeasure.Inapplicable;
+        if (interval)
         {
+            int quotaLower = int.MaxValue, quotaUpper = int.MaxValue;
+            bool quotaKnown = coverage.HasFlag(AvailabilityCoverage.Quota) && categoryQuota is not < 0;
             void ApplyQuota(SlotAvailabilityAtInstant state)
             {
-                if (categoryQuota is not int limit) return;
-                if (limit < 0 || state.UncertainQuotaUsage) remaining = null;
-                else if (remaining.HasValue) remaining = Math.Min(remaining.Value, Math.Max(0, limit - state.QuotaUsage));
+                if (!quotaKnown || categoryQuota.HasValue && !coverage.HasFlag(AvailabilityCoverage.Reservations))
+                    quotaLower = 0;
+                if (!quotaKnown || categoryQuota is not int cap) return;
+                quotaUpper = Math.Min(quotaUpper, Math.Max(0, cap - state.QuotaUsage));
+                quotaLower = Math.Min(quotaLower, Math.Max(0, cap - state.QuotaUsage - state.PossibleAdditionalQuotaUsage));
             }
             ApplyQuota(intervalStart);
-            foreach (var at in Boundaries(stay.Start, stay.End, horizon ?? stay.End, bookings, visits, unresolved))
+            if (stay is not null)
             {
-                if (at == point) continue;
-                ct.ThrowIfCancellationRequested();
-                var state = State(at, target.EvaluatedAt);
-                ApplyQuota(state);
-                unlocatedDuringStay |= state.UnlocatedCommitment;
-                for (var i = 0; i < rows.Length; i++)
+                foreach (var at in Boundaries(point, stay.End, horizon ?? stay.End, bookings, visits, unresolved))
                 {
+                    if (at == point) continue;
                     ct.ThrowIfCancellationRequested();
-                    var previous = rows[i].IntervalCompatible;
-                    var next = state.FreeForStay(candidates[i], target, at);
-                    // Preserve indeterminate discovery evidence across the entire interval.
-                    bool? combined = previous is null || next is null ? null : previous.Value && next.Value;
-                    if (previous != combined) rows[i] = rows[i] with { IntervalCompatible = combined };
+                    var state = State(at, target.EvaluatedAt);
+                    ApplyQuota(state);
+                    for (var i = 0; i < rows.Length; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var previous = rows[i].IntervalCompatible;
+                        if (previous == false) continue;
+                        var next = state.Free(candidates[i], target, at, true, coverage);
+                        if (next != true) rows[i] = rows[i] with { IntervalCompatible = next };
+                    }
                 }
             }
+            bool completeStock = coverage.HasFlag(AvailabilityCoverage.StayStock);
+            int possible = completeStock ? rows.Count(r => r.IntervalCompatible != false) : int.MaxValue;
+            int upper = Math.Min(possible, quotaUpper);
+            int lower = Math.Min(rows.Count(r => r.IntervalCompatible == true), quotaLower);
+            if (target.BookingWindowAllowed == false || upper == 0) bookable = AvailabilityMeasure.Known(0);
+            else if (target.BookingWindowAllowed != true || stay is null) bookable = AvailabilityMeasure.Unknown;
+            else if (lower == upper) bookable = AvailabilityMeasure.Known(lower);
+            else if (lower > 0 || completeStock && quotaKnown && coverage.HasFlag(AvailabilityCoverage.Operational))
+                bookable = AvailabilityMeasure.AtLeast(lower);
+            else bookable = AvailabilityMeasure.Unknown;
         }
+        return new(target, rows, coverage.HasFlag(interval ? AvailabilityCoverage.StayStock : AvailabilityCoverage.PointStock),
+            general, walkIn, bookable);
+    }
 
-        int? generalCount = inventoryComplete && rows.All(r => r.GenerallyAvailable.HasValue) && !first.UnlocatedCommitment
-            ? rows.Count(r => r.GenerallyAvailable == true) : null;
-        int? bookable = inventoryComplete && stay is not null && remaining.HasValue &&
-            rows.All(r => r.IntervalCompatible.HasValue) && !unlocatedDuringStay
-            ? Math.Min(remaining.Value, rows.Count(r => r.IntervalCompatible == true)) : null;
-        return new(target, rows, inventoryComplete, generalCount, bookable, headroom?.Count(generalCount, first.Uncertain));
+    private static bool ValidAllocations(IReadOnlyList<CapacityDemand> bookings, IReadOnlyList<CapacityVisit> visits,
+        IReadOnlyList<CapacityAllocation> unresolved)
+    {
+        // A row can appear in both indexes. Bound each population before combining them,
+        // then count distinct normalized evidence across owners, sessions and orphan pins.
+        if (unresolved.Count > AdvisoryFactLimit || bookings.Sum(b => (long)(b.Allocations?.Count ?? 0)) > AdvisoryFactLimit ||
+            visits.Sum(v => (long)(v.Allocations?.Count ?? 0)) > AdvisoryFactLimit) return false;
+        var allocations = bookings.SelectMany(b => b.Allocations ?? []).Concat(visits.SelectMany(v => v.Allocations ?? []))
+            .Concat(unresolved).ToHashSet();
+        return allocations.Count <= AdvisoryFactLimit && allocations.All(a => a.Slot != Guid.Empty && a.Start < a.End);
+    }
+
+    private static bool DistinctIds(IEnumerable<Guid> ids)
+    {
+        var seen = new HashSet<Guid>();
+        return ids.All(id => id != Guid.Empty && seen.Add(id));
+    }
+
+    private static AvailabilityMeasure Count(IEnumerable<bool?> values, bool completeStock, bool boundedFacts)
+    {
+        int free = 0;
+        bool uncertain = false;
+        foreach (var value in values)
+        {
+            if (value == true) free++;
+            uncertain |= value is null;
+        }
+        if (completeStock && !uncertain) return AvailabilityMeasure.Known(free);
+        return free > 0 || completeStock && boundedFacts ? AvailabilityMeasure.AtLeast(free) : AvailabilityMeasure.Unknown;
     }
 
     private static IEnumerable<DateTimeOffset> Boundaries(DateTimeOffset start, DateTimeOffset end, DateTimeOffset horizon,
@@ -154,7 +222,11 @@ public static class ReservationAvailability
         foreach (var observation in relevant.Where(v => v.Inconsistent))
             state.Uncertain.UnionWith(observation.Pins);
         foreach (var allocation in unresolvedAllocations ?? [])
-            if (allocation.ActiveAt(at)) state.Uncertain.Add(allocation.Slot);
+            if (allocation.ActiveAt(at))
+            {
+                state.Uncertain.Add(allocation.Slot);
+                if (completeLifecycleFacts) state.AllocationUnknown.Add(allocation.Slot);
+            }
 
         foreach (var booking in bookings)
         {
@@ -162,7 +234,11 @@ public static class ReservationAvailability
             var live = booking.Start <= at && at < booking.End;
             var effective = (booking.Allocations ?? []).Where(a => a.ActiveAt(at)).ToArray();
             var qualifies = completeLifecycleFacts ? booking.LiveAtDecision(evaluatedAt) : true;
+            if (completeLifecycleFacts && booking.Status == "PENDING_PAYMENT" &&
+                (booking.CreatedAt is null || booking.CreatedAt == default(DateTimeOffset))) qualifies = null;
             var countsQuota = completeLifecycleFacts ? booking.Category == category : booking.CountsQuota;
+            var unknownCategory = completeLifecycleFacts && booking.Category is not ("CAR" or "MOTORCYCLE");
+            if (unknownCategory && qualifies != false && live) state.PossibleAdditionalQuotaUsage++;
             bool? protection = completeLifecycleFacts && booking.ConfirmedEntitlement
                 ? booking.AdvanceProtectionAt(at) : false;
             // Only a proven release, or a known claim outside its window, leaves a linked
@@ -177,26 +253,34 @@ public static class ReservationAvailability
             }
             if (qualifies != true)
             {
+                // A released entitlement or indeterminate hold cannot corroborate an active pin.
+                // Fence the issued pin until its own end without resurrecting the booking.
+                foreach (var pin in effective)
+                {
+                    state.Uncertain.Add(pin.Slot);
+                    state.AllocationUnknown.Add(pin.Slot);
+                }
                 if (qualifies is null && live)
                 {
                     if (booking.EffectiveSlot is Guid missing) state.Uncertain.Add(missing);
-                    else if (countsQuota) state.UnlocatedCommitment = true;
-                    if (countsQuota) state.UncertainQuotaUsage = true;
+                    else if (countsQuota || unknownCategory) state.UnlocatedCommitment = true;
+                    if (countsQuota) state.PossibleAdditionalQuotaUsage++;
                 }
                 continue;
             }
-            if (live && booking.EffectiveSlot.HasValue && countsQuota) state.QuotaUsage++;
+            if (live && countsQuota && (completeLifecycleFacts || booking.EffectiveSlot.HasValue)) state.QuotaUsage++;
             if (completeLifecycleFacts && booking.Status == "PENDING_PAYMENT" && at < booking.End &&
                 booking.EffectiveSlot is Guid held) state.Pending.Add(held);
             var original = live || protection != false ? booking.EffectiveSlot : null;
             if (original is null && effective.Length == 0)
             {
-                if (live && countsQuota) state.UnlocatedCommitment = true;
-                if (protection != false && countsQuota)
+                if (live && (countsQuota || unknownCategory)) state.UnlocatedCommitment = true;
+                if (protection != false && (countsQuota || unknownCategory))
                 {
                     state.UnlocatedProtection = true;
-                    headroom?.MissingLocation();
                 }
+                if ((countsQuota || unknownCategory) && booking.ConfirmedEntitlement && (live || protection != false))
+                    headroom?.MissingLocation(booking.Id);
                 continue;
             }
 
@@ -219,7 +303,10 @@ public static class ReservationAvailability
                 a.SessionId is Guid sessionId && sessionId != observed.Visit.Id);
             if (sessionConflict && observed.Visit.Slot is Guid disputed)
                 state.Allocated.Add(disputed);
-            var inconsistent = assignmentConflict || sessionConflict ||
+            var uncorroboratedOccupancy = completeLifecycleFacts && effective.Any(a => a.Status == "OCCUPIED" &&
+                (attached.Length != 1 || a.SessionId != observed.Visit.Id || a.Slot != observed.Visit.Slot ||
+                 !a.ObservedAssignment(booking.Id, at)));
+            var inconsistent = assignmentConflict || sessionConflict || uncorroboratedOccupancy ||
                 attached.Length > 1 || attached.Length == 1 && (observed.Inconsistent ||
                 observed.Visit.Category != booking.Category || observed.Slot.HasValue && slot.HasValue && observed.Slot != slot);
 
@@ -232,13 +319,11 @@ public static class ReservationAvailability
                     var conflictingAdmission = attached.Length == 1 && observed.Visit.Slot is null &&
                         effective.Any(a => a.SessionId.HasValue && a.SessionId != observed.Visit.Id);
                     var identityUncertain = inconsistent || conflictingAdmission || state.Uncertain.Contains(protectedSlot) ||
-                        (booking.Status == "PARKING" && independent && attached.Length == 0) ||
-                        effective.Any(a => a.Status == "OCCUPIED" && (attached.Length != 1 ||
-                            observed.Visit.Id != a.SessionId || observed.Visit.Slot != protectedSlot));
+                        (booking.Status == "PARKING" && independent && attached.Length == 0);
                     headroom.ObserveClaim(protectedSlot, booking, attached.Length == 1 ? observed.Visit : null,
                         identityUncertain, independent, protection);
                 }
-                else if (countsQuota) headroom.MissingLocation();
+                else if (countsQuota || unknownCategory) headroom.MissingLocation(booking.Id);
             }
 
             if (live || effective.Length > 0) linkedClaims.Add(booking.Id);
@@ -247,6 +332,7 @@ public static class ReservationAvailability
                 var uncertainty = live || effective.Length > 0 ? state.Uncertain : state.ProtectionUnknown;
                 if (original is Guid originalSlot) uncertainty.Add(originalSlot);
                 uncertainty.UnionWith(pins);
+                if (completeLifecycleFacts && assignmentConflict) state.AllocationUnknown.UnionWith(pins);
                 foreach (var observation in attached) uncertainty.UnionWith(observation.Pins);
             }
             // A wrong physical observation fences the decision while leaving an unambiguous assignment intact.
