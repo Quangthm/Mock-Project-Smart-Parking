@@ -1,0 +1,3 @@
+Finding,Case,MasterCase,Jira,Status,Evidence
+SP340 F01,Payment Admin deferred GET 404,SP340-PAY-API01,SPARK-414,OPEN,newman-real.json
+SP340 F01,Payment Admin deferred PUT 404,SP340-PAY-API02,SPARK-414,OPEN,newman-real.json

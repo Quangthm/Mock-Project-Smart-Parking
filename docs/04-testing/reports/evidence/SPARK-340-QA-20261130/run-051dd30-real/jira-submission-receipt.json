@@ -1,0 +1,11 @@
+{
+  "issue": "SPARK-370",
+  "commentId": "10124",
+  "url": "https://mangamanagement.atlassian.net/browse/SPARK-370?focusedCommentId=10124",
+  "runMarker": "QA-20261130-051dd30",
+  "submission": "Posted QA summary and findings; not acceptance sign-off",
+  "attachments": "0; byte upload failed DNS, browser awaiting Atlassian authentication",
+  "status": "In Progress retained; no transition",
+  "git": "No stage/commit/push",
+  "next": "After user signs in to browser, attach DOCX, 4 XLSX masters and evidence ZIP and update attachment status."
+}
