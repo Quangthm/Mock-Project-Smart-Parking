@@ -69,7 +69,7 @@ public sealed class OwnerSiteAccessHttpAdapter(
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "api/auth/owner-scope?permission=PARKING_MANAGE");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "api/auth/owner-scope");
             request.Headers.TryAddWithoutValidation("Authorization", bearer);
 
             using var response = await userClient.SendAsync(request, ct);

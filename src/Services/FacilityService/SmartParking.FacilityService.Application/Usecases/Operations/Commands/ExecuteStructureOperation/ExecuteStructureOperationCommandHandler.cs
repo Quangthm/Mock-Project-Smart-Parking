@@ -21,12 +21,7 @@ public sealed class ExecuteStructureOperationCommandHandler(
         logger.LogInformation("Executing structure operation {OperationKey} for site {SiteId}",
             request.IdempotencyKey, request.SiteId);
 
-        var requiredPermission = request.Edit.Action == "markBackup" ||
-            (request.Edit.BatchItems?.Any(i => string.Equals(i.Action, "markBackup", StringComparison.OrdinalIgnoreCase)) ?? false)
-            ? "BACKUP_MARK"
-            : "PARKING_MANAGE";
-
-        var owner = await scopeResolver.ResolveAsync(request.TenantId, ct, requiredPermission);
+        var owner = await scopeResolver.ResolveAsync(request.TenantId, ct);
 
         if (!await owners.IsOwnerAsync(owner, ct))
             throw new StructureException("FORBIDDEN", "Current Owner access is required.");

@@ -15,8 +15,8 @@ public sealed class MarkBackupCommandHandler(
     {
         logger.LogInformation("Marking backup for slot {SlotId} in site {SiteId} (Active: {Active})",
             request.SlotId, request.SiteId, request.Active);
-        // Explicit BACKUP_MARK check (H-2 / DEC-LOT-04)
-        var owner = await scopeResolver.ResolveAsync(request.TenantId, ct, "BACKUP_MARK");
+        // Structural backup marking is authorized by owned lot/tenant scope.
+        var owner = await scopeResolver.ResolveAsync(request.TenantId, ct);
         await using var session = await mediator.Send(new BeginStructureEditCommand(owner, request.SiteId), ct);
         session.Structure.MarkBackup(request.SlotId, request.Active);
         await session.CommitAsync(ct);
