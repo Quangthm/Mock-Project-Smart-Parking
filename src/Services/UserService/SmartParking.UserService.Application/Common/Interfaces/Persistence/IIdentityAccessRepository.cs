@@ -6,7 +6,7 @@ namespace UserService.Application.Common.Interfaces.Persistence;
 
 public interface IIdentityAccessRepository
 {
-    Task<Guid[]> OwnerTenantsAsync(Guid actor, string permission, CancellationToken cancellationToken);
+    Task<Guid[]> OwnerTenantsAsync(Guid actor, CancellationToken cancellationToken);
     Task<IReadOnlyList<OperatorDto>> ListOperatorsAsync(Guid actor, Guid[] tenants, CancellationToken cancellationToken);
     Task<IReadOnlyList<OperatorAssignment>> AssignmentsAsync(Guid actor, CancellationToken cancellationToken);
     Task<bool> EmailExistsAsync(string email, CancellationToken cancellationToken);

@@ -121,6 +121,7 @@ public static class UserHost
         builder.Services.AddSignalR();
         builder.Services.AddSingleton<UserService.API.Hubs.AccessConnections>();
         builder.Services.AddScoped<IAccessChangeNotifier, UserService.API.Hubs.AccessChangeNotifier>();
+        builder.Services.AddScoped<IAccessRevocationNotifier, UserService.API.Hubs.SignalRAccessRevocationNotifier>();
 
         // Empty configuration permits no cross-origin browser access.
         builder.Services.AddCors(options => options.AddPolicy("Frontend", policy => policy
@@ -175,7 +176,9 @@ public static class UserHost
 
         app.Use(async (context, next) =>
         {
-            if (context.Request.ContentLength > 65536)
+            var maxBodySize = context.GetEndpoint()?.Metadata
+                .GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()?.MaxRequestBodySize ?? 65536;
+            if (context.Request.ContentLength > maxBodySize)
             {
                 throw new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge);
             }
@@ -199,8 +202,4 @@ public static class UserHost
             throw new InvalidOperationException($"Configure a valid HTTP(S) URL for {key}.");
         return uri;
     }
-}
-public static class Program
-{
-    public static async Task Main(string[] args) => await (await UserHost.BuildAsync(args)).RunAsync();
 }

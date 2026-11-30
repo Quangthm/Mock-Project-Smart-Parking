@@ -16,8 +16,15 @@ namespace SmartParking.UserService.Domain.Entities
         
         
         public string Status { get; set; } = "ACTIVE";
-        // null uses the documented role matrix; an explicit empty set revokes all actions.
-        public string[]? Permissions { get; set; }
+
+        public DateTimeOffset? AdminDisabledAt { get; set; }
+
+        public string? AdminDisabledReason { get; set; }
+
+        public bool IsAdminDisabled => AdminDisabledAt is not null;
+
+        public bool IsEligibleForAccess =>
+            DeletedOn is null && Status == "ACTIVE" && AdminDisabledAt is null;
 
         public User User { get; set; } = null!;
         

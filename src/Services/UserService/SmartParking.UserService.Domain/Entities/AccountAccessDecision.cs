@@ -1,12 +1,5 @@
 namespace SmartParking.UserService.Domain.Entities;
 
-public sealed record CurrentAccountAuthority(bool UserActive, bool AccountActive, bool DriverRoleExists, string[]? Permissions)
-{
-    public bool Allows(string operation) => UserActive && AccountActive && DriverRoleExists &&
-        operation is "CREATE_RESERVATION" or "CANCEL_OWN_RESERVATION" &&
-        (Permissions is null || Permissions.Contains(operation == "CREATE_RESERVATION" ? "reservation.create" : "reservation.cancel", StringComparer.Ordinal));
-}
-
 public sealed class AccountAccessDecision
 {
     private AccountAccessDecision() { }

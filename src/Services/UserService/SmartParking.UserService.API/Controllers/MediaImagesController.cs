@@ -21,13 +21,13 @@ public sealed class MediaImagesController(IMediator mediator) : ControllerBase
     [HttpPost("api/vehicles/images")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(UploadImageValidator.MaximumBytes + 65536)]
-    [RequestFormLimits(MultipartBodyLengthLimit = UploadImageValidator.MaximumBytes + 1, MemoryBufferThreshold = 65536)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadImageValidator.MaximumBytes + 65536, MemoryBufferThreshold = 65536)]
     public Task<IActionResult> Vehicle([FromForm] ImageUploadForm request, CancellationToken ct) => UploadAsync("vehicle", request, ct);
 
     [HttpPost("api/auth/me/avatar/images")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(UploadImageValidator.MaximumBytes + 65536)]
-    [RequestFormLimits(MultipartBodyLengthLimit = UploadImageValidator.MaximumBytes + 1, MemoryBufferThreshold = 65536)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadImageValidator.MaximumBytes + 65536, MemoryBufferThreshold = 65536)]
     public Task<IActionResult> Avatar([FromForm] ImageUploadForm request, CancellationToken ct) => UploadAsync("avatar", request, ct);
 
     private async Task<IActionResult> UploadAsync(string purpose, ImageUploadForm request, CancellationToken ct)

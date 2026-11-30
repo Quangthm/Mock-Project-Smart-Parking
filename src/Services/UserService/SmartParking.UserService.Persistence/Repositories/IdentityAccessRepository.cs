@@ -9,17 +9,16 @@ namespace UserService.Persistence.Repositories;
 
 public sealed class IdentityAccessRepository(AppDbContext database) : IIdentityAccessRepository
 {
-    // The permission predicate is on the same membership that supplies the returned tenant.
-    // Inside a command transaction these locks serialize grant revocation with the commit.
-    public async Task<Guid[]> OwnerTenantsAsync(Guid actor, string permission, CancellationToken cancellationToken) =>
+    public async Task<Guid[]> OwnerTenantsAsync(Guid actor, CancellationToken cancellationToken) =>
         (await database.Database.SqlQuery<Guid>($"""
             SELECT a.tenant_id AS "Value" FROM accounts a
             JOIN users u ON u.id=a.user_id
             WHERE u.id={actor} AND u.status='ACTIVE' AND u.deleted_at IS NULL
+              AND u.admin_locked_at IS NULL AND u.admin_disabled_at IS NULL
+              AND (u.locked_until IS NULL OR u.locked_until <= CURRENT_TIMESTAMP)
               AND a.status='ACTIVE' AND a.deleted_at IS NULL AND a.tenant_id IS NOT NULL
+              AND a.admin_disabled_at IS NULL
               AND a.site_id IS NULL AND a.role_code='BUSINESS_OWNER'
-              AND {permission} IN ('OPERATOR_MANAGE','PARKING_MANAGE','BACKUP_CONFIGURE','BACKUP_MARK')
-              AND ((a.permissions IS NULL AND {permission}<>'BACKUP_MARK') OR {permission}=ANY(a.permissions))
             ORDER BY a.id FOR SHARE OF u,a
             """).ToListAsync(cancellationToken)).Distinct().ToArray();
 
@@ -36,19 +35,25 @@ public sealed class IdentityAccessRepository(AppDbContext database) : IIdentityA
             var user = group.First().Account.User;
             var delivery = deliveries.Where(deliveryRow => deliveryRow.UserId == user.Id).OrderByDescending(deliveryRow => deliveryRow.CreatedAt).FirstOrDefault();
             return new OperatorDto(user.Id!.Value, user.FullName, user.Email!, "operator", Status(user), actor,
-                group.Select(grant => grant.Account.SiteId!.Value).ToArray(), group.SelectMany(grant => grant.Permissions).Distinct().ToArray(),
+                group.Select(grant => grant.Account.SiteId!.Value).ToArray(),
                 delivery?.Id, delivery?.Status ?? "pending");
         }).OrderBy(operatorResult => operatorResult.FullName).ToArray();
     }
     private static string Status(User user) => user.Status == UserStatus.PendingVerification
         ? "pending_verification" : user.Status.ToString().ToLowerInvariant();
 
-    public async Task<IReadOnlyList<OperatorAssignment>> AssignmentsAsync(Guid actor, CancellationToken cancellationToken) =>
-        await database.OperatorGrants.AsNoTracking().Where(grant => grant.Account.UserId == actor &&
+    public async Task<IReadOnlyList<OperatorAssignment>> AssignmentsAsync(Guid actor, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return await database.OperatorGrants.AsNoTracking().Where(grant => grant.Account.UserId == actor &&
             grant.Account.User.Status == UserStatus.Active && grant.Account.User.DeletedOn == null &&
-            grant.Account.Status == "ACTIVE" && grant.Account.DeletedOn == null && grant.Account.SiteId != null &&
+            grant.Account.User.AdminLockedAt == null && grant.Account.User.AdminDisabledAt == null &&
+            (grant.Account.User.LockedUntil == null || grant.Account.User.LockedUntil <= now) &&
+            grant.Account.Status == "ACTIVE" && grant.Account.DeletedOn == null &&
+            grant.Account.AdminDisabledAt == null && grant.Account.SiteId != null &&
             grant.Account.TenantId != null && grant.Account.RoleCode == "SITE_OPERATOR")
-            .Select(grant => new OperatorAssignment(grant.Account.SiteId!.Value, grant.Account.TenantId!.Value, grant.Permissions)).ToArrayAsync(cancellationToken);
+            .Select(grant => new OperatorAssignment(grant.Account.SiteId!.Value, grant.Account.TenantId!.Value)).ToArrayAsync(cancellationToken);
+    }
 
     public Task<bool> EmailExistsAsync(string email, CancellationToken cancellationToken) =>
         database.Users.AnyAsync(u => u.DeletedOn == null && u.Email != null && u.Email.ToLower() == email, cancellationToken);
