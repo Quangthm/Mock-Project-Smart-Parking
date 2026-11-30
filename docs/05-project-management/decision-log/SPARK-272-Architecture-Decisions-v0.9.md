@@ -2,7 +2,7 @@
 
 **v0.9 · 30 November 2026 · Current authoritative continuation record**
 
-**AV-E2c.1a and AV-E2c.1b accepted at their recorded verification levels.** Original discovery, Enhancements A–C and preceding checkpoints retain their evidence in §7.1. The Lead committed and pushed the bounded reader at `b24f64e54e7a7b64894df14fb517fd7e4d96eaec`. Independent review covered the committed source and key assertions. Controlled and disposable PostgreSQL execution are agent-reported. The current milestone is verification of the combined develop source and Lead review of the feature-to-develop PR. Official merge into develop, installed-service acceptance and activation remain pending.
+**PR #122 is ready for final Technical Lead review and merge.** AV-E2c.1a and AV-E2c.1b retain their accepted evidence in §7.1. The combined-source settlement and delivery results at the independently reviewed feature head are recorded in §7.4. Official merge, installed-service acceptance and activation remain pending.
 
 - Repository: https://github.com/Quangthm/Mock-Project-Smart-Parking
 - Branch: `feature/SPARK-272-driver-view-parking-information-and-availability` (base `develop`)
@@ -401,7 +401,7 @@ PR #105 historical review pin: `2df801ae27601e48bd2fc20aa87bd40237d49af0` agains
 | AV-E2c.1a | Accepted source-reviewed domain evaluator and correction. |
 | AV-E2c.1b | Accepted bounded reader and controlled regressions. See §7.1. |
 | AV-E2c.1b PostgreSQL closure | Accepted isolated owner selection, sentinel, snapshot, persisted policy, replica-lag replacement and guarded regression evidence. |
-| Develop merge readiness — current | Verify the existing combined tree against changed Payment, seed/policy, hosting and frontend dependencies. Lead reviews the accumulated PR scope and owns official merge and manual acceptance. Chatbot and frontend sync official develop after merge. |
+| Develop merge readiness — current | M01 approves the accumulated PR scope. The combined checks and MR-I01 passed. The Lead owns final review, official merge and manual acceptance. Chatbot and frontend sync official develop after merge. |
 | AV-E2c.2 | Revised structural candidate evidence and existing public search exact/minimum filter/rank/cursor/contract. Coordinate Facility and active consumers; no duplicate calculations. |
 | AV-E2b.2–3 | Revised private route, dedicated JWT, bounded transport and canonical read. Transport fail-closed until completed; no obsolete physical manifest. Isolated auth and then calculation checks; default disabled. |
 | AV-E2d | Projected future-point W, explicit purpose and projected R/U proof. Current/interval behavior preserved. |
@@ -455,7 +455,11 @@ Approved test inventory (under `tests/Services/`):
 
 The reader implementation and closure modified these twelve existing files (+883/−226). The Lead commit also added this decision record, bringing the committed diff to 13 files (+2,245/−226). Its production and test inventory includes the bounded reader and the isolated closure fixtures. Retain existing canonical Domain, guarded normalization/writers, policy resolver, DI, Facility producer and public wire. Advisory orphan pin whose session exists but reservation owner is unestablished must retain unresolved owner evidence, not invent entitlement or resurrect proven released owner; deduplicate pin/obligation. C01: same-scope owner selection independent of prefixes; never assume PostgreSQL LIMIT insertion ordering; verify omitted witness or expected owner union, matching predicate, foreign-scope and own overflow. C02: incomplete prospective policy cannot certify positive whole-stay B with point-only query; preserve independent proven results. C03: unchanged SELECT count is not performance evidence; theoretical 409,600 historical revision references before dedup across 100 sites at 2,048 trusted reservations/site; measure actual rows/parameters/results/plans/memory/cancellation, sparse/populated 1/10/100 sites as recorded below. C04: retire occupancy vetoes with replacement proof including both directions of replica lag, all relevant off-stock sessions, genuine structural unknown/stale and exact-only public mapping. No private endpoint or public min fields, no projected W, no Facility/writer/D08/Payment/FE/chatbot code changes, no new infrastructure.
 
-**Combined-source verification.** Reuse the accepted feature results for unchanged evaluator and reader paths. Verify the build and changed cross-service, policy, hosting and client dependencies on the exact PR tree. Record the tested SHA and any fresh execution separately. Fresh infrastructure and installed-service checks require explicit Lead authorization.
+**Combined-source verification.** The backend and frontend builds passed, along with 124 selected .NET cases, 33 frontend cases and four setup harness groups. At independently reviewed head `23c7b507d96a825b5a85ddf052d9a13af9fc666f`, MR-S01 passed the fixed-time offline preview (131 reservations, 113 parking sessions) and eight caller checks. Revised M02 assigns availability the consumption and provisioning of valid persisted policy. MR-PMIN required no production policy change. The publication defect remains open with the policy teammate under the committed [MR-PH handoff](../handoffs/SPARK-272-owner-policy-consistency-handoff.md).
+
+**MR-I01 at that head.** Four guarded Operations settlement cases and one Payment collection/outbox atomicity case passed on disposable PostgreSQL. The paired case passed through the actual RabbitMQ payment-success exchange, durable queue and Operations consumer. Database readback showed two confirmed reservations and two order bindings, one paid collection and one zero receipt. All six selected cases executed with zero failures or skips. The provider callback was synthetic. The disposable databases, broker and network were removed.
+
+[PR #122](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/122) was open, draft and mergeable against `5934ea0401a9790fd139f493d32e1750056b6144`, with both GitHub checks successful. Final Lead review and merge can proceed. Installed configuration, genuine provider acceptance, performance qualification, manual acceptance and D11–D13 activation gates remain separate.
 
 Measurements on the isolated database observed 6/7/8 SELECTs for current/future/interval, with one additional SELECT for historical recovery. Populated 100-site reader times were 56.68/72.12/67.20 ms. The sparse 100-site current read took 2,012.88 ms and its cause remains open. A blocked read unwound in 57 ms after cancellation. Combined theoretical bounds and production p95 remain unqualified.
 
@@ -496,7 +500,7 @@ Expected API/handoff documentation: update canonical `docs/03-design/api/SPARK-2
 | Earlier planning and interrupted-work instructions | AV-E2b.1R, AV-E2c.1a and AV-E2c.1b have reached their recorded checkpoints. Continue with develop merge readiness. |
 | Independent duplicate technical fact limits / hypothetical hardcoded business defaults | L01–L04: named distinct technical limits, authoritative DB business policy resolution, accepted terms, no runtime guessed defaults; future Admin configuration and partial-search scaling separately reviewed. |
 
-**Immediate continuation.** Record combined-source regression results and material integration findings for the Technical Lead. The Lead owns the disposition of unrelated PR content, Git operations, official merge into develop and manual acceptance. AV-E2c.2, producer/writer changes and live activation retain their separate gates.
+**Immediate continuation.** Submit PR #122 for final Technical Lead review and merge under the approved M01 scope. AV-E2c.2, producer/writer changes and live activation retain their separate gates.
 
 ### Revision provenance
 

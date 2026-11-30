@@ -1,5 +1,13 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 30 November 2026 — PR #122 final integration verification
+
+The Lead accepted MR-S01, MR-PMIN and MR-PH at independently reviewed `23c7b507d96a825b5a85ddf052d9a13af9fc666f`. M01 retains the accumulated scope, including SPARK-392, seeds and documentation. Under revised M02, availability consumes valid persisted policy through existing provisioning. The publication defect remains open with the teammate named in the accepted [Owner policy handoff](../../../docs/05-project-management/handoffs/SPARK-272-owner-policy-consistency-handoff.md). Accepted combined evidence includes both builds, 124 .NET cases, 33 frontend cases, four setup groups, the fixed-time offline preview (131 reservations, 113 sessions), and eight seed caller checks.
+
+MR-I01 discovered, executed and passed four guarded Operations cases, one Payment persistence case and one paired RabbitMQ case, with zero failures or skips. The paired case exercised a signed synthetic callback, Payment outbox delivery and Operations confirmation after its payment consumer started. Persisted results included the paid collection and the independent zero receipt. Both disposable databases, the broker/vhost, the test network and process-scoped settings were cleaned up.
+
+[PR #122](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/122) was open, draft and mergeable, 26 ahead and zero behind develop with 265 changed paths. Both GitHub checks succeeded. Recommend final Lead review and merge. Chatbot PR #103 remains draft and awaits official develop synchronization, shared booking entry and privacy review. Installed policy and service configuration, real-provider verification, manual acceptance, production performance and live activation remain pending.
+
 ## 30 November 2026 — accepted bounded reader and develop integration
 
 The Lead accepted AV-E2c.1a and its correction at `cc35d49392b02ce0320b2ea60f07c343983d55da`, and AV-E2c.1b at `b24f64e54e7a7b64894df14fb517fd7e4d96eaec`. The [decision ledger](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.9.md#71-verification-ledger-recorded-evidence-not-fresh-execution) distinguishes the 183 reported controlled passes (build 0 errors, 36 warnings), disposable PostgreSQL closure (23 distinct cases, 25 passing executions, zero failures or skips, cleanup confirmed), and independent review of committed source and assertions. The independent reviewer did not execute the tests. The sparse 100-site current reader observation of 2,012.88 ms remains unexplained. Production p95 and combined maximum populations remain unqualified.
