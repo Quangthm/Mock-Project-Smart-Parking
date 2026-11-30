@@ -1,5 +1,13 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 30 November 2026 — accepted bounded reader and develop integration
+
+The Lead accepted AV-E2c.1a and its correction at `cc35d49392b02ce0320b2ea60f07c343983d55da`, and AV-E2c.1b at `b24f64e54e7a7b64894df14fb517fd7e4d96eaec`. The [decision ledger](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.9.md#71-verification-ledger-recorded-evidence-not-fresh-execution) distinguishes the 183 reported controlled passes (build 0 errors, 36 warnings), disposable PostgreSQL closure (23 distinct cases, 25 passing executions, zero failures or skips, cleanup confirmed), and independent review of committed source and assertions. The independent reviewer did not execute the tests. The sparse 100-site current reader observation of 2,012.88 ms remains unexplained. Production p95 and combined maximum populations remain unqualified.
+
+The published feature tip `51413d60f96d217175b5baf84da8fa18dc04b21d` contains develop `5934ea0401a9790fd139f493d32e1750056b6144`. At audit the branch was 24 ahead and 0 behind develop, with 264 changed paths and no open feature-to-develop PR. The combined tree requires its own build and focused integration checks. The Lead owns the PR scope decision (including SPARK-392 media changes), Git operations and final acceptance.
+
+The Owner editor consumes the catalogue’s fallback bounds. With the checked-in platform seed, a site can publish a buffer value for which the runtime resolver has no approved override. Verify the publication-to-read path before accepting Owner configuration. Catalogue defaults and fallback bounds remain separate Owner/Admin work. Keep Payment simulation isolated from genuine settlement evidence. Official merge into develop is the next delivery milestone. Chatbot PR #103 remains draft. Sync official develop after merge, then apply D11–D13 for the public API, shared booking entry and privacy. Live activation and AV-E2c.2 require separate approval.
+
 ## 29 November 2026 — Lead amendment on Facility authority and asynchronous reconciliation
 
 **ARCHITECTURE APPROVED — IMPLEMENTATION NOT AUTHORIZED**
