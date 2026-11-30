@@ -96,16 +96,16 @@ Map Driver hiển thị thiếu VITE_MAPTILER_API_KEY; phân loại thiếu cấ
 
 - automated-final-by-test.csv:1.271 test identities, outcome baseline/final và evidence chạy lại; automated-nonpass-inventory.csv:85 test còn thiếu và lý do từng test.
 - case-classification.csv và newman-real.json: inventory/API assertion thực tế.
-- ui-image-source-index.csv:40 ảnh gốc đã chọn, liên kết gốc và mapping case. Các ảnh chưa được sao chép vào repo hoặc nhúng vào báo cáo; liên kết yêu cầu quyền truy cập tài khoản gốc.
+- ui-image-source-index.csv: 40 ảnh gốc đã tải, đối chiếu với tên Library và bổ sung đường dẫn local, SHA256, chú thích; ảnh đầy đủ nằm trong original-ui-images và phụ lục ảnh của báo cáo.
 - manual-ui-reconciliation.md: coverage 24 case; non-ui-handoff.md: môi trường và lịch sử non-UI. Snapshot DB cũ trước manual không được xem là dữ liệu hiện tại.
 
-Đã lập danh mục 40 ảnh gốc. Việc tải bản sao ảnh vào gói offline bị chặn do DNS trong môi trường thực thi; báo cáo giữ liên kết ảnh gốc và không thay bằng ảnh tạo lại. Không đưa mật khẩu, token hay private key vào báo cáo. Ảnh và nhật ký chỉ được chia sẻ sau khi kiểm tra, che credential nếu có.
+Cập nhật 01/12/2026: tester đã tải thủ công đủ 40 ảnh đã chọn sau khi gặp lỗi DNS. Các ảnh đã được push ở commit f2e2267f5d80073b9aa6ffd0bc38b7ce7900fc5e trên Draft PR #123. Phụ lục giữ toàn khung ảnh gốc, không dựng lại. Một số ảnh catalogue/create/bounds đầu lượt vẫn chưa nằm trong index; không thay đổi mức coverage.
 
 ## Trạng thái dữ liệu và đề xuất kết thúc lượt QA
 
 Theo ảnh cuối: Platform v6 CURRENT;v3 SCHEDULED từ 02/12 khoảng19:00 đến 04/12 lúc 20:00;v7 SCHEDULED từ 04/12 lúc 20:00;v8 DRAFT sau lỗi overlap;v5 DRAFT diagnostic hold 7/bounds 25 đến 60. Site Demo v2 ACTIVE/25 phút/Enabled. Reset chỉ đổi phạm vi mô phỏng, không hoàn tác policy.
 
-Kết quả báo cáo là **lượt QA có FAIL và phần coverage chưa hoàn tất**, không đánh Done cho toàn task. Bước tiếp theo: Dev xử lý F01; Long xác nhận D01-D06; chuẩn bị workflow cho B01/B02; retest có mục tiêu và bổ sung ảnh gốc. Không chạy lại toàn bộ suite đã PASS nếu không có thay đổi cần kiểm chứng.
+Kết quả báo cáo là **lượt QA có FAIL và phần coverage chưa hoàn tất**, không đánh Done cho toàn task. Bước tiếp theo: Dev xử lý F01; Long xác nhận D01-D06; chuẩn bị workflow cho B01/B02; retest có mục tiêu và bổ sung những ảnh đầu lượt còn thiếu. Không chạy lại toàn bộ suite đã PASS nếu không có thay đổi cần kiểm chứng.
 
 ## Phụ lục ma trận kiểm thử UI
 
@@ -140,4 +140,49 @@ Kết quả báo cáo là **lượt QA có FAIL và phần coverage chưa hoàn 
 
 Excel master của Operation, Facility, Payment và Notification được bổ sung sheet SP340_QA_20261130 và SP340_Backend_20261130. Các sheet cũ được kiểm tra bảo toàn trước khi ghi file. Các master User và IoT không thuộc phần thay đổi báo cáo này.
 
-Báo cáo và bảng kết quả là đầu vào để review; Jira, Git commit, PR và quyết định nghiệm thu được thực hiện ở bước riêng khi được giao.
+Hồ sơ được nộp để review qua Draft PR #123 (SPARK-370), bug F01: SPARK-414. Jira giữ In Progress; chưa nghiệm thu. Bốn Excel master đã giữ nguyên nội dung và tham chiếu đến index ảnh được cập nhật.
+
+## Phụ lục ảnh kiểm thử UI (01/12/2026)
+
+Ảnh gốc đã tải và đối chiếu 40/40 mục trong index. Không tăng số ca PASS. Mỗi ảnh có đường dẫn file và diễn giải scenario; ảnh không có trong index cũ chưa được bổ sung.
+
+1. **UI02 — [image(20261130-144310).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image.png)**: Tạo draft mới v6; danh sách hiển thị v6 DRAFT. PASS cho thao tác tạo draft, chưa phải kích hoạt.
+2. **UI07 — [image(20261130-134931).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%281%29.png)**: Nhập buffer -1 rồi Save; lỗi yêu cầu giá trị không âm, form vẫn mở. PASS kịch bản chặn số âm.
+3. **UI07 — [image(20261130-135001).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%282%29.png)**: Nhập buffer 0,5 rồi Save; lỗi yêu cầu số nguyên, form vẫn mở. PASS kịch bản chặn số thập phân.
+4. **UI07 — [image(20261130-135034).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%283%29.png)**: Mở lại draft v5; buffer vẫn 0 và hold 6 phút. PASS cho bảo toàn giá trị sau các lần nhập sai.
+5. **UI08 — [image(20261130-135317).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%284%29.png)**: Tab B thử lưu hold 8 trên dữ liệu cũ; hiển thị cảnh báo đã bị quản trị viên khác thay đổi. PASS xử lý xung đột UI; chưa chụp HTTP 409.
+6. **UI08 — [image(20261130-135348).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%285%29.png)**: Bấm Reload latest state; hold hiển thị 7 phút. PASS cho tải lại dữ liệu mới sau xung đột.
+7. **UI10 — [image(20261130-134632).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%286%29.png)**: Lọc SCHEDULED/PLATFORM; v3 xuất hiện với thời điểm hiệu lực đã hẹn. PASS phần danh sách; chưa xác minh form chi tiết read-only.
+8. **UI11 — [image(20261130-144356).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%287%29.png)**: Kích hoạt draft v6 ngay; v6 CURRENT và v2 trước đó SUPERSEDED. PASS kết quả kích hoạt quan sát được.
+9. **UI11 — [image(20261130-144521).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%288%29.png)**: Hẹn lịch v7 ngày 04/12 lúc 20:00; v7 SCHEDULED, khoảng hiệu lực v3 được điều chỉnh. PASS kịch bản hẹn lịch.
+10. **UI11 — [image(20261130-145243).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%289%29.png)**: Thử kích hoạt v8 trùng mốc của v7; banner overlap, v8 còn DRAFT. PASS chặn lịch trùng; không suy diễn mã HTTP.
+11. **UI12 — [image(20261130-134504).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2810%29.png)**: Lọc DRAFT/ALL tại thời điểm kiểm thử; hiện hai draft v4/v5. PASS phần lọc trạng thái, UI12 vẫn PARTIAL.
+12. **UI12 — [image(20261130-134549).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2811%29.png)**: Mở bộ lọc scope; chỉ có ALL và PLATFORM, danh sách có 5 dòng lúc kiểm thử. PARTIAL, D04 chờ xác nhận; chưa kiểm phân trang nhiều trang.
+13. **UI13 — [image(20261130-143424).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2812%29.png)**: Xem toàn bộ bảng giá trị Platform; 14 giá trị có nguồn Platform default, buffer 0 không đồng nghĩa disabled. PASS scenario quan sát.
+14. **UI15 — [image(20261130-143416).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2813%29.png)**: Reset mô phỏng về Platform v2, tolerance 15 phút. PASS thao tác Reset; không thay đổi policy đã publish.
+15. **UI15 — [image(20261130-144926).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2814%29.png)**: Chọn Tenant Demo trước; Site còn placeholder, Evaluate bị khóa và danh sách có Demo Site. PASS phần phụ thuộc chọn Site.
+16. **UI15 — [image(20261130-150158).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2815%29.png)**: Đổi sang Other Tenant; Site cũ được xóa, dropdown chỉ có QA340 Other Site. PASS lọc chéo trên fixture quan sát.
+17. **UI15 — [image(20261130-150431).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2816%29.png)**: Reset lần cuối; scope PLATFORM, v6, tolerance 15 phút. PASS cho Reset sau các kiểm tra directory.
+18. **UI16 — [image(20261130-150057).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2817%29.png)**: Chọn Empty Tenant; không có Site, Evaluate bị khóa. PARTIAL: thông báo chung chọn Site, chưa có câu no-sites theo guide (D05).
+19. **UI17 — [image(20261130-143230).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2818%29.png)**: Admin Evaluate Demo Site sau Owner publish; Platform v2/Site v2, tolerance 25 phút. PASS scenario Site override.
+20. **UI17 — [image(20261130-143346).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2819%29.png)**: Xem bảng Site; arrival tolerance 25 phút nguồn Site override, các giá trị còn lại kế thừa Platform. PASS scenario kế thừa quan sát.
+21. **UI18 — [image(20261130-145038).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2820%29.png)**: Evaluate Demo Site tại 18:55 trước policy đầu; banner không có policy hiệu lực và nút Retry, bảng cũ không còn. PARTIAL: chưa xác minh click Retry/CLAMPED.
+22. **UI18 — [image(20261130-145110).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2821%29.png)**: Evaluate lại thời điểm hiện tại; Platform v6/Site v2 và tolerance 25 phút. PASS bước hồi phục mô phỏng; không chứng minh Retry hoặc CLAMPED.
+23. **UI18 — [image(20261130-150228).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2822%29.png)**: Evaluate Site mới chưa publish policy; banner không có policy và Retry, không hiển thị bảng cũ. PASS nhánh no-policy; UI18 vẫn PARTIAL/OPEN.
+24. **UI19 — [image(20261130-134741).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2823%29.png)**: Evaluate thời điểm tương lai 03/12 lúc 20:00; trả Platform v3 theo lịch cũ. PASS scenario thời gian; không phải snapshot booking.
+25. **UI19 — [image(20261130-134831).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2824%29.png)**: Xóa thời gian rồi Evaluate; trở lại Platform v2 tại thời điểm chạy. PASS scenario hiện tại.
+26. **UI19 — [image(20261130-144619).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2825%29.png)**: Nhập thời điểm tương lai nhưng chưa Evaluate; kết quả cũ v6 vẫn hiển thị. Bằng chứng trạng thái trước thao tác, không tính PASS độc lập.
+27. **UI19 — [image(20261130-144629).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2826%29.png)**: Sau Evaluate thời điểm tương lai 05/12 lúc 20:00; kết quả v7. PASS mô phỏng lịch tương lai.
+28. **UI19 — [image(20261130-144745).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2827%29.png)**: Evaluate 30/11 lúc 20:00; trả Platform v2 lịch sử. PASS scenario lịch sử, không chứng minh immutable booking snapshot.
+29. **UI20 — [image(20261130-133951).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2828%29.png)**: Mở Integrations và lọc Network route Payment; không có request phù hợp trong log 324 request, card Deferred không có form. PASS UI quan sát; API GET/PUT vẫn FAIL SPARK-414.
+30. **UI21 — [image(20261130-134201).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2829%29.png)**: Xem Notification Channels và response Network: EMAIL/SMS/PUSH/IN_APP, trạng thái ACTIVE/Ready/Never. PARTIAL: thiếu Refresh theo guide, chưa kiểm gửi thật.
+31. **UI22 — [image(20261130-142507).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2830%29.png)**: Owner mở Policies của Demo Site; current 20 phút, giới hạn 15–30 và chưa có draft. Bằng chứng baseline UI22.
+32. **UI22 — [image(20261130-142540).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2831%29.png)**: Owner nhập 45 phút rồi Save; lỗi giới hạn 15–30, Unsaved changes. PASS kịch bản vượt max; không phải giá trị 31 chính xác trong guide.
+33. **UI22 — [image(20261130-142614).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2832%29.png)**: Lưu draft hợp lệ 25 phút; Draft v2 nhưng current v1 vẫn 20 phút. PASS tách draft và active.
+34. **UI22 — [image(20261130-142658).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2833%29.png)**: Mở Version history khi draft v2 chưa publish; lịch sử chỉ có published v1. Bằng chứng trạng thái trước publish.
+35. **UI22 — [image(20261130-142726).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2834%29.png)**: Mở giá trị lịch sử v1; tolerance 20 phút. Bằng chứng baseline trước publish.
+36. **UI22 — [image(20261130-142915).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2835%29.png)**: Sau refresh, draft 25 phút còn nguyên và current 20 phút. PASS lưu bền draft quan sát được.
+37. **UI22 — [image(20261130-143005).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2836%29.png)**: Publish Site v2; current 25 phút, v1 lịch sử vẫn 20 phút. PASS kết quả publish; dialog xác nhận chưa được chụp.
+38. **UI22 — [image(20261130-143128).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2837%29.png)**: Reload sau publish; current v2/25 phút và v1 Archived. PASS lưu bền policy đã publish.
+39. **UI24 — [image(20261130-135508).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2838%29.png)**: Đăng nhập Owner; menu không có System Configuration. PARTIAL: chưa thử điều hướng trực tiếp đến URL Admin.
+40. **UI24 — [image(20261130-143845).png](evidence/SPARK-340-QA-20261130/run-051dd30-real/original-ui-images/image%20%2839%29.png)**: Đăng nhập Driver; menu không có System Configuration. PARTIAL về phân quyền UI; bản đồ báo thiếu MapTiler API key, blocker cấu hình.
