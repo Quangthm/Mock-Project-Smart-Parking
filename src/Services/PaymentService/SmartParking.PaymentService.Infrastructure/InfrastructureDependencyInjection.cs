@@ -42,6 +42,7 @@ public static class InfrastructureDependencyInjection
         services.Configure<PayOsOptions>(configuration.GetSection(PayOsOptions.SectionName));
         services.Configure<RabbitMqOptions>(configuration.GetSection(RabbitMqOptions.SectionName));
         services.AddScoped<IPaymentSucceededPublisher, PaymentSucceededPublisher>();
+        services.AddScoped<IPayOsWebhookSimulatorPort, PayOsWebhookSimulatorAdapter>();
 
         // Thread-safe, mode-isolated payment integration settings. Persistence of accepted
         // changes/history is best-effort through the persistence layer (policy_revisions);

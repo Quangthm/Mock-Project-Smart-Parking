@@ -14,6 +14,7 @@ public class PayOsOptions
     /// </summary>
     public string PreviousChecksumKey { get; set; } = string.Empty;
     public string BaseUrl { get; set; } = "https://api-merchant.payos.vn";
+    public bool? EnableDemoBypass { get; set; }
 
     /// <summary>
     /// Active integration mode. One of LIVE, SANDBOX or FIXTURE (defaults to SANDBOX).
