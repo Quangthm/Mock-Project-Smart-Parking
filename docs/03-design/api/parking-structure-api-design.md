@@ -60,11 +60,11 @@ Retain these integration paths with canonical service ownership; they do not pro
 | `PATCH /api/parking-lots/{id}/structure` | Existing action discriminator: profile, active, renameUnit, capacity, removeUnit, removeSlot, moveSlot, configureSlot, removePath, backup, markBackup. Action-specific authorization and dependency checks. |
 | `POST /api/parking-lots/{id}/operations` | Existing `idempotencyKey`, `edit`, optional authorized `tenantId`; operation ID/status/reason/impact. Completed, pending and failed are distinct outcomes. |
 | `GET /api/parking-lots/{id}/operations/{operationId}` | Authorized operation scope; read success does not mean operation completed. |
-| `GET /api/parking-lots/{id}/operational-layout` | Operator holding explicit `SLOT_OVERRIDE` at that lot (UserService `api/operators/slot-scope?siteId=`, `SlotOperatorClient`). Returns the operational projection, not Owner layout CRUD authority. Read path owned by SPARK-228. |
+| `GET /api/parking-lots/{id}/operational-layout` | Assigned Operator at that lot (UserService `api/operators/slot-scope?siteId=`, `SlotOperatorClient`). Returns the operational projection, not Owner layout CRUD authority. Read path owned by SPARK-228. |
 | `GET /api/parking-lots/{id}/operator-layout` | **A different route with different authority.** Assigned-lot Operator (UserService `api/operators/site-scope?siteId=`, `OperatorSiteClient`) reading the structural aggregate through `OperatorLayoutService`; it never takes an edit hold. It is not anonymous and not a Driver route. |
-| `POST /api/parking-lots/{id}/slots/{slotId}/backup` | Operator current lot `SLOT_OVERRIDE`, `reason`; eligible unoccupied/unprotected operational slot, audit and projection. Owner marking uses its explicit `BACKUP_MARK` action, not inherited authority. |
+| `POST /api/parking-lots/{id}/slots/{slotId}/backup` | Assigned Operator at the current lot (site scope, no permission array), `reason`; eligible unoccupied/unprotected operational slot, audit and projection. Owner marking uses its own action authority, not an Operator assignment. |
 
-**Route-reconciliation note (F10).** Both Operator read routes exist in `Program.cs` today and are authorized differently: `/operational-layout` by lot-scoped `SLOT_OVERRIDE`, `/operator-layout` by assigned-lot operator scope. `3d-digital-twin-api-design.md`, `3d-digital-twin-spark-228-api-design.md` and `3d-digital-twin-spark-244-api-design.md` assert that the legacy route is `/operator-layout` at `Program.cs:142` and the canonical one is `/operational-layout` at `Program.cs:165`; the source has these line references **swapped** (`:142` is `/operational-layout`, `:165` is `/operator-layout`). That inversion is a SPARK-228/SPARK-244 documentation defect and is not corrected here. No route is added, renamed or removed by SPARK-238, and the Driver-facing discovery read remains unapproved (V11-DES-08).
+**Route-reconciliation note (F10).** Both Operator read routes exist in `Program.cs` today and are authorized differently: `/operational-layout` by lot-scoped Operator assignment, `/operator-layout` by assigned-lot operator scope. `3d-digital-twin-api-design.md`, `3d-digital-twin-spark-228-api-design.md` and `3d-digital-twin-spark-244-api-design.md` assert that the legacy route is `/operator-layout` at `Program.cs:142` and the canonical one is `/operational-layout` at `Program.cs:165`; the source has these line references **swapped** (`:142` is `/operational-layout`, `:165` is `/operator-layout`). That inversion is a SPARK-228/SPARK-244 documentation defect and is not corrected here. No route is added, renamed or removed by SPARK-238, and the Driver-facing discovery read remains unapproved (V11-DES-08).
 
 Retain applicable profile bounds: code 1–50, name 1–255, address 1–2000; paired latitude/longitude within [-90,90]/[-180,180]. Unit names 1–100, layout capacity nonnegative with existing `0` unbounded-layout semantics; never interpret that as unlimited bookable capacity. Slot codes 1–50. Existing coordinate/features/map JSON serialization and 65,536-character bound are compatibility details, not permission to upload new 3D assets. The conflicting historic spatial enum sets (`FLOOR/ZONE/BLOCK` versus a longer hierarchy) and legacy OVERSIZED/EV enum values require Facility wire compatibility review under V11-DES-04; they do not approve extra vehicle products or EV charging. Fixed deployment models remain unchanged.
 
@@ -113,7 +113,7 @@ Tags: **CURRENT** = implemented behaviour at `e3a47fe1`; **PROPOSED** = wire cha
 | Rule | Contract |
 |---|---|
 | Authentication | Owner bearer session on every `GET/POST/PATCH/DELETE /api/parking-lots…` route. Missing/invalid → `401 UNAUTHENTICATED`. |
-| Permission | `PARKING_MANAGE` for all structure operations. `backup` requires `BACKUP_CONFIGURE`; `markBackup` requires `BACKUP_MARK`. Operator routes use `api/operators/site-scope?siteId=` instead. |
+| Authorization | Fixed `BUSINESS_OWNER` role + owned tenant via `GET /api/auth/owner-scope` (no `?permission=` query parameter or stored permission array) for all structure operations, backup policy configuration and Owner structural `markBackup` (**Hướng 1A**). Operational slot backup routes (`POST/DELETE /api/parking-lots/{id}/slots/{slotId}/backup`) require an active assigned `SITE_OPERATOR` via `api/operators/site-scope?siteId=` (Owner is forbidden; `SLOT_OVERRIDE` and `BACKUP_*` permission arrays are retired). |
 | Tenant selection (**CURRENT**) | Optional `tenantId` (body or query). The value **selects** an authorized tenant and never grants one. Absent + exactly one authorized tenant → that tenant. Absent + several → `403 FORBIDDEN`. Value outside the caller's scope → `403 FORBIDDEN`. |
 | Site resolution (**CURRENT**) | The site must be live (`deleted_at IS NULL`) **and** owned by the selected tenant, otherwise `404 SITE_NOT_FOUND`. A foreign site id is indistinguishable from a missing one — no existence leak (A3). |
 | Child resolution (**CURRENT**) | Every `unitId` / `slotId` / `pathId` is resolved inside the already-loaded site. Ids from another site or tenant → `404 UNIT_NOT_FOUND` / `SLOT_NOT_FOUND` / `PATH_NOT_FOUND`. |
@@ -246,7 +246,7 @@ Discriminated by `action`. Only the actions that SPARK-238 changes are listed; t
 | `restoreUnit` | `resourceId` | **PROPOSED** (F06) — explicit restoration of a released unit; rejected `409 UNIT_NOT_EMPTY`-style if the parent or the lot is inactive, and refused when a live sibling now holds the same name (`409 DUPLICATE_IDENTIFIER`) |
 | `restorePath` | `resourceId` | **PROPOSED** (F06) — explicit restoration of a released path; both endpoints must be live |
 | `removePath` | `resourceId` | unchanged |
-| `backup` / `markBackup` | see Operator/backup rows above | unchanged; explicit permissions |
+| `backup` / `markBackup` | see Operator/backup rows above | unchanged; current Owner action scope or assigned Operator site scope |
 
 `configureSlot` — Owner input restriction (A9, corrected per F13):
 
@@ -488,7 +488,7 @@ Current status mapping is produced by the API middleware; the target column is w
 | 400 → 404 | `PATH_NOT_FOUND` | `resourceId` is not a live path of this site | Re-read the structure |
 | 400 → 409 | `UNIT_NOT_EMPTY` | `removeUnit` on a unit with children, slots or paths | Remove the children explicitly |
 | 401 | `UNAUTHENTICATED` | Missing, invalid or revoked session | Sign in again |
-| 403 | `FORBIDDEN` | Tenant outside the caller's scope; missing `BACKUP_CONFIGURE`/`BACKUP_MARK`; not the site's assigned Operator | Select an authorized tenant / request the permission |
+| 403 | `FORBIDDEN` | Tenant outside the caller's scope; the caller is not the site's assigned Operator | Select an authorized tenant / use an assigned lot |
 | 404 | `SITE_NOT_FOUND` | Site missing, soft-deleted or owned by another tenant | Do not retry; re-list own lots |
 | 404 | `UNIT_NOT_FOUND` / `SLOT_NOT_FOUND` | Child id not in this site | Re-read the structure |
 | 409 | `DUPLICATE_IDENTIFIER` | Live slot code, unit name, path code or site code already exists; idempotency key reused with a different request; restoring an identifier that a live sibling now holds | Use a distinct identifier; reuse the key only with the identical body |
@@ -605,7 +605,7 @@ Retain safe validation/authentication/scope/not-found, duplicate identifier, str
 | DEC-LOT-01 | Outdoor floorless root-zone support retained. |
 | DEC-LOT-02 | Backup overlap counted once; canonical capacity rules govern. |
 | DEC-LOT-03 | Pending payment consumes claim availability but is not confirmed reservation. |
-| DEC-LOT-04 | Scoped Operator override; Owner backup marking only with explicit grant. |
+| DEC-LOT-04 | Scoped Operator assignment; Owner backup marking by its own action authority. The former delegable `SLOT_OVERRIDE`/`BACKUP_*` permission codes are retired by SPARK-237. |
 | DEC-LOT-05 | No cross-service database writes; Facility/Operations/User/Payment/IoT authority replaces legacy Parking ownership. |
 | DEC-LOT-06 | Model/layout metadata is not operational authority; fixed assets unchanged. |
 
