@@ -160,7 +160,7 @@ public sealed class StructureOperationAndEditHandlerTests
 
     private sealed class FakeScopeResolver(OwnerScope scope) : IOwnerScopeResolver
     {
-        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken cancellationToken, string requiredPermission = "PARKING_MANAGE")
+        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken cancellationToken)
             => Task.FromResult(scope);
     }
 

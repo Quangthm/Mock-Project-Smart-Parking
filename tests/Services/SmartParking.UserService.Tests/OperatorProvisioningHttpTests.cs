@@ -30,7 +30,7 @@ public sealed class OperatorProvisioningHttpTests
         public User? CreatedOperator { get; private set; }
         public Guid? CreatedBy { get; private set; }
 
-        public override Task<Guid[]> OwnerTenantsAsync(Guid actor, string permission, CancellationToken cancellationToken)
+        public override Task<Guid[]> OwnerTenantsAsync(Guid actor, CancellationToken cancellationToken)
             => Task.FromResult(new[] { TenantId });
 
         public override Task<bool> EmailExistsAsync(string email, CancellationToken cancellationToken)
@@ -88,7 +88,7 @@ public sealed class OperatorProvisioningHttpTests
         app.UseApiErrorResponses(); app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();
         await app.StartAsync(); using var client = app.GetTestClient();
         CreateOperatorDto Body() => new() { FullName = "Operator", Email = "staff@personal.example",
-            SiteIds = [siteId], Permissions = ["DEVICE_MANAGE"] };
+            SiteIds = [siteId] };
         async Task Login(string role)
         {
             fixture.User.Accounts.Single().RoleCode = role;
@@ -112,9 +112,7 @@ public sealed class OperatorProvisioningHttpTests
             new CreateOperatorDto(),
             BodyWith(b => b.FullName = "   "), BodyWith(b => b.Email = "invalid"),
             BodyWith(b => b.SiteIds = []), BodyWith(b => b.SiteIds = [Guid.Empty]),
-            BodyWith(b => b.SiteIds = [b.SiteIds[0], b.SiteIds[0]]), BodyWith(b => b.SiteIds = null!),
-            BodyWith(b => b.Permissions = []), BodyWith(b => b.Permissions = ["REFUND_APPROVE"]),
-            BodyWith(b => b.Permissions = ["DEVICE_MANAGE", "DEVICE_MANAGE"]), BodyWith(b => b.Permissions = null!) })
+            BodyWith(b => b.SiteIds = [b.SiteIds[0], b.SiteIds[0]]), BodyWith(b => b.SiteIds = null!) })
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/users", body)).StatusCode);
         var obsoleteRequest = new { fullName = "Operator", email = "staff@personal.example",
             password = "Password@123", siteIds = new[] { siteId }, permissions = new[] { "DEVICE_MANAGE" } };
@@ -142,6 +140,7 @@ public sealed class OperatorProvisioningHttpTests
     {
         public Task<ManagedUsersPage> ListAsync(Guid adminId, UserSearchDto query, CancellationToken ct) => throw new NotSupportedException();
         public Task<ManagedUserDetail> GetAsync(Guid adminId, Guid id, CancellationToken ct) => throw new NotSupportedException();
-        public Task<ManagedUserDto> SetStatusAsync(Guid adminId, Guid id, UserStatusDto body, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ManagedUserDto> SetStatusAsync(Guid adminId, Guid id, UserStatusActionRequest body, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ManagedUserDto> SetAccountStatusAsync(Guid adminId, Guid id, Guid accountId, AccountStatusActionRequest body, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
     }
 }

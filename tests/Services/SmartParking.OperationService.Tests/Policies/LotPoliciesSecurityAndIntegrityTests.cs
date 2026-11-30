@@ -16,7 +16,7 @@ public class LotPoliciesSecurityAndIntegrityTests
 {
     private sealed class StubOwnerIdentityClient(Guid userId, params Guid[] tenantIds) : IOwnerIdentityClient
     {
-        public Task<OwnerIdentityScope> GetOwnerScopeAsync(string permission = "PARKING_MANAGE", CancellationToken ct = default)
+        public Task<OwnerIdentityScope> GetOwnerScopeAsync(CancellationToken ct = default)
         {
             return Task.FromResult(new OwnerIdentityScope(userId, tenantIds));
         }

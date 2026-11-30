@@ -93,7 +93,7 @@ public sealed class AccountCurrentWorkflowTests
         public Task<CurrentAccountAuthority?> ReadAsync(Guid user, Guid account, DateTimeOffset now, CancellationToken ct)
         {
             Reads++; AfterRead?.Invoke();
-            return Task.FromResult<CurrentAccountAuthority?>(new(Allowed, Allowed, Allowed, null));
+            return Task.FromResult<CurrentAccountAuthority?>(new(Allowed, Allowed, Allowed));
         }
         public Task LockWorkflowAsync(Guid workflow, CancellationToken ct) => Task.CompletedTask;
         public Task<AccountAccessDecision?> FindAsync(Guid workflow, CancellationToken ct) => Task.FromResult(Stored);

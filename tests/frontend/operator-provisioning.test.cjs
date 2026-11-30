@@ -35,7 +35,7 @@ function load(file, imports = {}, globals = {}) {
 }
 
 const site = { id: '12345678-1234-1234-1234-123456789012', name: 'Real site', isActive: true, status: 'ACTIVE' };
-const operator = { id: 'operator-id', fullName: 'Staff', email: 'staff@example.com', status: 'active', siteIds: [site.id], permissions: ['DEVICE_STATUS_VIEW'] };
+const operator = { id: 'operator-id', fullName: 'Staff', email: 'staff@example.com', status: 'active', siteIds: [site.id] };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 function deferred() {
   let resolve, reject;
@@ -68,7 +68,6 @@ function nodes(tree) {
   const children = tree.props?.children;
   return [tree, ...[children, tree.props?.actions, ...nested].flat(Infinity).flatMap(nodes)];
 }
-const permissions = ['DEVICE_STATUS_VIEW', 'DEVICE_MANAGE', 'CASH_COLLECT', 'APPEAL_REVIEW', 'SLOT_OVERRIDE'];
 
 function fixture({ sites = [site], existingOperators = [], failureMessage, pendingResponse } = {}) {
   const state = [], requests = [], created = [];
@@ -133,8 +132,9 @@ test('name, email and site submit through the real API serializer without a pass
   assert.equal(url, 'http://localhost:5035/api/users');
   assert.equal(options.method, 'POST');
   assert.deepEqual(JSON.parse(options.body), {
-    fullName: 'Staff', email: 'staff@example.com', siteIds: [secondSite.id], permissions,
+    fullName: 'Staff', email: 'staff@example.com', siteIds: [secondSite.id],
   });
+  assert.equal('permissions' in JSON.parse(options.body), false);
   assert.equal(form.created.length, 1);
   assert.equal(nodes(form.render()).find(node => node.props?.id === 'op-full-name').props.value, '');
   assert.equal(form.submitButton().props.disabled, true);
@@ -292,6 +292,7 @@ function dashboardScreen(h, api, watchOperators = () => () => {}) {
     '../../../lib/operatorLive': { watchOperators },
     '../../../components/feedback/ErrorBoundary': { ErrorBoundary: 'error-boundary' },
     '../../../lib/ownerLotSetup': { reconcileOwnerLotSetups: async () => {} },
+    '../passes/OwnerPassPlans': { OwnerPassPlans: 'owner-passes' },
     '../parking-lots/CreateParkingLotForOwner': { OnboardingWizard: 'onboarding' },
     './OwnerOverview': { OwnerOverview: 'overview' },
     '../operators/OperatorManagement': { OperatorManagement: 'operators' },
