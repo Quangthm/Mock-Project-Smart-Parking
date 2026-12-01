@@ -507,6 +507,120 @@ public sealed class DiscoveryAvailabilityTests
     }
 
     [Fact]
+    public void VisibleOccupationUsesTheRollingForecastAndRecordedDeparture()
+    {
+        var visible = Guid.NewGuid();
+        var visit = Admitted(visible);
+        var facts = new ReservationAvailabilityFacts([], [visit], [], null);
+        ResourceOccupationObservation Observe(DateTimeOffset now, DateTimeOffset? point, TimeSpan? horizon)
+        {
+            var target = new AvailabilityTarget(AvailabilityTarget.PurposeFor(point, null), "CAR", now, point ?? now, horizon);
+            return Assert.Single(facts.Calculate(target, Bays, AvailabilityCoverage.Complete, default, [visible]).OccupationObservations);
+        }
+        var fourHours = TimeSpan.FromHours(4);
+        var occupied = new ResourceOccupationObservation(visible, true, true);
+        var beyond = new ResourceOccupationObservation(visible, true, false);
+        Assert.Equal(occupied, Observe(Time(8), null, null));
+        Assert.Equal(occupied, Observe(Time(8), Time(12).AddTicks(-1), fourHours));
+        Assert.Equal(beyond, Observe(Time(8), Time(12), fourHours));
+        Assert.Equal(beyond, Observe(Time(8), Time(13), fourHours));
+        Assert.Equal(occupied, Observe(Time(9), Time(12), fourHours));
+        Assert.Null(visit.ExitTime);
+        Assert.Equal(visible, visit.CurrentSlotId);
+        visit.RecordDeparture(Time(10), null);
+        Assert.Equal(new(visible, false, false), Observe(Time(10), null, null));
+    }
+
+    [Fact]
+    public void VisibleOccupationPreservesIndependentEvidenceFamilies()
+    {
+        var visible = Guid.NewGuid();
+        var visit = Admitted(visible);
+        var claim = Booking(start: Time(7), end: Time(10));
+        var facts = new ReservationAvailabilityFacts([claim], [visit], [], null);
+        var target = new AvailabilityTarget(AvailabilityEvaluationPurpose.FuturePoint, "CAR", Time(7), Time(8), null);
+        AvailabilityCalculation Run(ReservationAvailabilityFacts source, AvailabilityCoverage coverage, TimeSpan? projection) =>
+            source.Calculate(target with { OccupancyValidity = projection }, Bays, coverage, default, [A01, visible]);
+        foreach (var policy in new TimeSpan?[] { null, TimeSpan.FromMinutes(-1) })
+        {
+            var observations = Run(facts, AvailabilityCoverage.Complete, policy).OccupationObservations;
+            Assert.Contains(new ResourceOccupationObservation(visible, true, null), observations);
+            Assert.Contains(new ResourceOccupationObservation(A01, false, false), observations);
+        }
+        var invalid = facts with { Sessions = [visit, visit] };
+        foreach (var result in new[] { Run(facts, AvailabilityCoverage.Complete & ~AvailabilityCoverage.Visits, null),
+            Run(invalid, AvailabilityCoverage.Complete, null) })
+        {
+            Assert.Equal(2, result.OccupationObservations.Count);
+            Assert.All(result.OccupationObservations, row =>
+            {
+                Assert.Null(row.ActuallyOccupied);
+                Assert.Null(row.OccupiedAtTarget);
+            });
+            Assert.True(result.Resources[0].CommercialCommitment);
+            Assert.False(result.Resources[0].GenerallyAvailable);
+        }
+        var uncertainClaims = Run(facts, AvailabilityCoverage.Complete & ~AvailabilityCoverage.Reservations, TimeSpan.FromHours(4));
+        Assert.Null(uncertainClaims.Resources[0].CommercialCommitment);
+        Assert.Contains(new ResourceOccupationObservation(visible, true, true), uncertainClaims.OccupationObservations);
+    }
+
+    [Fact]
+    public void VisibleOccupationDoesNotConsumeProtectionOrAdmissionHeadroom()
+    {
+        var bays = FiveCarBays();
+        var booking = Booking();
+        var at = new AvailabilityTarget(AvailabilityEvaluationPurpose.Current, "CAR", Time(7), Time(7), null);
+        void Check(ParkingSessionRow[] visits, int g, int w)
+        {
+            var facts = new ReservationAvailabilityFacts([booking], visits, [], null);
+            foreach (var ids in new Guid[]?[] { null, [A02], [A01, A02] })
+            {
+                var result = facts.Calculate(at, bays, AvailabilityCoverage.Complete, default, ids);
+                Assert.Equal(AvailabilityMeasure.Known(g), result.G);
+                Assert.Equal(AvailabilityMeasure.Known(w), result.W);
+            }
+        }
+        Check([], 4, 4);
+        Check([Admitted(A01)], 4, 3);
+        Check([Admitted(A01), Admitted(), Admitted(), Admitted(), Admitted()], 4, -1);
+        Check([Admitted(A01, booking.Id)], 4, 4);
+        Check([Admitted(A02)], 3, 3);
+    }
+
+    [Fact]
+    public void VisibleOccupationForecastLeavesPhysicalGuardOnTheRecordedLocation()
+    {
+        var visible = Guid.NewGuid();
+        CapacityVisit[] visits = [new(Guid.NewGuid(), null, visible, Time(6), "MOTORCYCLE")];
+        var now = Time(7);
+        var future = now.AddHours(4);
+        AvailabilityDecision Guard() => ReservationAvailability.EvaluatePhysicalOccupancy(visible, now, [], visits, []);
+        Assert.Equal("CAPACITY_UNAVAILABLE", Guard().Rejection);
+        var calculation = ReservationAvailability.Calculate(new(AvailabilityEvaluationPurpose.FuturePoint, "CAR", now,
+            future, TimeSpan.FromHours(4)), Bays, [], visits, [], null, AvailabilityCoverage.Complete, default, [visible]);
+        Assert.Equal(new(visible, true, false), Assert.Single(calculation.OccupationObservations));
+        Assert.Equal("CAPACITY_UNAVAILABLE", Guard().Rejection);
+    }
+
+    [Fact]
+    public void VisibleOccupationSkipsElapsedSelectionsAndHonorsCancellationDuringProjection()
+    {
+        var facts = new ReservationAvailabilityFacts([], [], [], null);
+        var target = new AvailabilityTarget(AvailabilityEvaluationPurpose.FuturePoint, "CAR", Time(7), Time(6), null);
+        Assert.Empty(facts.Calculate(target, Bays, AvailabilityCoverage.Complete, default, [A01]).OccupationObservations);
+        using var cancelled = new CancellationTokenSource();
+        IEnumerable<Guid> CancelBetweenIds()
+        {
+            yield return A01;
+            cancelled.Cancel();
+            yield return A02;
+        }
+        Assert.ThrowsAny<OperationCanceledException>(() => facts.Calculate(target with { TargetAt = Time(8) },
+            Bays, AvailabilityCoverage.Complete, cancelled.Token, CancelBetweenIds()));
+    }
+
+    [Fact]
     public void RollingForecastEndsAtHorizonWithoutReleasingPhysicalObservation()
     {
         var visit = new ParkingSessionRow { Id = Guid.NewGuid(), ReservationId = Guid.NewGuid(), CurrentSlotId = A01,

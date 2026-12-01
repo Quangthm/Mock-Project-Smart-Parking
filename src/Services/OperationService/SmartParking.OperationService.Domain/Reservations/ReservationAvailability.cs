@@ -36,7 +36,8 @@ public static class ReservationAvailability
 
     public static AvailabilityCalculation Calculate(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
         IReadOnlyList<CapacityDemand> bookings, IReadOnlyList<CapacityVisit> visits,
-        IReadOnlyList<CapacityAllocation> unresolved, int? categoryQuota, AvailabilityCoverage coverage, CancellationToken ct)
+        IReadOnlyList<CapacityAllocation> unresolved, int? categoryQuota, AvailabilityCoverage coverage, CancellationToken ct,
+        IEnumerable<Guid>? visibleSlotIds = null)
     {
         ct.ThrowIfCancellationRequested();
         bool interval = target.IsInterval;
@@ -148,7 +149,14 @@ public static class ReservationAvailability
             else bookable = AvailabilityMeasure.Unknown;
         }
         return new(target, rows, coverage.HasFlag(interval ? AvailabilityCoverage.StayStock : AvailabilityCoverage.PointStock),
-            general, walkIn, bookable);
+            general, walkIn, bookable)
+        {
+            OccupationObservations = visibleSlotIds is null ? [] : visibleSlotIds.Select(id =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return first.ProjectOccupation(id, target, actual.Contains(id), coverage);
+            }).ToArray()
+        };
     }
 
     private static bool ValidAllocations(IReadOnlyList<CapacityDemand> bookings, IReadOnlyList<CapacityVisit> visits,

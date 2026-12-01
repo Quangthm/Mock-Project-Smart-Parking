@@ -1,5 +1,43 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 1 December 2026 — AV-E2b.3a canonical visible occupation
+
+The Technical Lead accepted and closed AV-E2b.2 and approved A04–A07 and C01–C04 for this implementation. AV-E2b.3a is implemented in the local worktree and awaits independent Lead review. The official December 4 demo remains at PR #122 (exact-only/v2). The earlier public AV-E2c.2a and C02 evidence retains its original verification level.
+
+**Baseline and inventory.** Branch `feature/SPARK-272-driver-view-parking-information-and-availability`, HEAD and origin tracking ref `847ccadc3699d06f491ed816456bac96a6daf69a`, parent `a69d59d1e71f0370e1594fe7f5f05e190b2e05ca`, ahead/behind 0/0. The index and tracked files were clean at entry. The supplied v0.11 record was already untracked. At handoff the index remains empty. The changes comprise the following files, with zero deletions:
+
+| Operations project or directory | Action and filenames |
+|---|---|
+| Domain/Reservations | Add `ResourceOccupationObservation.cs`. Modify `AvailabilityCalculation.cs`, `ReservationAvailability.cs` and `SlotAvailabilityAtInstant.cs`. |
+| Application/Reservations | Modify `ReservationAvailabilityFacts.cs`. |
+| Persistence/Repositories | Modify `DiscoveryCapacitySnapshot.cs`. |
+| tests/Services/SmartParking.OperationService.Tests | Modify `DiscoveryAvailabilityTests.cs` and `DiscoveryCapacityBatchTests.cs`. |
+| Documentation | Update this session and the [supplied v0.11 status/continuation record](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.11.md). The new domain file and supplied record remain untracked. |
+
+**Controlled acceptance.** The test runner selected and passed 12 new cases (V01–V11), 20 existing Operations cases including the provider-shape control (V12), and seven existing public HTTP cases with controlled dependencies. Total 39 distinct passes, zero failures, zero skips and zero repeated test-case executions within this checkpoint. All numeric expectations passed as written.
+
+- **C01 / V01–V05, V09, V10.** Five ordinary CAR resources plus a visible-only motorcycle bay produced five calculation rows and six observations. S6 was true/true when occupied and false/false when vacant. G and W were exact 5 in both cases. All, ordinary-only, motorcycle-only, empty complete, partial and absent views preserved the canonical rows and measures. Explicit future-point equality retained unknown W. A half-hour-into-stay reservation gave interval G=5/B=4. Occupied restricted and backup CARs remained registered, with G=W=5. A motorcycle on an ordinary CAR bay reduced both to 4.
+- **C02 / V06–V08, V11.** Actual occupation stayed true across the exclusive projection horizon. Target occupation changed from true to false at equality and rolled forward after reevaluation. Verified departure cleared actual occupation. Missing/invalid material projection gave true/null for the occupied visible-only bay. Insufficient/invalid visits gave null/null while a named commercial blocker survived. Occupation survived missing reservation coverage. Held/foreign snapshots stayed null. An elapsed selection gave no observations. Protected, independently occupied and four-unlocated CAR cases retained G/W of 4/4, 4/3 and 4/−1. Linked and located demand remained deduplicated.
+- **C03 / V03, V10, V11.** The production source of observation IDs is the validated visible inventory. Existing scope, identity, contradiction and 2,048-union controls passed. Unsubmitted IDs were absent. Cancellation during the observation loop propagated. Physical and guarded reservation decisions retained occupied, time-conflict, quota and reconciliation rejection behavior.
+- **C04 / V12.** Source inspection shows one advisory calculation per site, reuse of the same actual-location set and first point state, and one additional projection over the requested IDs. The readonly value type is stored in the output array. Nonempty input adds linear output storage and iterator/delegate overhead. Absent/empty visible inventory uses the shared empty collection. The existing provider test inspected bounded, scoped SQL without opening a connection. Real command counts and runtime performance remain unmeasured.
+
+**Execution evidence.** Commands below are in two groups. The first group compiled or attempted to compile the controlled fixtures inside the sandbox. The first command exited 1 before discovery. The single-node Operations compilation succeeded (nine NU1900 vulnerability-metadata warnings and two CS9107 warnings in unchanged ParkingSessionRepository and ReservationRepository, zero compiler errors). Roslyn fell back after compiler-server pipe access was denied. Both compiled-project test attempts timed out connecting to the sandbox testhost before executing cases. The public fixture build emitted NU1900 warnings. The second group ran those assemblies with local testhost IPC.
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo --filter "FullyQualifiedName~VisibleOccupation"
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo --filter "FullyQualifiedName~VisibleOccupation" -m:1 -v:normal
+dotnet test tests/Services/SmartParking.UserService.Tests --no-restore --nologo -m:1 -p:UseSharedCompilation=false --filter "FullyQualifiedName~CapacityEvidenceFlowsThroughActualSearchDi|FullyQualifiedName~SignedDeficitRemainsKnownZeroForPublicDiscovery"
+```
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-build --no-restore --nologo --filter "FullyQualifiedName~VisibleOccupation"
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-build --no-restore --nologo --filter "FullyQualifiedName~VisibleCarModelPreservesOrdinaryRowsAndSiteTotals|FullyQualifiedName~RollingForecastEndsAtHorizonWithoutReleasingPhysicalObservation|FullyQualifiedName~CategoryQuotaIgnoresOtherCategoriesButPhysicalResourceConflictStillApplies|FullyQualifiedName~CurrentWalkInHeadroomTracksActualVisitAndAcceptedEntitlement|FullyQualifiedName~ReaderRejectsInvalidMembershipAndOversizedUnionBeforeDatabaseAccess|FullyQualifiedName~ProviderBindsExactPairsAndBoundedFactFamiliesWithoutOpeningConnection|FullyQualifiedName~AdmissionKeepsClaimantExclusionAndRejectionOrder|FullyQualifiedName~OccupiedAllocationTailMustAgreeWithItsOpenSessionIdentity|FullyQualifiedName~UnlocatedLinkedEntrantUsesItsEffectiveEntitlementOnce|FullyQualifiedName~SessionOverflowPreservesProvenNamedProtectionAndWholeStayBlockers"
+dotnet test tests/Services/SmartParking.UserService.Tests --no-build --no-restore --nologo --filter "FullyQualifiedName~CapacityEvidenceFlowsThroughActualSearchDi|FullyQualifiedName~SignedDeficitRemainsKnownZeroForPublicDiscovery"
+git diff --check
+```
+
+The historical v0.7 annex from its heading through EOF is 147,560 bytes with SHA-256 `7ef30ae8afa698589b5889926164f3b817757191318460573db745008a1d8dcf`. No PostgreSQL, broker, installed service, live Facility or frontend acceptance ran. AV-E2b.3b transport/JWT, .3c qualification, .4 Facility registration/trust, the maintenance event chain and D08/AV-30.1 remain separately gated.
+
 ## 1 December 2026 — AV-E2c.2a isolated PostgreSQL verification
 
 **C02 passed.** A01 accepted the controlled implementation at its reported evidence level. A02 authorized this isolated PostgreSQL regression. A03 authorized the documentation update. The package now awaits architecture review and final Technical Lead acceptance. The earlier 75 HTTP cases and one history regression remain 76 distinct controlled passes. The 18 repeated HTTP evidence captures remain a subset. None of these ran again here.
