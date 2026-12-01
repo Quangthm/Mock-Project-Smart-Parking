@@ -7,6 +7,7 @@ import type { SupportTicket } from "../../../lib/types"
 import { store } from "../../../lib/store"
 import { showUiToast } from "../../../lib/uiToast"
 import { formatTicketDecision, ticketPresentation } from "../../../lib/ticketPresentation"
+import { SiteAppealsReviewPanel } from "./SiteAppealsReviewPanel"
 import "../../../booking-support.css"
 
 const localTicketsForSite = (siteId: string) => store.getTickets().filter(ticket => !ticket.siteId || ticket.siteId === siteId)
@@ -101,16 +102,11 @@ export function TicketManagement({ siteId }: { siteId: string }) {
     setBusyTicketId(ticket.id)
     setLoadError("")
     try {
-      const local = store.getTickets().find(item => item.id === ticket.id)
-      const updated = local
-        ? { ...local, status, decision: ticketDecision, resolutionNote: note }
-        : await operatorOperationsApi.updateTicket(siteId, ticket.id, status, note)
-      if (local) store.saveTicket(updated)
+      const updated = await operatorOperationsApi.updateTicket(siteId, ticket.id, status, note)
       setTickets((current) => current.map((item) => item.id === ticket.id ? updated : item))
       if (selectedTicket?.id === ticket.id) setSelectedTicket(updated)
       setActionFeedback(`Ticket #${ticket.id} ${ticketDecision || `updated to ${status}`}.`)
       showUiToast("Ticket updated", `Ticket #${ticket.id} ${ticketDecision || `updated to ${status}`}.`)
-      if (local && ticketDecision) store.createNotification({ recipientId: ticket.userId, recipientRole: "driver", type: "TICKET_RESOLVED", title: `Ticket ${ticketDecision}`, message: note || "Your ticket was reviewed.", relatedEntityId: ticket.id })
       setDecisionReason("")
       setDecisionDetail("")
     } catch (error) {
@@ -158,7 +154,9 @@ export function TicketManagement({ siteId }: { siteId: string }) {
 
   return (
     <div className="operator-ticket-management space-y-6">
-      <PageHeader title="Support Ticket Management" description="Review, investigate, and resolve support requests submitted by drivers in real-time." />
+      <PageHeader title="Support & Financial Appeals" description="Review site operational tickets, financial appeals, and asynchronous general support." />
+
+      {siteId && <SiteAppealsReviewPanel siteId={siteId} isOwner={false} />}
 
       {/* Feedback Banner */}
       {loadError && (

@@ -96,6 +96,24 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IPaymentPassTermsPort>(provider =>
             provider.GetRequiredService<PaymentPassTermsHttpAdapter>());
 
+        services.AddHttpClient<AppealPaymentHttpAdapter>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<IAppealPaymentClient>(provider =>
+            provider.GetRequiredService<AppealPaymentHttpAdapter>());
+
+        services.AddHttpClient<SiteAppealAuthorizer>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:User"] ?? "http://localhost:5035/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+        services.AddScoped<ISiteAppealAuthorizer>(provider =>
+            provider.GetRequiredService<SiteAppealAuthorizer>());
+
+        services.AddScoped<IAppealNotificationPublisher, Messaging.AppealNotificationPublisher>();
+
         AddOutboxPublisher(services, configuration);
 
         return services;

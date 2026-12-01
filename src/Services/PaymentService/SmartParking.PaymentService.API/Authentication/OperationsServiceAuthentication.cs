@@ -16,6 +16,8 @@ public static class OperationsServiceAuthentication
     public const string PassFinancialTermsQuotePermission = "pass:financial-terms:quote";
     public const string PassClosuresCompensatePolicy = "PassClosuresCompensate";
     public const string PassClosuresCompensatePermission = "pass:closures:compensate";
+    public const string AppealRefundsPolicy = "AppealRefunds";
+    public const string AppealRefundsPermission = "appeal:refunds";
 
     public static void AddOperationsServiceAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
@@ -93,6 +95,7 @@ public static class OperationsServiceAuthentication
             Add(PassFinancialTermsReadPolicy, PassFinancialTermsReadPermission);
             Add(PassFinancialTermsQuotePolicy, PassFinancialTermsQuotePermission);
             Add(PassClosuresCompensatePolicy, PassClosuresCompensatePermission);
+            Add(AppealRefundsPolicy, AppealRefundsPermission);
         });
     }
 }

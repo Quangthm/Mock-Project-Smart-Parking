@@ -20,6 +20,8 @@ internal static class BookingContracts
     {
         AllocatedSlotId = result.AllocatedSlotId,
         AllocationStatus = result.AllocationStatus,
-        ParkingSessionId = result.ParkingSessionId
+        ParkingSessionId = result.ParkingSessionId,
+        CancellationReason = result.CancellationReason,
+        CancelledAt = result.CancelledAt
     };
 }

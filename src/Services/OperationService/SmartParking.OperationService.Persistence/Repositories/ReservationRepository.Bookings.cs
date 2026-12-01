@@ -100,11 +100,24 @@ public sealed partial class ReservationRepository
 
         var allocationsByBooking = allocations.ToLookup(a => a.ReservationId);
         var sessionsByBooking = sessions.ToLookup(s => s.ReservationId);
+        var cancellations = await db.Set<SmartParking.OperationService.Domain.Reservations.ReservationCancellationEvidence>()
+            .AsNoTracking()
+            .Where(e => ids.Contains(e.ReservationId) && e.AccountId == accountId)
+            .Select(e => new { e.ReservationId, e.Reason, e.CancelledAt })
+            .ToListAsync(ct);
+        var cancellationsByBooking = cancellations.ToDictionary(c => c.ReservationId);
         return reservations.Select(reservation =>
         {
             var allocation = allocationsByBooking[reservation.Id].FirstOrDefault();
             var session = sessionsByBooking[reservation.Id].FirstOrDefault();
-            return new BookingReadResult(reservation, allocation?.SlotId, allocation?.AllocationStatus, session?.Id);
+            cancellationsByBooking.TryGetValue(reservation.Id, out var cancellation);
+            return new BookingReadResult(
+                reservation,
+                allocation?.SlotId,
+                allocation?.AllocationStatus,
+                session?.Id,
+                cancellation?.Reason,
+                cancellation?.CancelledAt);
         }).ToArray();
     }
 

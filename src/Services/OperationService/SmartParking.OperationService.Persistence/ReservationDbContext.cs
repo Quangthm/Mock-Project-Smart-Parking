@@ -22,6 +22,10 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
     public DbSet<ParkingPassPlanRow> ParkingPassPlans => Set<ParkingPassPlanRow>();
     public DbSet<ParkingPassPlanRevisionRow> ParkingPassPlanRevisions => Set<ParkingPassPlanRevisionRow>();
     public DbSet<SearchFacilityProjectionRow> SearchFacilityProjections => Set<SearchFacilityProjectionRow>();
+    public DbSet<SessionFine> SessionFines => Set<SessionFine>();
+    public DbSet<SessionCheckoutPreparation> SessionCheckoutPreparations => Set<SessionCheckoutPreparation>();
+    public DbSet<FinancialAppeal> FinancialAppeals => Set<FinancialAppeal>();
+    public DbSet<FinancialAppealHistory> FinancialAppealHistory => Set<FinancialAppealHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -83,6 +87,21 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
 
         Map<SearchFacilityProjectionRow>(modelBuilder, "search_facility_projections");
         modelBuilder.Entity<SearchFacilityProjectionRow>().HasKey(x => x.SiteId);
+
+        Map<SessionFine>(modelBuilder, "session_fines");
+        modelBuilder.Entity<SessionFine>().Property(x => x.Version).IsConcurrencyToken();
+
+        Map<SessionCheckoutPreparation>(modelBuilder, "session_checkout_preparations");
+        modelBuilder.Entity<SessionCheckoutPreparation>().Property(x => x.FrozenFineSnapshot).HasColumnType("jsonb");
+
+        Map<FinancialAppeal>(modelBuilder, "financial_appeals");
+        modelBuilder.Entity<FinancialAppeal>().Property(x => x.Version).IsConcurrencyToken();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => x.AppealNumber).IsUnique();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => new { x.DriverAccountId, x.TargetType, x.TargetId }).IsUnique();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => new { x.DriverAccountId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+
+        Map<FinancialAppealHistory>(modelBuilder, "financial_appeal_history");
     }
 
     private static void Map<TEntity>(ModelBuilder modelBuilder, string table) where TEntity : class

@@ -41,6 +41,12 @@ public class FakePaymentOrderRepository : IPaymentOrderRepository
     public Task<bool> HasReviewedReservationAsync(Guid reservationId, CancellationToken ct) =>
         Task.FromResult(Orders.Any(o => o.ReferenceId == reservationId && o.ReviewedMethod != null));
 
+    public Task<IReadOnlyList<PaymentOrder>> ListSettledParkingOrdersByAccountAsync(Guid accountId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<PaymentOrder>>(Orders.Where(o =>
+            o.AccountId == accountId && !o.IsProvisioningFence &&
+            o.ReferenceType == global::SmartParking.PaymentService.Domain.Enums.ReferenceType.PARKING_SESSION &&
+            o.Status == global::SmartParking.PaymentService.Domain.Enums.PaymentOrderStatus.PAID).ToList());
+
     public void Update(PaymentOrder order)
     {
         var idx = Orders.FindIndex(x => x.Id == order.Id);

@@ -296,6 +296,11 @@ CREATE TABLE IF NOT EXISTS refund_requests (
     payment_order_id UUID NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,
     
     collection_id UUID UNIQUE REFERENCES payment_transactions(id),
+    source_collection_id UUID NULL REFERENCES payment_transactions(id),
+    source_reference_type VARCHAR(50) NULL,
+    source_reference_id UUID NULL,
+    idempotency_key VARCHAR(255) NULL UNIQUE,
+    refund_reason_code VARCHAR(50) NULL,
     amount DECIMAL(14,2) NOT NULL CHECK (amount > 0),
     reason TEXT NOT NULL,
     evidence_url VARCHAR(500),
@@ -310,6 +315,7 @@ CREATE TABLE IF NOT EXISTS refund_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_refund_requests_order ON refund_requests(payment_order_id);
 CREATE INDEX IF NOT EXISTS idx_refund_requests_status ON refund_requests(status);
+CREATE INDEX IF NOT EXISTS idx_refund_requests_source_ref ON refund_requests(source_reference_type, source_reference_id) WHERE source_reference_id IS NOT NULL;
 
 -- 7. BẢNG HOOK NHÀ CUNG CẤP CỔNG THANH TOÁN (PROVIDER WEBHOOKS)
 CREATE TABLE IF NOT EXISTS provider_webhooks (

@@ -70,9 +70,12 @@ public sealed class PrepareReservationCheckoutCommandHandler(
     ICheckoutPaymentClient payment,
     ISubscribedVehicleRepository subscriptions,
     IParkingSessionRepository sessions,
+    ISessionFineRepository fines,
+    ISessionCheckoutPreparationRepository preparations,
     IOperationsConcurrency guards,
     IUnitOfWork work,
-    TimeProvider clock) : IRequestHandler<PrepareReservationCheckoutCommand, CheckoutPaymentPreparation>
+    TimeProvider clock,
+    IFinancialAppealRepository? appeals = null) : IRequestHandler<PrepareReservationCheckoutCommand, CheckoutPaymentPreparation>
 {
     public async Task<CheckoutPaymentPreparation> Handle(
         PrepareReservationCheckoutCommand request,
@@ -82,24 +85,24 @@ public sealed class PrepareReservationCheckoutCommandHandler(
         var session = await sessions.FindByReservationAsync(scope.TenantId, request.SiteId, request.ReservationId, true, ct)
             ?? throw new ReservationGateException(404, "ACTIVE_SESSION_NOT_FOUND", "No active parking session was found for this reservation.");
         GateRules.VerifyPlate(session.OriginalPlate ?? session.NormalizedPlate ?? "", request.PlateNumber);
-        if (await subscriptions.IsCoveredAsync(scope.TenantId, request.SiteId,
-                session.OriginalPlate ?? session.NormalizedPlate ?? "", clock.GetUtcNow(), ct))
-            return MonthlyCoverageCheckoutPreparation.Create(session.EntryTime, clock.GetUtcNow());
-
-        var result = await payment.PrepareAsync(
+        return await GateCheckout.PrepareWithDurableCutoffAsync(
             scope.TenantId,
             request.SiteId,
-            session.Id,
+            session,
             request.ReservationId,
-            session.VehicleType,
-            session.EntryTime,
-            clock.GetUtcNow(),
-            session.OriginalPlate ?? session.NormalizedPlate ?? "",
             session.AccountId,
+            null,
+            request.ImageData,
+            payment,
+            subscriptions,
+            sessions,
+            fines,
+            preparations,
+            appeals,
+            guards,
+            work,
+            clock,
             ct);
-        await GateCheckout.BindOrderAsync(sessions, guards, work, session,
-            result.Order?.OrderId ?? throw new InvalidOperationException("Payment Service returned no checkout order."), request.ImageData, ct);
-        return result;
     }
 }
 
@@ -108,9 +111,12 @@ public sealed class PrepareSessionCheckoutCommandHandler(
     IParkingSessionRepository sessions,
     ICheckoutPaymentClient payment,
     ISubscribedVehicleRepository subscriptions,
+    ISessionFineRepository fines,
+    ISessionCheckoutPreparationRepository preparations,
     IOperationsConcurrency guards,
     IUnitOfWork work,
-    TimeProvider clock) : IRequestHandler<PrepareSessionCheckoutCommand, CheckoutPaymentPreparation>
+    TimeProvider clock,
+    IFinancialAppealRepository? appeals = null) : IRequestHandler<PrepareSessionCheckoutCommand, CheckoutPaymentPreparation>
 {
     public async Task<CheckoutPaymentPreparation> Handle(
         PrepareSessionCheckoutCommand request,
@@ -121,25 +127,24 @@ public sealed class PrepareSessionCheckoutCommandHandler(
         if (session is null || session.ReservationId is not null || session.ExitTime is not null)
             throw new ReservationGateException(404, "PARKING_SESSION_NOT_FOUND", "Parking session was not found.");
         GateRules.VerifyPlate(session.OriginalPlate ?? session.NormalizedPlate ?? "", request.PlateNumber);
-        if (await subscriptions.IsCoveredAsync(scope.TenantId, request.SiteId,
-                session.OriginalPlate ?? session.NormalizedPlate ?? "", clock.GetUtcNow(), ct))
-            return MonthlyCoverageCheckoutPreparation.Create(session.EntryTime, clock.GetUtcNow());
-
-        var result = await payment.PrepareAsync(
+        return await GateCheckout.PrepareWithDurableCutoffAsync(
             scope.TenantId,
             request.SiteId,
-            session.Id,
+            session,
             null,
-            session.VehicleType,
-            session.EntryTime,
-            clock.GetUtcNow(),
-            session.OriginalPlate ?? session.NormalizedPlate ?? "",
-            null,
-            ct,
-            request.DevelopmentTestAmount);
-        await GateCheckout.BindOrderAsync(sessions, guards, work, session,
-            result.Order?.OrderId ?? throw new InvalidOperationException("Payment Service returned no checkout order."), request.ImageData, ct);
-        return result;
+            session.AccountId,
+            request.DevelopmentTestAmount,
+            request.ImageData,
+            payment,
+            subscriptions,
+            sessions,
+            fines,
+            preparations,
+            appeals,
+            guards,
+            work,
+            clock,
+            ct);
     }
 }
 
@@ -151,8 +156,152 @@ internal static class MonthlyCoverageCheckoutPreparation
 
 internal static class GateCheckout
 {
-    public static async Task BindOrderAsync(IParkingSessionRepository sessions, IOperationsConcurrency guards,
-        IUnitOfWork work, ParkingSessionRow observed, Guid orderId, string? imageData, CancellationToken ct)
+    public static async Task<CheckoutPaymentPreparation> PrepareWithDurableCutoffAsync(
+        Guid tenantId,
+        Guid siteId,
+        ParkingSessionRow observed,
+        Guid? reservationId,
+        Guid? accountId,
+        decimal? developmentTestAmount,
+        string? imageData,
+        ICheckoutPaymentClient payment,
+        ISubscribedVehicleRepository subscriptions,
+        IParkingSessionRepository sessions,
+        ISessionFineRepository fines,
+        ISessionCheckoutPreparationRepository preparations,
+        IFinancialAppealRepository? appeals,
+        IOperationsConcurrency guards,
+        IUnitOfWork work,
+        TimeProvider clock,
+        CancellationToken ct)
+    {
+        var cutoffAt = clock.GetUtcNow();
+        var plate = observed.OriginalPlate ?? observed.NormalizedPlate ?? "";
+
+        SessionCheckoutPreparation prep;
+        decimal frozenFineTotal;
+        string? penaltyReason;
+        string frozenFineSnapshotJson;
+        bool isCovered;
+
+        await using (var cutoffTx = await work.BeginTransactionAsync(ct))
+        {
+            await guards.LockVehicleAsync(observed.NormalizedPlate!, ct);
+            await guards.LockSiteAsync(siteId, ct);
+            var session = await sessions.FindForUpdateAsync(tenantId, siteId, observed.Id, ct)
+                ?? throw new ReservationGateException(404, "PARKING_SESSION_NOT_FOUND", "Parking session was not found.");
+            if (session.ExitTime is not null)
+                throw new ReservationGateException(409, "SESSION_ALREADY_COMPLETED", "Parking session has already completed.");
+
+            isCovered = await subscriptions.IsCoveredAsync(tenantId, siteId, plate, cutoffAt, ct);
+            var openFines = await fines.ListOpenBySessionAsync(session.Id, ct);
+
+            // Apply accepted post-cutoff appeal adjustments from prior expired/unpaid orders (AC-135).
+            if (appeals is not null && !session.CheckoutPaidAt.HasValue)
+            {
+                var priorByOrder = session.CheckoutPaymentOrderId.HasValue
+                    ? await appeals.ListAcceptedPostCutoffByOrderAsync(session.CheckoutPaymentOrderId.Value, ct)
+                    : Array.Empty<FinancialAppeal>();
+                var priorBySession = await appeals.ListAcceptedPostCutoffBySessionAsync(session.Id, ct);
+                var priorAdjustments = priorByOrder
+                    .Concat(priorBySession)
+                    .DistinctBy(a => a.Id)
+                    .ToArray();
+
+                foreach (var appeal in priorAdjustments)
+                {
+                    if (appeal.OutstandingAdjustmentAmount <= 0) continue;
+                    var matchingFine = appeal.SessionFineId.HasValue
+                        ? openFines.FirstOrDefault(f => f.Id == appeal.SessionFineId.Value)
+                        : openFines.FirstOrDefault();
+                    if (matchingFine is not null && matchingFine.IsOpenForAppealOrCheckout())
+                    {
+                        var reducible = Math.Min(appeal.OutstandingAdjustmentAmount, matchingFine.AdjustedAmount);
+                        if (reducible > 0)
+                        {
+                            matchingFine.ApplyPreCutoffAdjustment(reducible, cutoffAt);
+                            appeal.MarkPostCutoffAppliedPreCutoff(reducible, cutoffAt);
+                        }
+                    }
+                }
+            }
+
+            frozenFineTotal = openFines.Sum(f => f.AdjustedAmount);
+            penaltyReason = openFines.Count == 0
+                ? null
+                : string.Join("; ", openFines.Select(f => $"{f.FineCode}: {f.Reason}"));
+            frozenFineSnapshotJson = System.Text.Json.JsonSerializer.Serialize(
+                openFines.Select(f => new
+                {
+                    fineId = f.Id,
+                    fineCode = f.FineCode,
+                    reason = f.Reason,
+                    originalAmount = f.OriginalAmount,
+                    adjustedAmount = f.AdjustedAmount
+                }));
+
+            // Durable preparation cutoff MUST commit before Payment order creation (AC-132 / AC-133).
+            prep = SessionCheckoutPreparation.Create(
+                Guid.NewGuid(),
+                tenantId,
+                siteId,
+                session.Id,
+                cutoffAt,
+                isCovered,
+                frozenFineTotal,
+                frozenFineSnapshotJson);
+            await preparations.AddAsync(prep, ct);
+            await work.SaveChangesAsync(ct);
+            await cutoffTx.CommitAsync(ct);
+        }
+
+        if (isCovered && frozenFineTotal == 0)
+            return MonthlyCoverageCheckoutPreparation.Create(observed.EntryTime, cutoffAt);
+
+        var result = await payment.PrepareAsync(
+            tenantId,
+            siteId,
+            observed.Id,
+            reservationId,
+            observed.VehicleType,
+            observed.EntryTime,
+            cutoffAt,
+            plate,
+            accountId,
+            ct,
+            developmentTestAmount,
+            frozenFineTotal,
+            penaltyReason,
+            isCovered,
+            frozenFineSnapshotJson);
+
+        await BindOrderAsync(
+            sessions,
+            preparations,
+            guards,
+            work,
+            observed,
+            prep.Id,
+            result.Order?.OrderId ?? throw new InvalidOperationException("Payment Service returned no checkout order."),
+            imageData,
+            clock.GetUtcNow(),
+            ct,
+            appeals);
+        return result;
+    }
+
+    public static async Task BindOrderAsync(
+        IParkingSessionRepository sessions,
+        ISessionCheckoutPreparationRepository preparations,
+        IOperationsConcurrency guards,
+        IUnitOfWork work,
+        ParkingSessionRow observed,
+        Guid preparationId,
+        Guid orderId,
+        string? imageData,
+        DateTimeOffset now,
+        CancellationToken ct,
+        IFinancialAppealRepository? appeals = null)
     {
         await using var transaction = await work.BeginTransactionAsync(ct);
         await guards.LockVehicleAsync(observed.NormalizedPlate!, ct);
@@ -161,6 +310,15 @@ internal static class GateCheckout
             ?? throw new ReservationGateException(404, "PARKING_SESSION_NOT_FOUND", "Parking session was not found.");
         session.CaptureCheckoutImage(imageData);
         session.AwaitCheckoutPayment(orderId);
+        var prep = await preparations.GetLatestBySessionAsync(session.Id, ct);
+        if (prep is not null && prep.Id == preparationId && prep.PaymentOrderId is null)
+            prep.BindPaymentOrder(orderId, now);
+        if (appeals is not null)
+        {
+            var unlinkedAppeals = await appeals.ListAcceptedPostCutoffBySessionAsync(session.Id, ct);
+            foreach (var appeal in unlinkedAppeals)
+                appeal.LinkPaymentOrder(orderId, now);
+        }
         await work.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

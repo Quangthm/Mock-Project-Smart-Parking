@@ -110,6 +110,20 @@ builder.Services.AddAuthorization(options =>
                 (c.Type == "role" || c.Type == System.Security.Claims.ClaimTypes.Role) &&
                 string.Equals(c.Value, "Admin", StringComparison.OrdinalIgnoreCase)));
     });
+    options.AddPolicy("SupportStaff", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context =>
+            context.User.Claims.Any(c =>
+                (c.Type == "role" || c.Type == System.Security.Claims.ClaimTypes.Role) &&
+                c.Value is not null &&
+                (string.Equals(c.Value, "Admin", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "PLATFORM_ADMIN", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "Operator", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "SITE_OPERATOR", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "Owner", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "BUSINESS_OWNER", StringComparison.OrdinalIgnoreCase))));
+    });
 });
 
 var allowedCorsOrigins = (builder.Configuration["Cors:AllowedOrigins"]
