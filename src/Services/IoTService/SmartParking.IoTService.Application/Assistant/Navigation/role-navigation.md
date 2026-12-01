@@ -4,6 +4,9 @@ Tài liệu này là hợp đồng giao diện cho Assistant, không phải chí
 
 ## [common] Chung cho mọi vai trò
 
+- Mua gói tháng cho việc gửi xe cá nhân: cần xe đã đăng ký trong My Vehicles của tài khoản Driver, rồi mở Booking → Passes; bãi phải bật sản phẩm tương ứng. Điều kiện còn chỗ áp dụng khi sử dụng gói, không tự suy thành điều kiện được mua gói.
+- Đặt chỗ cá nhân chỉ qua tài khoản Driver → Search Parking. Không suy ra chức năng đặt chỗ từ các menu quản lý của vai trò khác.
+
 - Chat không thực hiện thao tác ghi: không tạo, hủy hay đổi đặt chỗ, không đổi giá, không mở thanh chắn, không duyệt hồ sơ, không hoàn hay thu tiền, không đổi cấu hình hoặc bảo mật tài khoản. Khi được yêu cầu, nói rõ chat không làm được và chỉ đúng màn hình để người dùng tự làm.
 - Chat không xác nhận số chỗ trống, giá hiện tại, doanh thu, trạng thái tiền về hoặc dữ liệu của tài khoản khác. Không bao giờ nói đã tra cứu, đã gửi yêu cầu hay tiền đang được xử lý nếu không có kết quả từ hệ thống.
 - Menu tài khoản (ảnh đại diện góc trên): Settings, Switch account (không có với Admin), Sign Out. Driver có thêm My Vehicles.
@@ -96,7 +99,7 @@ Hậu tố `(driver)` hoặc `(owner)` ghi vai trò sở hữu nhãn. Với Owne
 
 - Find parking
 - Create Account
-- Search Parking
+- Search Parking (driver)
 - Current booking (driver)
 - Booking history (driver)
 - Payment history (driver)

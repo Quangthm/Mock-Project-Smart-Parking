@@ -15,11 +15,13 @@ internal static class KnowledgeChatGuard
         @"|\s*[""']?\d{4,8}(?![\w*]|\s+\d)" +
         @"(?!\s*(?:phut|giay|gio|ngay|lan|nam|years?|s|secs?|seconds?|mins?|minutes?|hours?|days?|times?|ms|vnd|dong|d|k|nguoi|tai|tin|sms|users?|accounts?)\b))",
         RegexOptions.CultureInvariant);
+    private const string CredentialName = @"\b(?:password|passcode|mat khau|recovery code|backup code|ma khoi phuc|ma du phong|api[ _-]?key|access token|refresh token|token)";
+    private const string CredentialWords = @"(?:\s+(?!(?:la|is|sau|trong|truoc|after|within|needs?|requires?|required|valid|expired|expires?|not|khong|must|should|hoat)\b)[a-z]+\b){0,3}";
     private static readonly Regex Credential = new(
-        @"\b(?:password|passcode|mat khau|recovery code|backup code|ma khoi phuc|ma du phong|api[ _-]?key|access token|refresh token|token)\s*(?::|=| la\b| is\b)\s*[""']?(?<value>[^\s""'<>;,?]+)",
+        CredentialName + CredentialWords + @"\s*(?::|=|\s+la\b|\s+is\b)\s*[""']?(?<value>[^\s""'<>;,?]+)",
         RegexOptions.CultureInvariant);
     private static readonly Regex UnassignedCredential = new(
-        @"\b(?:password|mat khau|recovery code|backup code|ma khoi phuc|ma du phong|api[ _-]?key|token)\s+[""']?(?<value>[a-z0-9][a-z0-9_@!#$%+*./-]{3,})(?![\w-])",
+        CredentialName + CredentialWords + @"\s+[""']?(?<value>[a-z0-9][a-z0-9_@!#$%+*./-]{3,})(?![\w-]|\s*(?:characters?|digits?|ky tu|chu so|giay|phut|seconds?|minutes?|users?)\b)",
         RegexOptions.CultureInvariant);
     private static readonly Regex StandaloneToken = new(
         @"(?<![\w-])(?:eyj[\w-]+\.[\w-]+\.[\w-]+|sk-[\w-]{12,}|aiza[\w-]{20,}|aq\.[\w-]{24,}|(?:gh[pousr]_|github_pat_)[\w-]{16,}|xox[baprs]-[\w-]{16,}|bearer\s+[a-z0-9][\w.+/=-]{7,})(?![\w-])",
@@ -47,11 +49,14 @@ internal static class KnowledgeChatGuard
     {
         var text = ReadTools.Normalize(message);
         if (Otp.IsMatch(text) || StandaloneToken.IsMatch(text) || NationalId.IsMatch(text) || MarkedPhone.IsMatch(text) ||
-            Credential.Matches(text).Any(match => IsCredentialValue(match.Groups["value"].Value)) ||
+            Credential.Matches(text).Any(match => IsCredentialValue(match.Groups["value"].Value) &&
+                !(match.Groups["value"].Value.All(char.IsAsciiDigit) &&
+                  Regex.IsMatch(text[(match.Groups["value"].Index + match.Groups["value"].Length)..],
+                    @"^\s*(?:characters?|digits?|ky tu|chu so|giay|phut|seconds?|minutes?)\b"))) ||
             UnassignedCredential.Matches(text).Any(match =>
             {
                 var value = match.Groups["value"].Value;
-                return value.Any(char.IsAsciiDigit) && IsCredentialValue(value);
+                return (value.Any(char.IsAsciiDigit) || Regex.IsMatch(match.Value, @"\b(?:cua|of my|my account)\b")) && IsCredentialValue(value);
             }))
             return true;
 
@@ -75,6 +80,9 @@ internal static class KnowledgeChatGuard
             "required" or "optional" or "valid" or "invalid" or "incorrect" or "expired" or "reset" or "forgot" or "change" or
             "missing" or "case-sensitive" or "secure" or "weak" or "strong" or "wrong" or "blocked" or "enabled" or "disabled" or
             "la" or "is" or "gi" or "bao" or "khong" or "bat" or "sai" or "quen" or "het" or "chua" or
+            "cua" or "toi" or "minh" or "hien" or "tai" or "moi" or "of" or "my" or "account" or "needs" or "characters" or "digits" or
+            "must" or "should" or "contain" or "include" or "have" or "length" or "minimum" or "maximum" or "requirements" or "numbers" or "letters" or
+            "not" or "expires" or "expire" or "hoat" or
             "bi" or "can" or "hop" or "da" or "new" or "old" or "example" or "placeholder" or
             "at" or "for" or "kept" or "stored" or "used" or "redacted" or "masked" or "none" or "null" or "xxxx" or "xxxxxx" or "xxxxxxxx");
     }

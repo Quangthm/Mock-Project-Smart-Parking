@@ -154,7 +154,10 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
 
         var state = await settings.ReadAsync(ct).WaitAsync(ct);
         var hasCandidates = ManagementRules.Candidates(state).Count > 0;
-        ContextTurn[] history = [];
+        IReadOnlyList<ContextTurn> history = SafeFaqFollowUp.Matches(input.Message!)
+            ? await store.Context(scope, conversation.Id, ct) : [];
+        // Failed requests still advance the transcript. Never jump back over one to an older FAQ.
+        if (history.FirstOrDefault()?.Answer.Sequence != input.ExpectedRevision) history = [];
         return await KnowledgeChatPipeline.AnswerAsync(Guid.Empty, input.Message!, locale, scope.Role, corpus, history,
             hasCandidates, answers, generator, (faqLlm ?? new()).Failover(options.DeadlineMilliseconds),
             token => LegacyAnswer(scope, conversation, input, snapshot, corpus, AnswerLanguage.Question(input.Message!),

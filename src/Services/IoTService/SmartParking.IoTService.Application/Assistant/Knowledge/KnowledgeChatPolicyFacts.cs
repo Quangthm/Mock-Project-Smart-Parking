@@ -13,6 +13,12 @@ namespace SmartParking.IoTService.Application.Assistant.Knowledge;
 internal static partial class KnowledgeChatPolicyFacts
 {
     private const int MaximumFacts = 4;
+    internal static bool HasSingleDuration(string question) => Duration().Matches(Normalize(question)).Count == 1;
+    internal static bool OtherRefundScope(string question) => Pass().IsMatch(Normalize(question)) ||
+        OtherCanceller().IsMatch(Normalize(question));
+    internal static bool IsCancellationQuestion(string question) => Cancellation().IsMatch(Normalize(question));
+    internal static bool NegatedCancellation(string question) => Regex.IsMatch(Normalize(question),
+        @"\b(?:khong(?: (?:tu|muon|the|dinh|can|nen)){0,3} huy|do not(?: want to| need to| intend to)? cancel|don t(?: want to)? cancel|can(?:not| t) cancel|not cancel\w*)\b");
     private static readonly ConditionalWeakTable<PublicKnowledge, RefundBandTableCacheEntry> Tables = new();
 
     // Exactly one distinct table across every published body, or none.
@@ -32,7 +38,7 @@ internal static partial class KnowledgeChatPolicyFacts
     {
         if (Table(knowledge) is not { } table) return [];
         var text = Normalize(question);
-        if (Pass().IsMatch(text)) return [];
+        if (Pass().IsMatch(text) || NegatedCancellation(question)) return [];
         var followUp = false;
         if (!Cancellation().IsMatch(text))
         {
@@ -156,6 +162,8 @@ internal static partial class KnowledgeChatPolicyFacts
         if (facts.Count == 0) return null;
         var text = Normalize(reply);
         var sentences = Sentence().Split(text);
+        // A reply may silently substitute another exact lead time while keeping a plausible percentage.
+        if (LeadTimes(text, false).Any(minutes => facts.All(fact => fact.Minutes != minutes))) return facts[0];
         foreach (var fact in facts)
         {
             var mention = MentionPattern(fact.Minutes);

@@ -12,13 +12,15 @@ public static class ParkingSearchParser
     public static bool IsRequest(string text)
     {
         var normalized = ReadTools.Normalize(text);
-        return !Regex.IsMatch(normalized, @"\b(?:nhu the nao|the nao|lam sao|lam the nao|cach nao|how (?:do|can|to|does))\b") &&
+        // Explicit names are literal filters, even when a name contains a policy word such as Huy.
+        if (Regex.IsMatch(normalized, @"^(?:(?:giup toi |toi muon )?tim bai ten|(?:please )?(?:find|search) (?:car |motorcycle )?parking named)\s+")) return true;
+        return !Regex.IsMatch(normalized, @"\b(?:nhu the nao|the nao|lam sao|lam the nao|cach nao|thi sao|xu ly sao|co duoc khong|la gi|tai sao|huong dan|goi (?:thang|nam)|monthly|yearly|annual|hoan tien|huy|dong cua|refund\w*|cancel\w*|clos(?:ed|ure)|what happens|how (?:do|can|to|does))\b") &&
             Regex.IsMatch(normalized,
-                @"^(?:(?:please |help me )?(?:find parking|search parking)|(?:giup toi |toi muon )?tim bai|parking nearby|bai\b|(?:hom nay|mai|ngay mai|ngay kia)\b.*\bcon cho\b)");
+                @"^(?:(?:please |help me )?(?:find|search) (?:car |motorcycle )?parking\b|(?:cheapest|nearest|most available) (?:car |motorcycle )?parking\b|(?:giup toi |toi muon )?tim bai|parking (?:nearby|near me)\b|(?:chi )?bai\b|(?:hom nay|mai|ngay mai|ngay kia)\b.*\bcon cho\b)");
     }
 
     internal static bool IsVietnameseRequest(string text) => IsRequest(text) &&
-        !Regex.IsMatch(text, @"^(?:please |help me )?(?:find parking|search parking|parking nearby)\b");
+        !Regex.IsMatch(text, @"^(?:(?:please |help me )?(?:find|search) (?:car |motorcycle )?parking|(?:cheapest|nearest|most available) (?:car |motorcycle )?parking|parking (?:nearby|near me))\b");
 
     public static ParkingSearchIntent Parse(string message, SearchOrigin? origin, DateTimeOffset now)
     {
