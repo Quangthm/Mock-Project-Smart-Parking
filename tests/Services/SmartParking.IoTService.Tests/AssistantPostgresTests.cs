@@ -121,7 +121,7 @@ public sealed class AssistantPostgresTests
         var driverToken = Token("driver");
         var otherDriverToken = Token("driver");
         var requestId = Guid.NewGuid();
-        var diagnostics = new SyntheticDiagnostics();
+        var diagnostics = new AssistantPostgresDiagnostics();
         var answers = new FakeGuestAnswerFactory();
         var stages = new ConcurrentQueue<(double Duration, KeyValuePair<string, object?>[] Tags)>();
         using var listener = new MeterListener();
@@ -307,21 +307,8 @@ public sealed class AssistantPostgresTests
         }
     }
 
-    private sealed class SyntheticDiagnostics : IProviderDiagnostics
-    {
-        public int Calls;
-        public Task<ProviderModel[]> DiscoverAsync(string provider, string secret, CancellationToken ct) =>
-            throw new InvalidOperationException("No discovery expected in the acceptance test.");
-        public Task TestAsync(string provider, string model, string secret, CancellationToken ct)
-        {
-            Assert.Equal("synthetic-local-openai-key", secret);
-            Calls++;
-            return Task.CompletedTask;
-        }
-    }
-
     [AssistantPostgresFact]
-    public async Task AssistantPostgresCurrentChatUniquenessAndResetFence()
+    public async Task AssistantPostgresMultipleChatsAndResetFence()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
@@ -333,9 +320,11 @@ public sealed class AssistantPostgresTests
         var scope = ChatScope.From(actor);
         var key = Guid.NewGuid();
         var attempts = new[] { store.Create(actor, key, "vi", ct), peer.Create(actor, Guid.NewGuid(), "vi", ct) };
-        var conflict = await Assert.ThrowsAsync<ChatFailure>(() => Task.WhenAll(attempts));
-        Assert.Equal("CONVERSATION_EXISTS", conflict.Code);
-        var current = Assert.Single(attempts, attempt => attempt.IsCompletedSuccessfully).Result.Conversation;
+        var created = await Task.WhenAll(attempts);
+        Assert.Equal(2, created.Select(x => x.Conversation.Id).Distinct().Count());
+        Assert.Equal(new[] { "Chat 1", "Chat 2" }, created.Select(x => x.Conversation.Title).Order().ToArray());
+        var current = created[0].Conversation;
+        Assert.Equal(created[1].Conversation.Id, (await peer.Get(scope, created[1].Conversation.Id, ct)).Id);
         var admin = await peer.Create(actor with { Role = "admin" }, key, "vi", ct);
         Assert.NotEqual(current.Id, admin.Conversation.Id);
         Assert.Equal(404, (await Assert.ThrowsAsync<ChatFailure>(
@@ -351,6 +340,35 @@ public sealed class AssistantPostgresTests
         var replacement = await store.Create(actor, Guid.NewGuid(), "vi", ct);
         await peer.Reset(scope, current.Id, ct);
         Assert.Equal(replacement.Conversation.Id, (await store.Get(scope, replacement.Conversation.Id, ct)).Id);
+        Assert.Equal("Chat 3", replacement.Conversation.Title);
+        var trashCursor = new ChatCursor(actor.AccountId, null, 20, DateTimeOffset.UtcNow, null, null, long.MaxValue, long.MaxValue, "driver", Trash: true);
+        Assert.Equal(current.Id, Assert.Single(await store.List(scope, trashCursor, ct)).Id);
+        Assert.Equal(404, (await Assert.ThrowsAsync<ChatFailure>(() => peer.Restore(new ChatScope(Guid.NewGuid(), "driver"), current.Id, ct))).Status);
+        Assert.Equal(404, (await Assert.ThrowsAsync<ChatFailure>(() => peer.Restore(new ChatScope(actor.AccountId, "admin"), current.Id, ct))).Status);
+        var restored = await peer.Restore(scope, current.Id, ct);
+        Assert.Null(restored.DeletedAt);
+        Assert.Null(restored.ExpiresAt);
+        Assert.Equal(current.Title, restored.Title);
+        Assert.False(await store.DispatchAllowed(scope, current.Id, message, ct));
+        Assert.Equal("cancelled", (await store.Lookup(scope, current.Id, message, null, ct))!.State);
+        Assert.Empty(await store.List(scope, trashCursor, ct));
+        Assert.Equal(restored.Revision, (await store.Restore(scope, current.Id, ct)).Revision);
+        await peer.Reset(scope, current.Id, ct);
+        await using (var db = await source.OpenConnectionAsync(ct))
+        await using (var expire = new NpgsqlCommand("UPDATE assistant_conversations SET expires_at=clock_timestamp()-interval '1 second',retention_hold=true WHERE id=$1", db))
+        {
+            expire.Parameters.AddWithValue(current.Id);
+            Assert.Equal(1, await expire.ExecuteNonQueryAsync(ct));
+        }
+        Assert.Equal(404, (await Assert.ThrowsAsync<ChatFailure>(() => store.Restore(scope, current.Id, ct))).Status);
+        Assert.Empty(await store.List(scope, trashCursor, ct));
+        await store.Purge(ct);
+        await using (var db = await source.OpenConnectionAsync(ct))
+        await using (var retained = new NpgsqlCommand("SELECT retention_hold FROM assistant_conversations WHERE id=$1", db))
+        {
+            retained.Parameters.AddWithValue(current.Id);
+            Assert.Equal(true, await retained.ExecuteScalarAsync(ct));
+        }
     }
 
     [AssistantPostgresFact]
@@ -432,14 +450,5 @@ public sealed class AssistantPostgresTests
             Host = "127.0.0.1", Port = port, Database = $"assistant_test_{nonce}", Username = "postgres", Password = password,
             Pooling = false, Timeout = 5, CommandTimeout = 5
         }.ConnectionString;
-    }
-}
-
-internal sealed class AssistantPostgresFactAttribute : FactAttribute
-{
-    public AssistantPostgresFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("SMARTPARK_TEST_ASSISTANT_NONCE") is null)
-            Skip = "Run scripts/test-assistant.ps1 -Suite Postgres to provision disposable PostgreSQL.";
     }
 }

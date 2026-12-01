@@ -628,7 +628,7 @@ public sealed partial class AuthenticatedChatTests
     }
 
     [Fact]
-    public async Task OneCurrentChatPerRoleAndResetRetryTargetsOnlyOldChat()
+    public async Task MultipleChatsPerRoleAndResetRetryTargetsOnlyOldChat()
     {
         await using var f = await AuthenticatedChatFixture.Create();
         var key = Guid.NewGuid();
@@ -641,8 +641,9 @@ public sealed partial class AuthenticatedChatTests
         Assert.NotEqual(admin, owner);
 
         var path = $"/api/assistant/conversations/{driver}";
-        Assert.Equal(HttpStatusCode.Conflict, (await f.Post("/api/assistant/conversations",
-            new { clientConversationId = Guid.NewGuid(), locale = "en" })).StatusCode);
+        var additional = await f.Conversation();
+        Assert.NotEqual(driver, additional);
+        Assert.Equal(HttpStatusCode.OK, (await f.Get(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await f.Post(path + "/reset", new { }, adminToken)).StatusCode);
         await f.Data(await f.Post(path + "/reset", new { }));
         Assert.Equal(HttpStatusCode.NotFound, (await f.Get(path + "/messages")).StatusCode);

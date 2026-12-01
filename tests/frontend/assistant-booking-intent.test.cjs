@@ -100,6 +100,9 @@ async function fixture({ callback, category = 'CAR' } = {}) {
     send: async (...args) => { requests.push(args); return { state: 'completed' }; },
   }, { get(target, name) { if (!(name in target)) throw Error('Unexpected Assistant operation: ' + String(name)); return target[name]; } });
   const component = compile('components/chat/DriverChatbot.tsx', {
+    './AssistantHistoryPanel': { AssistantHistoryPanel: 'history-panel' },
+    './AssistantLocationPicker': { AssistantLocationPicker: 'location-picker' },
+    '../../lib/assistantPlaceSearch': { assistantPlaceAction: () => null },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     '../../lib/assistantApi': { assistantApi, assistantConfigured: true },
     '../../lib/assistantParkingCard': compile('lib/assistantParkingCard.ts'), '../../lib/assistantBookingPreview': booking,
@@ -108,7 +111,7 @@ async function fixture({ callback, category = 'CAR' } = {}) {
   }, { Date: Clock, AbortController, crypto: { randomUUID: () => uuid }, navigator: {},
     document: { hidden: false, addEventListener(type, fn) { if (type === 'keydown') listeners.set(type, fn); },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); } },
-    window: { setInterval: () => 1, clearInterval() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: event => events.push(event.detail),
+    window: { setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: event => events.push(event.detail),
       history: { pushState: () => assert.fail('No URL persistence') } },
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; assert.equal(type, 'sp:dashboard-nav'); } },
     localStorage: { setItem() { assert.fail('No persistence'); } },

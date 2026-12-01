@@ -4,6 +4,19 @@ const vm = require('node:vm');
 const test = require('node:test');
 const ts = require('../../FE/node_modules/typescript');
 const uuid = '11111111-1111-4111-8111-111111111111';
+test('trash list and restore use authenticated Assistant transport and validated selectors', async () => {
+  const calls = [];
+  const api = load({ request: async (...args) => { calls.push(args); return { success: true, data: { items: [], id: uuid } }; } });
+  await api.deletedConversations('synthetic cursor');
+  await api.restore(uuid);
+  assert.equal(calls[0][0], '/conversations/deleted?cursor=synthetic%20cursor');
+  assert.equal(calls[0][1], 'GET');
+  assert.equal(calls[1][0], `/conversations/${uuid}/restore`);
+  assert.equal(calls[1][1], 'POST');
+  assert.equal(calls[1][3], '/api/assistant');
+  assert.equal(calls[1][6].credentials, 'omit');
+  assert.throws(() => api.restore('../other-account'), /INVALID_ASSISTANT_ID/);
+});
 function load({ request = async () => { throw Error('Unexpected private request'); }, fetch = async () => { throw Error('Unexpected public request'); }, base = 'https://localhost:5075', ensureAccessToken = async () => { throw Error('Unexpected token read'); }, getSessionGeneration = () => 1 } = {}) {
   const source = fs.readFileSync(require('node:path').join(__dirname, '../../FE/src/lib/assistantApi.ts'), 'utf8')
     .replace('import.meta.env.VITE_ASSISTANT_API_BASE_URL', JSON.stringify(base));

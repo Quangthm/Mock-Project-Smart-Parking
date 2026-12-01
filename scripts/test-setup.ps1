@@ -1,4 +1,4 @@
-# Run in Windows PowerShell 5.1. All writes go to a scratch checkout; CLI/secrets are doubles.
+﻿# Run in Windows PowerShell 5.1. All writes go to a scratch checkout; CLI/secrets are doubles.
 param()
 $ErrorActionPreference = 'Stop'
 $sourceRoot = Split-Path $PSScriptRoot -Parent
@@ -67,7 +67,7 @@ function docker {
 function New-Fixture($name) {
     $fixture = Join-Path $testRoot $name
     foreach ($directory in @('scripts','FE')) { New-Item -ItemType Directory -Force -Path (Join-Path $fixture $directory) | Out-Null }
-    foreach ($file in @('setup.ps1','.env.example','scripts/load-env.ps1','scripts/jwt-environment.ps1','scripts/run-schema-service.ps1')) { Copy-Item -LiteralPath (Join-Path $sourceRoot $file) -Destination (Join-Path $fixture $file) }
+    foreach ($file in @('setup.ps1','.env.example','scripts/load-env.ps1','scripts/jwt-environment.ps1','scripts/run-schema-service.ps1','scripts/assistant-defaults.ps1','scripts/assistant-env.ps1')) { Copy-Item -LiteralPath (Join-Path $sourceRoot $file) -Destination (Join-Path $fixture $file) }
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'FE/.env.example') -Destination (Join-Path $fixture 'FE/.env.example')
     foreach ($service in @('User','Parking','Reservation','Payment','Notification')) {
         if ($service -eq 'Notification') {
@@ -163,6 +163,7 @@ Assert-Setup (!(Test-Path -LiteralPath (Join-Path $freshVolume '.env'))) 'Old-vo
 $global:setupTestOldVolume = $false
 $assistantFixture = New-Fixture 'assistant-integration'
 Copy-Item -LiteralPath (Join-Path $local '.env') -Destination (Join-Path $assistantFixture '.env')
+[IO.File]::AppendAllText((Join-Path $assistantFixture '.env'), "`nAssistant__Jwt__PublicKeyFile=existing-fixture.pem`n")
 $assistantBefore = [IO.File]::ReadAllText((Join-Path $assistantFixture '.env'))
 New-Item -ItemType Directory -Force -Path (Join-Path $assistantFixture 'scripts/messaging') | Out-Null
 [IO.File]::WriteAllText((Join-Path $assistantFixture 'scripts/messaging/provision-profile-audit-topology.ps1'), @'
@@ -175,8 +176,15 @@ $global:setupTestAssistantSteps += "schema-$Service"
 if ($Service -eq 'Iot' -and $global:setupTestFailIotMigration) { throw 'Fixture Iot migration failed.' }
 '@)
 [IO.File]::WriteAllText((Join-Path $assistantFixture 'scripts/setup-assistant-docker.ps1'), @'
-param($EnvPath, [switch]$ValidateOnly)
-if ($ValidateOnly) {
+param($EnvPath, [switch]$ValidateOnly, [switch]$Initialize, [switch]$UseExistingSigningKey)
+if ($Initialize) {
+    $global:setupTestAssistantSteps += $(if ($UseExistingSigningKey) { 'initialize-existing' } else { 'initialize-new' })
+    [IO.File]::AppendAllText($EnvPath, "`nAssistant__Management__KeyDirectory=fixture-keyring`n")
+    if (!$UseExistingSigningKey) {
+        [IO.File]::WriteAllText((Join-Path (Split-Path $EnvPath -Parent) 'new-fixture.pem'), 'synthetic-fresh-signing-material')
+        [IO.File]::AppendAllText($EnvPath, "SMARTPARK_JWT_PRIVATE_KEY_FILE=new-fixture.pem`nSMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64=`n")
+    }
+} elseif ($ValidateOnly) {
     $global:setupTestAssistantSteps += 'preflight'
     if ($global:setupTestAssistantReject) { throw 'Fixture Assistant preflight rejected.' }
 } else {
@@ -214,6 +222,50 @@ Assert-Setup ([IO.File]::ReadAllText($resetMarker) -cne $firstResetId) 'Repeated
 $global:setupTestAssistantSteps = @()
 & (Join-Path $assistantFixture 'setup.ps1') -SkipRestore -SkipSonarQube -SkipUserSecrets -NonInteractive
 Assert-Setup (($global:setupTestAssistantSteps -join '|') -ceq ($expectedSteps -join '|')) 'Configured Assistant was not included in normal setup.'
+# A full first setup copies the template and prepares missing local material before preflight.
+foreach ($mode in @('fresh', 'existing-signer')) {
+    $bootstrap = New-Fixture ('assistant-bootstrap-' + $mode)
+    foreach ($file in @('scripts/setup-assistant-docker.ps1','scripts/apply-workflow-migrations.ps1','scripts/messaging/provision-profile-audit-topology.ps1')) {
+        $destination = Join-Path $bootstrap $file
+        [IO.Directory]::CreateDirectory((Split-Path $destination -Parent)) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $assistantFixture $file) -Destination $destination
+    }
+    if ($mode -eq 'existing-signer') {
+        Copy-Item -LiteralPath (Join-Path $local '.env') -Destination (Join-Path $bootstrap '.env')
+        [IO.File]::AppendAllText((Join-Path $bootstrap '.env'), "`nSMARTPARK_JWT_PRIVATE_KEY_FILE=synthetic-existing-signer.pem`n")
+        [IO.File]::WriteAllText((Join-Path $bootstrap 'synthetic-existing-signer.pem'), 'synthetic-original-signing-material')
+    }
+    $global:setupTestAssistantSteps = @()
+    & (Join-Path $bootstrap 'setup.ps1') -SkipRestore -SkipSonarQube -NonInteractive | Out-Null
+    $initialStep = if ($mode -eq 'fresh') { 'initialize-new' } else { 'initialize-existing' }
+    Assert-Setup (($global:setupTestAssistantSteps -join '|') -ceq ((@($initialStep) + $expectedSteps) -join '|')) 'Assistant bootstrap did not preserve the initialization/preflight/schema/start order.'
+    $bootstrapSettings = & (Join-Path $bootstrap 'scripts/load-env.ps1') -EnvPath (Join-Path $bootstrap '.env') -NoExport
+    Assert-Setup ($bootstrapSettings['Assistant__Faq__Pipeline'] -ceq 'llm') 'Full setup did not supply the default LLM pipeline.'
+    $expectedSigner = if ($mode -eq 'fresh') { 'synthetic-fresh-signing-material' } else { 'synthetic-original-signing-material' }
+    Assert-Setup ($global:setupTestSecretMaps['User']['Jwt:PrivateKeyPem'] -ceq $expectedSigner) 'Full setup secrets used a stale pre-initialization signing snapshot.'
+    foreach ($consumer in @('Parking','Reservation','Payment','Notification')) {
+        Assert-Setup (!$global:setupTestSecretMaps[$consumer].ContainsKey('Jwt:PrivateKeyPem')) 'Assistant bootstrap sent private signing material to a consumer.'
+    }
+    $bootstrapHash = (Get-FileHash -LiteralPath (Join-Path $bootstrap '.env')).Hash
+    $global:setupTestAssistantSteps = @()
+    & (Join-Path $bootstrap 'setup.ps1') -SkipRestore -SkipSonarQube -NonInteractive | Out-Null
+    Assert-Setup (($global:setupTestAssistantSteps -join '|') -ceq ($expectedSteps -join '|')) 'Full setup initialized protected material again.'
+    Assert-Setup ((Get-FileHash -LiteralPath (Join-Path $bootstrap '.env')).Hash -ceq $bootstrapHash) 'Full setup rerun changed the env file.'
+}
+# Process-only signing must not be hidden by the normal loader's secret clearing.
+$processBootstrap = New-Fixture 'assistant-bootstrap-process-only'
+foreach ($file in @('scripts/setup-assistant-docker.ps1','scripts/apply-workflow-migrations.ps1','scripts/messaging/provision-profile-audit-topology.ps1')) {
+    $destination = Join-Path $processBootstrap $file
+    [IO.Directory]::CreateDirectory((Split-Path $destination -Parent)) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $assistantFixture $file) -Destination $destination
+}
+$env:Jwt__PrivateKeyPem = 'synthetic-process-only-signing'
+$global:setupTestAssistantSteps = @()
+try {
+    Expect-Failure { & (Join-Path $processBootstrap 'setup.ps1') -SkipRestore -SkipSonarQube -SkipUserSecrets -NonInteractive | Out-Null } 'Existing process JWT signing configuration'
+    Assert-Setup (!$global:setupTestAssistantSteps.Count -and !(Test-Path -LiteralPath (Join-Path $processBootstrap 'new-fixture.pem'))) 'Process-only signing was replaced during bootstrap.'
+} finally { Remove-Item Env:Jwt__PrivateKeyPem -ErrorAction SilentlyContinue }
+Write-Output 'PASS: full setup fresh/existing signer bootstrap, default LLM, schema order and unchanged rerun (synthetic initializer/CLI).'
 & {
     $runner = Join-Path $assistantFixture 'scripts/run-app-service.ps1'
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/run-app-service.ps1') -Destination $runner

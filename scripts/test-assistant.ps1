@@ -22,11 +22,84 @@ if ($NoBuild -and $Suite -notin @('DockerPreflight', 'Docker')) {
     throw '-NoBuild is supported only with DockerPreflight or Docker.'
 }
 
+function Test-AssistantDefaults {
+    . (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
+    $fixture = @{}
+    Set-AssistantDefaults $fixture
+    foreach ($name in @('SMARTPARK_ASSISTANT_DOCKER_ENABLED','Assistant__Guest__ReleaseEnabled','Assistant__Chat__ReleaseEnabled',
+        'Assistant__Reads__User__Enabled','Assistant__Reads__Operations__Enabled','Assistant__Reads__Search__Enabled')) {
+        if ($fixture[$name] -cne 'true') { throw "Missing enabled default: $name" }
+        $fixture[$name] = 'false'
+    }
+    $fixture['Assistant__Reads__Search__Origin'] = 'https://synthetic-owner.example.test'
+    $fixture['Assistant__Reads__Search__MaxAgeSeconds'] = '120'
+    $fixture['synthetic_secret'] = 'synthetic-value-not-to-print'
+    $environmentBefore = [Environment]::GetEnvironmentVariable('Assistant__Chat__ReleaseEnabled','Process')
+    Set-AssistantDefaults $fixture
+    foreach ($name in @('SMARTPARK_ASSISTANT_DOCKER_ENABLED','Assistant__Guest__ReleaseEnabled','Assistant__Chat__ReleaseEnabled',
+        'Assistant__Reads__User__Enabled','Assistant__Reads__Operations__Enabled','Assistant__Reads__Search__Enabled')) {
+        if ($fixture[$name] -cne 'false') { throw "Explicit opt-out overwritten: $name" }
+    }
+    if ($fixture['Assistant__Reads__Search__Origin'] -cne 'https://synthetic-owner.example.test' -or
+        $fixture['Assistant__Reads__Search__MaxAgeSeconds'] -cne '120' -or
+        $fixture['synthetic_secret'] -cne 'synthetic-value-not-to-print' -or
+        [Environment]::GetEnvironmentVariable('Assistant__Chat__ReleaseEnabled','Process') -cne $environmentBefore) {
+        throw 'Defaults mutated an explicit setting, secret or process environment.'
+    }
+    $template = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath (Join-Path $root '.env.example') -NoExport
+    foreach ($item in (Get-AssistantDefaults).GetEnumerator()) {
+        if ($template[$item.Key] -cne $item.Value) { throw "Template default differs: $($item.Key)" }
+    }
+    Write-Host 'PASS: Assistant defaults enabled, explicit false/origin/freshness retained, no secret/env writes, template matches.'
+}
+
+function Test-AssistantEnvironment {
+    . (Join-Path $PSScriptRoot 'assistant-env.ps1')
+    $fixture = Join-Path $testWorkspace 'environment with spaces.env'
+    $original = "# Existing local choices`r`nAssistant__Chat__ReleaseEnabled=false`r`nAssistant__Faq__Pipeline=legacy`r`nAssistant__Reads__Search__Origin=`r`nAssistant__Management__KeyEncryptionCertificatePassword=synthetic-secret`r`nUNRELATED=keep"
+    [IO.File]::WriteAllText($fixture, $original, [Text.UTF8Encoding]::new($false))
+    $beforeEnvironment = $env:Assistant__Faq__Pipeline
+    $output = Sync-AssistantEnvironment $fixture (Join-Path $root '.env.example') 6>&1 | Out-String
+    $content = [IO.File]::ReadAllText($fixture)
+    $parsed = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath $fixture -NoExport
+    if (!$content.StartsWith($original, [StringComparison]::Ordinal) -or
+        $parsed['Assistant__Chat__ReleaseEnabled'] -cne 'false' -or $parsed['Assistant__Faq__Pipeline'] -cne 'legacy' -or
+        $parsed['Assistant__Reads__Search__Origin'] -cne '' -or
+        $parsed['Assistant__Management__KeyEncryptionCertificatePassword'] -cne 'synthetic-secret' -or
+        $env:Assistant__Faq__Pipeline -cne $beforeEnvironment -or $output -match 'synthetic-secret') {
+        throw 'Assistant template merge changed an existing value or disclosed a secret.'
+    }
+    $names = @([regex]::Matches($content, '(?m)^\s*([^#=\s]+)\s*=') | ForEach-Object { $_.Groups[1].Value })
+    if (@($names | Group-Object | Where-Object Count -gt 1).Count -or
+        $content -match '(?m)^ASSISTANT_DEMO_API_KEY=|^Assistant__Demo__Enabled=') { throw 'Duplicate or isolated demo setting added.' }
+    $hash = (Get-FileHash -LiteralPath $fixture).Hash
+    Sync-AssistantEnvironment $fixture (Join-Path $root '.env.example')
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $hash) { throw 'Assistant template merge is not idempotent.' }
+    $fresh = Join-Path $testWorkspace 'fresh.env'
+    [IO.File]::WriteAllText($fresh, '')
+    Sync-AssistantEnvironment $fresh (Join-Path $root '.env.example')
+    $settings = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath $fresh -NoExport
+    if ($settings['Assistant__Faq__Pipeline'] -cne 'llm' -or !$settings.ContainsKey('Assistant__Faq__Llm__AiTimeoutSeconds')) {
+        throw 'Fresh local Assistant is missing the LLM defaults.'
+    }
+    $priorPipeline = $env:Assistant__Faq__Pipeline
+    try {
+        $env:Assistant__Faq__Pipeline = 'legacy'
+        $faq = Get-AssistantFaqEnvironment $settings (Join-Path $root '.env.example')
+        if ($faq['Assistant__Faq__Pipeline'] -cne 'llm') { throw 'Inherited process pipeline overrode local setup.' }
+        $settings['Assistant__Faq__Pipeline'] = 'legacy'
+        $settings['Assistant__Faq__Llm__AiTimeoutSeconds'] = '12'
+        $faq = Get-AssistantFaqEnvironment $settings (Join-Path $root '.env.example')
+        if ($faq['Assistant__Faq__Pipeline'] -cne 'legacy' -or $faq['Assistant__Faq__Llm__AiTimeoutSeconds'] -cne '12') { throw 'Explicit FAQ environment options were not preserved.' }
+    } finally { $env:Assistant__Faq__Pipeline = $priorPipeline }
+    Write-Host 'PASS: Assistant env backfill, fresh LLM default, existing false/legacy/blank/secret preservation, no duplicates, no process export and byte-idempotent rerun.'
+}
+
 function Test-AssistantReadiness {
     $scratch = Join-Path $testWorkspace 'assistant-check'
     New-Item -ItemType Directory -Path (Join-Path $scratch 'scripts') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'setup.ps1') -Destination $scratch
-    foreach ($name in @('load-env.ps1','jwt-environment.ps1','check-assistant-setup.ps1','assistant-knowledge-path.ps1')) {
+    foreach ($name in @('load-env.ps1','jwt-environment.ps1','check-assistant-setup.ps1','assistant-knowledge-path.ps1','assistant-defaults.ps1','assistant-env.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $scratch 'scripts')
     }
     function dotnet { throw 'Unexpected dotnet call from read-only check.' }
@@ -35,7 +108,7 @@ function Test-AssistantReadiness {
     @('ConnectionStrings__IoT=synthetic-secret-not-for-output',
         'SMARTPARK_ASSISTANT_DOCKER_ENABLED=true',
         'Assistant__Reads__User__Enabled=true', 'Assistant__Reads__User__Origin=http://localhost:5035',
-        'Assistant__Reads__Operations__Enabled=true',
+        'Assistant__Reads__Operations__Enabled=true', 'Assistant__Reads__Operations__Origin=http://invalid.example.test',
         'Assistant__Reads__Search__Enabled=true', 'Assistant__Reads__Search__Origin=https://operations.example.test',
         'Assistant__Reads__Search__MaxAgeSeconds=0', 'Assistant__Reads__Search__ClockSkewSeconds=0',
         'Assistant__Guest__ReleaseEnabled=TRUE', 'Assistant__Chat__ReleaseEnabled=FALSE') |
@@ -125,7 +198,7 @@ function Test-AssistantReadiness {
 function Test-AssistantHostRunner {
     $scratch = Join-Path $testWorkspace 'assistant-runner'
     New-Item -ItemType Directory -Path (Join-Path $scratch 'scripts') -Force | Out-Null
-    foreach ($name in @('run-schema-service.ps1','load-env.ps1','jwt-environment.ps1')) {
+    foreach ($name in @('run-schema-service.ps1','load-env.ps1','jwt-environment.ps1','assistant-defaults.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $scratch "scripts/$name")
     }
     $previous = @{}
@@ -202,15 +275,17 @@ function Test-AssistantMigrationPlan {
     $runner = Join-Path $PSScriptRoot 'apply-workflow-migrations.ps1'
     $iot = @(& $runner -Service Iot -SchemaRoot $root -PlanAssistant)
     $facility = @(& $runner -Service Parking -SchemaRoot $root -PlanAssistant)
-    if ($iot.Count -ne 4 -or $facility.Count -ne 1) { throw 'Migration count differs.' }
+    if ($iot.Count -ne 5 -or $facility.Count -ne 1) { throw 'Migration count differs.' }
     if ($iot[0].File -notlike '*20261103_iot_assistant_management.sql' -or
         $iot[1].File -notlike '*20261105_iot_assistant_s02.sql' -or
         $iot[2].File -notlike '*20261105_iot_assistant_s05.sql' -or
-        $iot[3].File -notlike '*20261110_iot_assistant_current_chat.sql') { throw 'Dependency order differs.' }
+        $iot[3].File -notlike '*20261110_iot_assistant_current_chat.sql' -or
+        $iot[4].File -notlike '*20261201_iot_assistant_history.sql') { throw 'Dependency order differs.' }
     $compose = Get-Content -LiteralPath (Join-Path $root 'compose.schema-integration.yml') -Raw
     $mounts = [regex]::Matches($compose, '(?m)^\s+- \./(scripts/database/migrations/[^:\s]+_iot_assistant_[^:\s]+\.sql):/docker-entrypoint-initdb.d/([0-9]+)-[^:\s]+:ro\s*$')
     $mountedOrder = $mounts | Sort-Object { [int]$_.Groups[2].Value } | ForEach-Object { $_.Groups[1].Value }
-    if (($mountedOrder -join '|') -cne ($iot.File -join '|')) { throw 'IoT Compose init and Assistant migration order differ.' }
+    # Keep compose defaults unchanged: history upgrade is reviewed and applied explicitly.
+    if (($mountedOrder -join '|') -cne ($iot[0..3].File -join '|')) { throw 'IoT Compose init and Assistant migration order differ.' }
     foreach ($row in @($iot) + @($facility)) {
         if ($row.State -ne 'UNVERIFIED' -or $row.Sha256 -cne (Get-FileHash -LiteralPath (Join-Path $root $row.File) -Algorithm SHA256).Hash) {
             throw 'Invalid approval artifact.'
@@ -736,11 +811,12 @@ function Test-AssistantDockerSetup {
         foreach ($directory in @('FE','keys','knowledge','scripts/database/migrations','scripts/database/microservices')) {
             New-Item -ItemType Directory -Path (Join-Path $scratch $directory) -Force | Out-Null
         }
-        foreach ($file in @('compose.assistant.yml','compose.schema-integration.yml','scripts/setup-assistant-docker.ps1','scripts/assistant-knowledge-path.ps1',
+        foreach ($file in @('.env.example','compose.assistant.yml','compose.schema-integration.yml','scripts/setup-assistant-docker.ps1','scripts/assistant-knowledge-path.ps1','scripts/assistant-defaults.ps1','scripts/assistant-env.ps1',
             'scripts/apply-workflow-migrations.ps1','scripts/load-env.ps1','scripts/jwt-environment.ps1','scripts/discovery-docker.ps1',
             'scripts/database/microservices/06-iot-recognition-service-db.sql',
             'scripts/database/migrations/20261103_iot_assistant_management.sql','scripts/database/migrations/20261105_iot_assistant_s02.sql',
-            'scripts/database/migrations/20261105_iot_assistant_s05.sql','scripts/database/migrations/20261110_iot_assistant_current_chat.sql')) {
+            'scripts/database/migrations/20261105_iot_assistant_s05.sql','scripts/database/migrations/20261110_iot_assistant_current_chat.sql',
+            'scripts/database/migrations/20261201_iot_assistant_history.sql')) {
             Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $scratch $file)
         }
         if (!$NoBuild -and !$PreflightOnly) {
@@ -792,6 +868,11 @@ Hướng dẫn giả lập cho Docker.
             "Assistant__Management__KeyEncryptionCertificatePath=$([IO.Path]::GetFileName($certPath))"
             "Assistant__Management__KeyEncryptionCertificatePassword=$password"
             'Assistant__Guest__KnowledgeDirectory=knowledge'
+            'Assistant__Reads__User__Enabled=false'
+            'Assistant__Reads__Operations__Enabled=false'
+            'Assistant__Reads__Search__Enabled=false'
+            # This no-provider fixture exercises the deliberate legacy knowledge fallback.
+            'Assistant__Faq__Pipeline=legacy'
             'Assistant__Guest__ReleaseEnabled=true'
             'Assistant__Chat__ReleaseEnabled=true'
         ) | Set-Content -LiteralPath $envPath -Encoding utf8
@@ -799,7 +880,7 @@ Hướng dẫn giả lập cho Docker.
         'VITE_OTHER_SETTING=preserve' | Set-Content -LiteralPath $frontendEnv -Encoding utf8
         $runner = Join-Path $scratch 'scripts/setup-assistant-docker.ps1'
         $searchEnv = Join-Path $scratch 'search.env'
-        $searchSettings = @(Get-Content -LiteralPath $envPath) + @(
+        $searchSettings = @(Get-Content -LiteralPath $envPath | Where-Object { $_ -notmatch '^Assistant__Reads__Search__' }) + @(
             'Assistant__Reads__Search__Enabled=true'
             'Assistant__Reads__Search__MaxAgeSeconds=60'
             'Assistant__Reads__Search__ClockSkewSeconds=5'
@@ -847,10 +928,16 @@ Hướng dẫn giả lập cho Docker.
         Invoke-Setup $wrongPassword 'password authentication failed'
         $stateAfterFailure = & docker @schema exec -T iot-db psql -U smartpark_iot -d smartpark_iot -Atc $schemaProbe
         if ($LASTEXITCODE -ne 0 -or $stateAfterFailure -cne $initialState) { throw 'Failed authentication changed the initial Assistant state.' }
+        # Setup completes history on a pristine Compose DB; no manual migration needed.
         Invoke-Setup $envPath
+        $historyProbe = "SELECT to_regclass('public.ix_assistant_conversation_history') IS NOT NULL AND to_regclass('public.ux_assistant_conversation_current') IS NULL"
+        $historyReady = & docker @schema exec -T iot-db psql -U smartpark_iot -d smartpark_iot -Atc $historyProbe
+        if ($LASTEXITCODE -ne 0 -or $historyReady -cne 't') { throw 'Fresh setup did not finish the history upgrade.' }
+        $stateAfterUpgrade = & docker @schema exec -T iot-db psql -U smartpark_iot -d smartpark_iot -Atc $schemaProbe
+        if ($LASTEXITCODE -ne 0 -or $stateAfterUpgrade -notmatch '^\d+$') { throw 'Could not capture the upgraded fixture schema.' }
         Invoke-Setup $envPath
         $stateAfterSetup = & docker @schema exec -T iot-db psql -U smartpark_iot -d smartpark_iot -Atc $schemaProbe
-        if ($LASTEXITCODE -ne 0 -or $stateAfterSetup -cne $initialState) { throw 'Assistant setup replayed the fresh-volume migrations.' }
+        if ($LASTEXITCODE -ne 0 -or $stateAfterSetup -cne $stateAfterUpgrade) { throw 'Assistant setup replayed the fresh-volume migrations.' }
         if (!(Select-String -LiteralPath $frontendEnv -SimpleMatch "VITE_ASSISTANT_API_BASE_URL=$baseUrl" -Quiet) -or
             !(Select-String -LiteralPath $frontendEnv -SimpleMatch 'VITE_OTHER_SETTING=preserve' -Quiet)) {
             throw 'Assistant frontend URL or preservation check failed.'
@@ -901,10 +988,10 @@ Hướng dẫn giả lập cho Docker.
         if ($message.state -ne 'completed' -or $message.answer.mode -ne 'knowledge') { throw 'Docker Driver FAQ failed.' }
         # A missing Current Chat marker in a populated schema must stop setup.
         Invoke-Docker ($schema + @('exec','-T','iot-db','psql','-U','smartpark_iot','-d','smartpark_iot','-v','ON_ERROR_STOP=1',
-            '-c','ALTER INDEX ux_assistant_conversation_current RENAME TO fixture_current_chat_index'))
-        Invoke-Setup $envPath 'Assistant current chat index is missing'
+            '-c','ALTER INDEX ix_assistant_conversation_history RENAME TO fixture_history_index'))
+        Invoke-Setup $envPath 'Assistant history migration is missing or incomplete'
         Invoke-Docker ($schema + @('exec','-T','iot-db','psql','-U','smartpark_iot','-d','smartpark_iot','-v','ON_ERROR_STOP=1',
-            '-c','ALTER INDEX fixture_current_chat_index RENAME TO ux_assistant_conversation_current'))
+            '-c','ALTER INDEX fixture_history_index RENAME TO ix_assistant_conversation_history'))
         Invoke-Setup $envPath 'Existing Assistant data needs its original certificate and keyring'
         Add-Content -LiteralPath $envPath -Value 'SMARTPARK_ASSISTANT_DOCKER_USE_EXISTING_KEYRING=true'
         Invoke-Setup $envPath
@@ -958,6 +1045,7 @@ function Test-AssistantPostgres {
         'scripts/database/migrations/20261105_iot_assistant_s02.sql'
         'scripts/database/migrations/20261105_iot_assistant_s05.sql',
         'scripts/database/migrations/20261110_iot_assistant_current_chat.sql'
+        'scripts/database/migrations/20261201_iot_assistant_history.sql'
     )
 
     function Invoke-TestSchema([string[]]$SqlFiles) {
@@ -1021,7 +1109,7 @@ VALUES ('10000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-00000000
 '@
         $legacy | docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $database
         if ($LASTEXITCODE -ne 0) { throw 'Could not seed the disposable S05 upgrade fixture.' }
-        Invoke-TestSchema @($assistantMigrations[-1])
+        Invoke-TestSchema @($assistantMigrations[3])
         $upgradeCheck = @'
 SELECT
     (SELECT chat_role='driver' AND expires_at IS NULL FROM assistant_conversations WHERE title='Latest eligible')
@@ -1032,6 +1120,17 @@ SELECT
         $upgraded = $upgradeCheck | docker exec -i $container psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d $database
         if ($LASTEXITCODE -ne 0 -or $upgraded -cne 't') { throw 'The current-chat migration did not preserve the expected S05 data.' }
         Write-Host 'PASS: populated S05 upgrade keeps the latest eligible chat, legacy deadlines, hold and message.'
+        $beforeHistory = Get-AssistantDataFingerprint $database
+        Invoke-TestSchema @($assistantMigrations[-1])
+        if ((Get-AssistantDataFingerprint $database) -ne $beforeHistory) { throw 'History migration changed existing rows.' }
+        Write-Host 'PASS: history index migration preserves all existing rows.'
+        $inventorySql = (& (Join-Path $PSScriptRoot 'check-assistant-setup.ps1') -SchemaSql | Out-String)
+        $inventory = $inventorySql | docker exec -i $container psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d $database
+        if ($LASTEXITCODE -ne 0 -or ($inventory -match '\|(MISSING_TABLE|MISSING_COLUMN|MISSING_INDEX|TYPE_MISMATCH|NULLABILITY_MISMATCH|WRONG_RELATION_KIND|LEGACY_SINGLE_CURRENT_INDEX_PRESENT)$')) {
+            throw 'Schema inventory does not match the migrated Assistant fixture.'
+        }
+        Write-Host 'PASS: read-only schema inventory matches role/history columns, nullable expiry and history indexes.'
+
 
         $mapping = @(docker port $container '5432/tcp')
         if ($LASTEXITCODE -ne 0 -or $mapping.Count -ne 1 -or $mapping[0] -notmatch '^127\.0\.0\.1:(\d+)$') {
@@ -1092,6 +1191,8 @@ try {
     try {
         Clear-JwtSigningEnvironment
         $env:APPDATA = $testWorkspace
+        Test-AssistantDefaults
+        Test-AssistantEnvironment
         Test-AssistantReadiness
         Test-AssistantHostRunner
         Test-AssistantMigrationPlan
