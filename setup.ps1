@@ -22,13 +22,37 @@ if ($AssistantCheck) {
 if ($AssistantEnvPath) { throw '-AssistantEnvPath requires -AssistantCheck.' }
 if ($RebuildAi -and !$WithAiCamera) { throw '-RebuildAi requires -WithAiCamera.' }
 $envFile = Join-Path $PSScriptRoot '.env'
+. (Join-Path $PSScriptRoot 'scripts/assistant-env.ps1')
+. (Join-Path $PSScriptRoot 'scripts/jwt-environment.ps1')
+$assistantInheritedSigningConfigured = @( (Get-JwtSigningEnvironment).Values | Where-Object { Test-JwtConfiguredValue $_ } ).Count -gt 0
 if (!$WithAssistant -and !$SkipDatabase -and !$RecreateDb -and (Test-Path -LiteralPath $envFile -PathType Leaf)) {
     $localSettings = & (Join-Path $PSScriptRoot 'scripts/load-env.ps1') -EnvPath $envFile -NoExport
+    . (Join-Path $PSScriptRoot 'scripts/assistant-defaults.ps1')
+    Set-AssistantDefaults $localSettings
     $WithAssistant = $localSettings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true'
 }
+function Confirm-AssistantSetup {
+    # Existing signing sources and custom protected material are never replaced.
+    $assistantSettings = & (Join-Path $PSScriptRoot 'scripts/load-env.ps1') -EnvPath $envFile -NoExport
+    if (!$assistantSettings['Assistant__Jwt__PublicKeyFile'] -and !$assistantSettings['Assistant__Jwt__PublicKeyPem'] -and
+        !$assistantSettings['Assistant__Management__KeyDirectory'] -and !$assistantSettings['Assistant__Management__KeyEncryptionCertificatePath'] -and
+        !$assistantSettings['SMARTPARK_USER_DOCKER_TLS_CERTIFICATE_PATH']) {
+        $existingSigning = @('SMARTPARK_JWT_PRIVATE_KEY_FILE','SMARTPARK_JWT_PRIVATE_KEY_PEM','SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64') |
+            Where-Object { $assistantSettings[$_] -and $assistantSettings[$_] -notlike 'replace-with-*' }
+        if (!$existingSigning -and $assistantInheritedSigningConfigured) {
+            throw 'Existing process JWT signing configuration found. Preserve/export that source into .env before initializing Assistant; no replacement key was generated.'
+        }
+        & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -Initialize -UseExistingSigningKey:([bool]$existingSigning)
+    }
+    & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -ValidateOnly
+}
+$assistantPreflightComplete = $false
 if ($WithAssistant) {
     if ($SkipDatabase -or $RecreateDb) { throw '-WithAssistant cannot be combined with -SkipDatabase or -RecreateDb.' }
-    & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -ValidateOnly
+    if (Test-Path -LiteralPath $envFile -PathType Leaf) {
+        Confirm-AssistantSetup
+        $assistantPreflightComplete = $true
+    }
 }
 # SonarQube credentials are always prepared (like the database passwords); the
 # stack starts on a full run. -SkipSonarQube disables both; -SkipDatabase still
@@ -645,7 +669,17 @@ if (!$envExists -or $generated.Count) {
     [IO.File]::WriteAllLines($envFile, $lines, (New-Object Text.UTF8Encoding($false)))
     Write-Host 'Filled missing local credentials; existing configured values were preserved.' -ForegroundColor Green
 }
+Sync-AssistantEnvironment $envFile (Join-Path $taskRoot '.env.example')
 $settings = & (Join-Path $taskRoot 'scripts/load-env.ps1') -EnvPath $envFile
+if (!$SkipDatabase -and !$RecreateDb -and $settings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true') {
+    $WithAssistant = $true
+}
+if ($WithAssistant -and !$assistantPreflightComplete) {
+    Confirm-AssistantSetup
+    # Initializer may have written the signing file and cleared the Base64 placeholder.
+    # Secrets synchronization must use the finalized file rather than the template snapshot.
+    $settings = & (Join-Path $taskRoot 'scripts/load-env.ps1') -EnvPath $envFile
+}
 if ($settings['SMARTPARK_SERVICE_KEY'].Length -lt 32) { throw 'SMARTPARK_SERVICE_KEY must contain at least 32 characters.' }
 foreach ($name in @('SMARTPARK_ADMIN_PASSWORD','SMARTPARK_OWNER_PASSWORD','SMARTPARK_OPERATOR_PASSWORD')) {
     Assert-DevelopmentPassword $name $settings[$name]

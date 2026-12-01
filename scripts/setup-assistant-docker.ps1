@@ -41,6 +41,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'assistant-knowledge-path.ps1')
+. (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
+. (Join-Path $PSScriptRoot 'assistant-env.ps1')
 
 function Initialize-AssistantDocker {
     if (!$EnvPath) { $EnvPath = Join-Path $root '.env' }
@@ -50,6 +52,7 @@ function Initialize-AssistantDocker {
     $EnvPath = (Resolve-Path -LiteralPath $EnvPath).Path
     $envDirectory = Split-Path $EnvPath -Parent
     $settings = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath $EnvPath -NoExport
+    Set-AssistantDefaults $settings
     . (Join-Path $PSScriptRoot 'jwt-environment.ps1')
 
     $relativeDirectory = '.cache/assistant-docker'
@@ -68,6 +71,7 @@ function Initialize-AssistantDocker {
             if ($settings['SMARTPARK_JWT_PRIVATE_KEY_FILE'] -ceq "$relativeDirectory/user-private.pem" -and
                 (Test-Path -LiteralPath $directory -PathType Container)) {
                 Write-Host 'Existing local Assistant files and settings were preserved. Run setup.ps1 -AssistantCheck to inspect the configuration.'
+                Sync-AssistantEnvironment $EnvPath (Join-Path $root '.env.example')
                 return
             }
             throw "Existing local configuration found for $name. Keep its original JWT, certificates, and keyring and configure the Assistant inputs manually."
@@ -116,11 +120,12 @@ function Initialize-AssistantDocker {
         Assistant__Jwt__Audience = if ($settings['SMARTPARK_JWT_AUDIENCE']) { $settings['SMARTPARK_JWT_AUDIENCE'] } else { 'SmartParking' }
         Assistant__Management__KeyDirectory = "$relativeDirectory/keyring"
         Assistant__Management__KeyEncryptionCertificatePath = "$relativeDirectory/assistant.pfx"
-        Assistant__Guest__ReleaseEnabled = 'false'
-        Assistant__Chat__ReleaseEnabled = 'true'
-        Assistant__Reads__User__Enabled = 'true'
-        Assistant__Reads__User__Origin = 'https://user-service:8443'
+        Assistant__Guest__ReleaseEnabled = $settings['Assistant__Guest__ReleaseEnabled']
+        Assistant__Chat__ReleaseEnabled = $settings['Assistant__Chat__ReleaseEnabled']
+        Assistant__Reads__User__Enabled = $settings['Assistant__Reads__User__Enabled']
+        Assistant__Reads__User__Origin = $settings['Assistant__Reads__User__Origin']
     }
+    foreach ($item in (Get-AssistantDefaults).GetEnumerator()) { $changes[$item.Key] = $settings[$item.Key] }
     if (!$UseExistingSigningKey) {
         $changes['SMARTPARK_JWT_PRIVATE_KEY_FILE'] = "$relativeDirectory/user-private.pem"
         $changes['SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64'] = ''
@@ -164,6 +169,7 @@ function Initialize-AssistantDocker {
         }
     }
     Write-Host 'Local Assistant JWT, keyring protection, and User HTTPS material configured in .env.'
+    Sync-AssistantEnvironment $EnvPath (Join-Path $root '.env.example')
     Write-Host 'Docker can use the bundled FAQ publication. To use another approved pair, set Assistant__Guest__KnowledgeDirectory. Configure the provider and enable Assistant in Admin Settings.'
 }
 
@@ -395,6 +401,7 @@ if (!(Test-Path -LiteralPath $EnvPath -PathType Leaf)) {
 $EnvPath = (Resolve-Path -LiteralPath $EnvPath).Path
 $envDirectory = Split-Path -Parent $EnvPath
 $settings = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath $EnvPath -NoExport
+Set-AssistantDefaults $settings
 
 function Get-RequiredSetting([string]$Name) {
     $value = [string]$settings[$Name]
@@ -402,6 +409,10 @@ function Get-RequiredSetting([string]$Name) {
         throw "Missing Assistant setup setting: $Name."
     }
     return $value
+}
+
+if ($settings['Assistant__Faq__Pipeline'] -cnotin @('legacy','llm')) {
+    throw 'Assistant__Faq__Pipeline must be legacy or llm.'
 }
 
 function Resolve-AssistantPath([string]$Value, [string]$Name) {
@@ -540,6 +551,8 @@ $composeEnv = @{
     SMARTPARK_ASSISTANT_DOCKER_GUEST_RELEASE = $guestRelease
     SMARTPARK_ASSISTANT_DOCKER_CHAT_RELEASE = $chatRelease
 }
+$faqEnvironment = Get-AssistantFaqEnvironment $settings (Join-Path $root '.env.example')
+foreach ($name in $faqEnvironment.Keys) { $composeEnv[$name] = $faqEnvironment[$name] }
 foreach ($owner in @('User','Operations','Search')) {
     $enabledName = "Assistant__Reads__${owner}__Enabled"
     $originName = "Assistant__Reads__${owner}__Origin"
@@ -620,6 +633,8 @@ if ($endpoint -notmatch '^(npipe:////\./pipe/|unix:///)') {
     throw 'Assistant Docker setup requires a local named-pipe or Unix-socket Docker endpoint.'
 }
 if ($ValidateOnly) { return }
+
+Sync-AssistantEnvironment $EnvPath (Join-Path $root '.env.example')
 
 $connection = New-Object System.Data.Common.DbConnectionStringBuilder
 $connection['Host'] = 'iot-db'
@@ -706,9 +721,27 @@ BEGIN
         FROM assistant_conversations LIMIT 0;
     PERFORM sequence, client_message_id, response FROM assistant_messages LIMIT 0;
     PERFORM id, conversation_id, client_message_id, state, deadline, snapshot FROM assistant_requests LIMIT 0;
-    IF to_regclass('public.ux_assistant_conversation_current') IS NULL THEN
-        RAISE EXCEPTION 'Assistant current chat index is missing.'
-            USING HINT = 'For an intact S05 schema, apply the reviewed 20261110_iot_assistant_current_chat.sql. If chat_role already exists, review and repair the schema before retrying.';
+    -- Finish only a pristine Compose installation. Never silently upgrade used data.
+    IF to_regclass('public.ix_assistant_conversation_history') IS NULL
+        AND to_regclass('public.ux_assistant_conversation_current') IS NOT NULL
+        AND EXISTS (SELECT 1 FROM assistant_management_state WHERE id=1
+            AND state->>'Revision'='0' AND state->>'Enabled'='false'
+            AND jsonb_array_length(state->'Keys')=0)
+        AND NOT EXISTS (SELECT 1 FROM assistant_management_credentials)
+        AND NOT EXISTS (SELECT 1 FROM assistant_management_receipts)
+        AND NOT EXISTS (SELECT 1 FROM assistant_connection_tests)
+        AND NOT EXISTS (SELECT 1 FROM assistant_conversations)
+        AND NOT EXISTS (SELECT 1 FROM assistant_messages)
+        AND NOT EXISTS (SELECT 1 FROM assistant_requests)
+        AND NOT EXISTS (SELECT 1 FROM assistant_tool_runs) THEN
+        CREATE INDEX ix_assistant_conversation_history
+            ON assistant_conversations(owner_account_id,chat_role,(COALESCE(last_message_at,created_at)) DESC,id DESC)
+            WHERE chat_role IS NOT NULL;
+        DROP INDEX ux_assistant_conversation_current;
+    END IF;
+    IF to_regclass('public.ix_assistant_conversation_history') IS NULL OR to_regclass('public.ux_assistant_conversation_current') IS NOT NULL THEN
+        RAISE EXCEPTION 'Assistant history migration is missing or incomplete.'
+            USING HINT = 'Back up IoT data and apply the reviewed 20261201_iot_assistant_history.sql after the current-chat migration. Setup never applies this upgrade to existing data.';
     END IF;
     PERFORM chat_role FROM assistant_conversations LIMIT 0;
 END

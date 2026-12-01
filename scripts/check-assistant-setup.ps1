@@ -159,8 +159,10 @@ WITH expected(table_name, column_name, type_name, required_not_null) AS (
     ('assistant_conversations','client_conversation_id','uuid',true),
     ('assistant_conversations','locale','character varying(2)',true),
     ('assistant_conversations','revision','bigint',true),
-    ('assistant_conversations','expires_at','timestamp with time zone',true),
+    ('assistant_conversations','expires_at','timestamp with time zone',false),
     ('assistant_conversations','retention_hold','boolean',true),
+    ('assistant_conversations','chat_role','character varying(8)',false),
+    ('assistant_conversations','deleted_at','timestamp with time zone',false),
     ('assistant_messages','id','uuid',true),
     ('assistant_messages','conversation_id','uuid',true),
     ('assistant_messages','sequence','bigint',true),
@@ -205,6 +207,14 @@ WHERE schemaname='public' AND tablename IN (
     'assistant_connection_tests','assistant_conversations','assistant_messages','assistant_requests')
 ORDER BY tablename,indexname;
 
+SELECT 'ix_assistant_conversation_history' AS index_name,
+    CASE WHEN to_regclass('public.ix_assistant_conversation_history') IS NULL THEN 'MISSING_INDEX'
+         ELSE 'PRESENT_REVIEW_DEFINITION' END AS diagnostic
+UNION ALL
+SELECT 'ux_assistant_conversation_current',
+    CASE WHEN to_regclass('public.ux_assistant_conversation_current') IS NULL THEN 'ABSENT_EXPECTED'
+         ELSE 'LEGACY_SINGLE_CURRENT_INDEX_PRESENT' END;
+
 SELECT c.relname AS table_name, con.conname, pg_catalog.pg_get_constraintdef(con.oid) AS definition,
     con.convalidated AS validated
 FROM pg_catalog.pg_constraint con
@@ -227,6 +237,8 @@ ROLLBACK;
 $envFile = (Resolve-Path -LiteralPath $EnvPath).Path
 $envDirectory = Split-Path -Parent $envFile
 $settings = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath $envFile -NoExport
+. (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
+Set-AssistantDefaults $settings
 $dockerEnabled = $settings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true'
 . (Join-Path $PSScriptRoot 'assistant-knowledge-path.ps1')
 $knowledge = Resolve-AssistantKnowledgeDirectory ([string]$settings['Assistant__Guest__KnowledgeDirectory']) $root $envDirectory -UseBundledDefault:$dockerEnabled
@@ -287,6 +299,9 @@ foreach ($name in @('Assistant__Guest__ReleaseEnabled','Assistant__Chat__Release
     elseif (!$settings[$name] -or $settings[$name] -ceq 'false') { Report $name 'DISABLED' 'Admission disabled.' }
     else { Report $name 'INVALID' 'Expected true or false.' }
 }
+if ($settings['Assistant__Faq__Pipeline'] -cin @('legacy','llm')) {
+    Report 'Assistant__Faq__Pipeline' 'CONFIGURED' ('Selected pipeline: ' + $settings['Assistant__Faq__Pipeline'] + '; provider Test/Enable and runtime FAQ still required.')
+} else { Report 'Assistant__Faq__Pipeline' 'INVALID' 'Expected legacy or llm.' }
 foreach ($owner in @('User','Operations','Search')) {
     $flag = $settings["Assistant__Reads__${owner}__Enabled"]
     $name = "Assistant__Reads__${owner}__Origin"
@@ -343,6 +358,7 @@ foreach ($migration in @(
     @('smartpark_iot','20261105_iot_assistant_s02.sql'),
     @('smartpark_iot','20261105_iot_assistant_s05.sql'),
     @('smartpark_iot','20261110_iot_assistant_current_chat.sql'),
+    @('smartpark_iot','20261201_iot_assistant_history.sql'),
     @('smartpark_facility','20261106_facility_discovery_publication.sql'))) {
     $exists = Test-Path -LiteralPath (Join-Path $root "scripts/database/migrations/$($migration[1])") -PathType Leaf
     if (!$exists) { Report $migration[1] 'MISSING' 'Required SQL source missing.' }

@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory)][ValidateSet('User','Facility','Parking','Operation','Reservation','Payment','Notification','Assistant','Frontend','All')][string]$Service,
     [switch]$NoBuild,
     [switch]$NoLogWindow
@@ -17,6 +17,8 @@ if (!(Test-Path -LiteralPath $composePath)) { throw 'compose.app.yml missing.' }
 if (!(Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not found. Start Docker Desktop and retry.' }
 
 $settings = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath $envFile -NoExport
+. (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
+Set-AssistantDefaults $settings
 $assistantEnabled = $settings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true'
 
 $composeArgs = @('compose','--project-name',$project,'--env-file',$envFile,'-f',$composePath)

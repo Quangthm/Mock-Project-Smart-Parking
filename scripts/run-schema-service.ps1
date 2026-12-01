@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][ValidateSet('User','Facility','Parking','Operation','Reservation','Payment','Notification','Assistant')][string]$Service
 )
 $ErrorActionPreference = 'Stop'
@@ -29,6 +29,9 @@ function Resolve-AssistantPath([string]$Value) {
 }
 
 if ($Service -eq 'Assistant') {
+    . (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
+    Set-AssistantDefaults $settings
+    foreach ($name in (Get-AssistantDefaults).Keys) { [Environment]::SetEnvironmentVariable($name, [string]$settings[$name], 'Process') }
     foreach ($name in @('Assistant__Jwt__PublicKeyFile','Assistant__Management__KeyDirectory',
         'Assistant__Guest__KnowledgeDirectory','Assistant__Management__KeyEncryptionCertificatePath')) {
         $configuredPath = [string]$settings[$name]
