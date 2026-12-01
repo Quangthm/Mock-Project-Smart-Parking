@@ -112,6 +112,8 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
   const active = useRef<AbortController | null>(null)
   const creation = useRef<{ id: string; locale: "vi" | "en" } | null>(null)
   const resetDialog = useRef<HTMLDialogElement>(null)
+  const launcher = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
   const resetTitle = useId()
   const scroll = useRef<HTMLDivElement>(null)
   const scrollHeightBeforePrepend = useRef<number | null>(null)
@@ -123,6 +125,19 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     scrollHeightBeforePrepend.current = null
   }, [messages, booking, open])
   useEffect(() => () => { active.current?.abort(); locationAttempt.current++ }, [])
+  useEffect(() => {
+    const closing = wasOpen.current && !open
+    wasOpen.current = open
+    if (!open) { if (closing) launcher.current?.focus(); return }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !resetDialog.current?.open) {
+        event.preventDefault()
+        setOpen(false)
+      }
+    }
+    document.addEventListener("keydown", escape)
+    return () => document.removeEventListener("keydown", escape)
+  }, [open])
   useEffect(() => {
     const controller = new AbortController()
     let checking = false
@@ -465,7 +480,7 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
   return <div className={`smartparking-chat-shell bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] ${open
     ? "is-open h-[min(520px,calc(100dvh-11rem-env(safe-area-inset-bottom)))] w-[min(380px,calc(100vw-2rem))] sm:h-[min(520px,calc(100dvh-6rem-env(safe-area-inset-bottom)))]"
     : "size-14"}`}>
-    {!open ? <button type="button" className="smartparking-chat-launcher" aria-label="Trợ lý · Lịch sử" aria-expanded={false} title="SmartParking AI" onClick={openHistory}>
+    {!open ? <button ref={launcher} type="button" className="smartparking-chat-launcher" aria-label="Trợ lý · Lịch sử" aria-expanded={false} title="SmartParking AI" onClick={openHistory}>
       <UntitledIcon name="sparkles" size={23} />
     </button>
       : <section aria-label="Trợ lý SmartParking" className="smartparking-chat-window">

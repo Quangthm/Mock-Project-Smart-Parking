@@ -56,7 +56,8 @@ test('B04 UTC search times convert to +07:00 without shifting the instant or los
 // Reuse the existing node:test hook/JSX fixture approach; no browser packages.
 async function fixture({ callback, category = 'CAR' } = {}) {
   let slots = [], effects = [], cursor = 0, tree, generation = 1, now = baseTime;
-  const requests = [], events = [], sent = [];
+  const requests = [], events = [], sent = [], listeners = new Map();
+  let focusCount = 0;
   const settle = () => new Promise(resolve => setImmediate(resolve));
   class Clock extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
   const booking = compile('lib/assistantBookingPreview.ts', {}, { Date: Clock });
@@ -73,7 +74,10 @@ async function fixture({ callback, category = 'CAR' } = {}) {
   // and only a changed React type/key unmounts that component's hooks.
   const identities = new Map();
   const jsx = (type, props, key) => {
-    if (typeof type !== 'function') return { type, props, key };
+    if (typeof type !== 'function') {
+      if (type === 'button' && props?.ref) props.ref.current = { focus() { focusCount++; } };
+      return { type, props, key };
+    }
     const position = cursor, previous = identities.get(position);
     if (previous && (previous.type !== type || previous.key !== key)) {
       slots.slice(position).forEach(slot => slot?.cleanup?.());
@@ -102,7 +106,8 @@ async function fixture({ callback, category = 'CAR' } = {}) {
     '../../lib/authApi': { AuthApiError: class extends Error {}, getAuthSessionGeneration: () => generation, subscribeAuthSession() {} },
     '../icon/UntitledIcon': { UntitledIcon: 'icon' },
   }, { Date: Clock, AbortController, crypto: { randomUUID: () => uuid }, navigator: {},
-    document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+    document: { hidden: false, addEventListener(type, fn) { if (type === 'keydown') listeners.set(type, fn); },
+      removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); } },
     window: { setInterval: () => 1, clearInterval() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: event => events.push(event.detail),
       history: { pushState: () => assert.fail('No URL persistence') } },
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; assert.equal(type, 'sp:dashboard-nav'); } },
@@ -119,6 +124,8 @@ async function fixture({ callback, category = 'CAR' } = {}) {
     if (!node.props.disabled) node.props.onClick(); render(); await settle(); render(); };
   render(); await settle(); await click('Trợ lý · Lịch sử'); await click('Chọn bãi');
   return { button, click, sent, events, requests, text: () => text(render()), advance: ms => { now += ms; }, render,
+    escape() { let prevented = false; listeners.get('keydown')?.({ key: 'Escape', preventDefault() { prevented = true; } }); render(); return prevented; },
+    focused: () => focusCount,
     edit: async (label, value) => { nodes(render()).find(n => n.type === 'input' && n.props['aria-label'] === label).props.onChange({ target: { value } }); render(); await settle(); },
     switchAccount: async () => { generation++; render(); await settle(); render(); },
     async submit(value) {
@@ -129,6 +136,21 @@ async function fixture({ callback, category = 'CAR' } = {}) {
     async dispose() { slots.forEach(s => s?.cleanup?.()); },
   };
 }
+
+test('U02 Escape closes driver chat, restores launcher focus and does not send or lose the draft', async () => {
+  const f = await fixture();
+  try {
+    assert.equal(f.focused(), 0, 'Mount must not steal focus');
+    assert.ok(f.button('Đóng'));
+    assert.equal(f.escape(), true);
+    assert.ok(f.button('Trợ lý · Lịch sử'));
+    assert.equal(f.button('Đóng'), undefined);
+    assert.equal(f.focused(), 1);
+    assert.deepEqual(f.requests, []);
+    await f.click('Trợ lý · Lịch sử');
+    assert.match(f.text(), /Synthetic CAR site/);
+  } finally { await f.dispose(); }
+});
 
 test('C-lite uses only find navigation, retains site/time review and makes no booking claim', async () => {
   const f = await fixture();
