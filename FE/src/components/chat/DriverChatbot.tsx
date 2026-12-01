@@ -2,10 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { assistantApi, assistantConfigured, type AssistantOrigin, type ChatMessage, type Conversation } from "../../lib/assistantApi"
 import { assistantParkingCard, type AssistantSiteSelection } from "../../lib/assistantParkingCard"
 import { assistantBookingGuidance, assistantBookingEntryNotice, assistantBookingPayload, assistantDraftExpired, assistantVehicleChoice,
-  bookingTimeInput, createAssistantBookingDraft, beginBookingPreview, interpretBookingTurn,
+  bookingTimeInput, createAssistantBookingDraft, interpretBookingTurn,
   type AssistantBookingDraft, type AssistantBookingEntryIntent, type AssistantVehicleChoice, type BookingTurn } from "../../lib/assistantBookingPreview"
 import { AuthApiError, getAuthSessionGeneration, subscribeAuthSession } from "../../lib/authApi"
 import { UntitledIcon } from "../icon/UntitledIcon"
+
+import { AssistantHistoryPanel } from "./AssistantHistoryPanel"
+import { AssistantLocationPicker } from "./AssistantLocationPicker"
+import { assistantPlaceAction, assistantPlaceLocale, assistantUsesCurrentLocation, assistantIsParkingSearch, assistantVehicleQuery, assistantSearchWithVehicle } from "../../lib/assistantPlaceSearch"
 
 const suggestions = ["SmartPark là gì?", "Cách tìm bãi?", "Cách đặt chỗ?"]
 
@@ -89,19 +93,31 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
   const [open, setOpen] = useState(false)
   const [enabled, setEnabled] = useState(false)
   const [hasSavedChat, setHasSavedChat] = useState(false)
+  const [historyView, setHistoryView] = useState(false)
+  const [historyRows, setHistoryRows] = useState<Conversation[]>([])
+  const [listCursor, setListCursor] = useState<string | null>(null)
+  const [trash, setTrash] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null)
+  const [historicalThrough, setHistoricalThrough] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
   const [input, setInput] = useState("")
   const [origin, setOrigin] = useState<AssistantOrigin | undefined>()
-  const [locating, setLocating] = useState(false)
-  const [locationNotice, setLocationNotice] = useState("")
-  const [manualLatitude, setManualLatitude] = useState("")
-  const [manualLongitude, setManualLongitude] = useState("")
+  const [placeAction, setPlaceAction] = useState<{ query: string } | null>(null)
+  const [enteringPlace, setEnteringPlace] = useState(false)
+  const [placeLocale, setPlaceLocale] = useState<"vi" | "en">("vi")
+  const [needsOrigin, setNeedsOrigin] = useState(false)
+  const [gpsRequest, setGpsRequest] = useState(0)
+  const [vehicleQuery, setVehicleQuery] = useState<{ message: string; origin?: AssistantOrigin } | null>(null)
+  const [locationNote, setLocationNote] = useState<{ afterId: string | null; text: string } | null>(null)
+  const composer = useRef<HTMLInputElement>(null)
+  const waitingSearch = useRef<string | null>(null)
+  const [locationSession, setLocationSession] = useState(0)
+  const [, refreshExpiry] = useState(0)
   const [selectedSite, setSelectedSite] = useState<AssistantBookingDraft | null>(null)
   const [selectedVehicle, setSelectedVehicle] = useState<AssistantVehicleChoice | null>(null)
   const openingEntry = useRef(false)
   const [entryBusy, setEntryBusy] = useState(false)
-  const locationAttempt = useRef(0)
   const [conversation, setConversation] = useState<Conversation | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [booking, setBooking] = useState<BookingTurn | null>(null)
@@ -123,8 +139,13 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     const before = scrollHeightBeforePrepend.current
     area.scrollTop = before === null ? area.scrollHeight : area.scrollTop + area.scrollHeight - before
     scrollHeightBeforePrepend.current = null
-  }, [messages, booking, open])
-  useEffect(() => () => { active.current?.abort(); locationAttempt.current++ }, [])
+  }, [messages, booking, open, locationNote])
+  useEffect(() => () => { active.current?.abort() }, [])
+  useEffect(() => {
+    if (!selectedSite || assistantDraftExpired(selectedSite, generation)) return
+    const timer = window.setTimeout(() => refreshExpiry(value => value + 1), Math.max(0, selectedSite.createdAt + 15 * 60_000 - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [selectedSite, generation])
   useEffect(() => {
     const closing = wasOpen.current && !open
     wasOpen.current = open
@@ -132,12 +153,16 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !resetDialog.current?.open) {
         event.preventDefault()
-        setOpen(false)
+        if (historyView) setHistoryView(false)
+        else setOpen(false)
       }
     }
     document.addEventListener("keydown", escape)
     return () => document.removeEventListener("keydown", escape)
-  }, [open])
+  }, [open, historyView])
+  useEffect(() => {
+    if (open && !historyView) composer.current?.focus()
+  }, [historyView])
   useEffect(() => {
     const controller = new AbortController()
     let checking = false
@@ -152,12 +177,15 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
         if (controller.signal.aborted) return
         setEnabled(available)
         if (!available) {
+          setEnteringPlace(false); setPlaceAction(null); waitingSearch.current = null
           setBooking(null)
           setBookingInput("")
           setSelectedSite(null)
           setSelectedVehicle(null)
           const saved = await assistantApi.conversations(null, controller.signal)
-          if (!controller.signal.aborted) setHasSavedChat(saved.items.length > 0)
+          const recoverable = saved.items.length > 0 ? true
+            : (await assistantApi.deletedConversations(null, controller.signal)).items.length > 0
+          if (!controller.signal.aborted && generation === getAuthSessionGeneration()) setHasSavedChat(recoverable)
         }
       } catch {
         // Keep the last known history state during a temporary failure.
@@ -191,7 +219,7 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
       if (!controller.signal.aborted) setBusy(false)
     }
   }
-  async function loadHistory(id: string, signal: AbortSignal, cursor?: string) {
+  async function loadHistory(id: string, signal: AbortSignal, cursor?: string, reopen = false) {
     const history = await assistantApi.history(id, cursor, signal)
     if (signal.aborted || generation !== getAuthSessionGeneration()) return
     setHasSavedChat(true)
@@ -200,7 +228,12 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     setHistoryCursor(history.nextCursor)
     // Older pages use a fixed message snapshot even when their metadata is newer.
     if (cursor) return
-    if (conversation && conversation.id !== history.conversation.id) { setBooking(null); setSelectedSite(null) }
+    if (reopen || conversation && conversation.id !== history.conversation.id) {
+      setHistoricalThrough(history.conversation.revision)
+      setBooking(null); setSelectedSite(null); setSelectedVehicle(null)
+      setOrigin(undefined); setPlaceAction(null); setEnteringPlace(false); setNeedsOrigin(false); setVehicleQuery(null); setLocationNote(null)
+      waitingSearch.current = null; setLocationSession(value => value + 1)
+    }
     setConversation(history.conversation)
     setPending(history.activeRequestClientMessageId
       ? { conversationId: id, requestId: history.activeRequestClientMessageId } : null)
@@ -211,22 +244,29 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     void run(signal => loadHistory(conversation.id, signal, historyCursor))
   }
   function openHistory() {
-    setEnabled(false)
     setOpen(true)
+    setHistoryView(false)
+    if (conversation) return
     void run(async signal => {
       const page = await assistantApi.conversations(null, signal)
       if (signal.aborted || generation !== getAuthSessionGeneration()) return
       const current = page.items[0]
       if (!current) {
         if (conversation) resetConversation()
-      } else if (!pending || pending.conversationId !== current.id) await loadHistory(current.id, signal)
+      } else if (!pending || pending.conversationId !== current.id) await loadHistory(current.id, signal, undefined, true)
     })
   }
-  function send(text: string) {
+  function send(text: string, selectedOrigin?: AssistantOrigin) {
     if (!enabled || active.current || openingEntry.current || pending || !text.trim() || generation !== getAuthSessionGeneration()) return
     const guidance = assistantBookingGuidance(text)
     if (guidance) { setNotice(guidance); setInput(""); return }
-    const searchOrigin = origin ? { ...origin } : undefined
+    if (!selectedOrigin && waitingSearch.current && assistantUsesCurrentLocation(text) && !assistantIsParkingSearch(text)) { askForGps(); setInput(""); return }
+    const searchOrigin = selectedOrigin ? { ...selectedOrigin } : !assistantUsesCurrentLocation(text) && origin ? { ...origin } : undefined
+    waitingSearch.current = null
+    setPlaceAction(null)
+    setEnteringPlace(false)
+    setNeedsOrigin(false)
+    setVehicleQuery(null)
     void run(async signal => {
       const attempt = conversation ? null : (creation.current ??= { id: crypto.randomUUID(), locale: "vi" })
       let current = conversation
@@ -260,9 +300,45 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
       if (signal.aborted || generation !== getAuthSessionGeneration()) return
       if (result.state !== "running") {
         await loadHistory(current.id, signal)
+        if (signal.aborted || generation !== getAuthSessionGeneration()) return
+        applySearchCompletion(result, original)
         if (result.state !== "completed") setNotice("Yêu cầu đã kết thúc mà không có câu trả lời.")
       }
     })
+  }
+  function applySearchCompletion(result: Awaited<ReturnType<typeof assistantApi.send>>, original?: PendingRequest["original"]) {
+    if (result.state !== "completed" || !result.answer) return
+    const action = result.answer.actions.map(assistantPlaceAction).find(Boolean)
+    const vehicle = result.answer.actions.map(assistantVehicleQuery).find(Boolean)
+    if (vehicle) { setVehicleQuery({ message: vehicle, origin: original?.origin }); return }
+    if (action) { waitingSearch.current = action.searchMessage; setPlaceLocale(assistantPlaceLocale(action.searchMessage, conversation?.locale === "en" ? "en" : "vi")); setPlaceAction(action); setEnteringPlace(true); setNeedsOrigin(true) }
+    else if (result.answer.outcome === "clarification" && original && !original.origin && assistantIsParkingSearch(original.message)) {
+      waitingSearch.current = original.message; setNeedsOrigin(true); setPlaceLocale(assistantPlaceLocale(original.message))
+      if (assistantUsesCurrentLocation(original.message)) askForGps()
+    }
+  }
+  function askForGps() { setNeedsOrigin(true); setEnteringPlace(false); setPlaceAction(null); setGpsRequest(value => value + 1) }
+  function requestPlace() {
+    if (busy || pending) return
+    setEnteringPlace(true); setPlaceAction(null); setInput(""); setNotice("")
+    showLocationNotice(placeLocale === "en" ? "Which place? Type it in the message box below." : "Bạn muốn tìm quanh đâu? Nhập tên địa điểm vào ô chat bên dưới nhé.")
+    composer.current?.focus({ preventScroll: true })
+  }
+  function cancelPlace() {
+    setEnteringPlace(false); setPlaceAction(null); waitingSearch.current = null; setInput(""); setNotice("")
+    setNeedsOrigin(false)
+    setLocationNote(null)
+    composer.current?.focus({ preventScroll: true })
+  }
+  function submitPlace() {
+    const query = input.trim()
+    if (!enabled || busy || pending || !query) return
+    if (query.length > 100) { setNotice(conversation?.locale === "en" ? "Enter a place of at most 100 characters." : "Hãy nhập tên địa điểm tối đa 100 ký tự."); return }
+    // Place-only input stays in the browser; only the sanitized pending search is sent after selection.
+    setPlaceAction({ query }); setInput(""); setNotice("")
+  }
+  function showLocationNotice(text: string) {
+    setLocationNote(text ? { afterId: messages.at(-1)?.id ?? null, text } : null)
   }
   function stopBookingPreview() {
     setBooking(null)
@@ -332,12 +408,16 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
       if (result.state === "running") setNotice("Yêu cầu vẫn đang xử lý.")
       else {
         await loadHistory(pending.conversationId, signal)
+        if (signal.aborted || generation !== getAuthSessionGeneration()) return
+        applySearchCompletion(result, pending.original)
         if (result.state !== "completed") setNotice("Yêu cầu đã kết thúc mà không có câu trả lời.")
       }
     })
   }
   function resetConversation() {
     setConversation(null)
+    setHistoricalThrough(0)
+    setInput("")
     stopBookingPreview()
     setHasSavedChat(false)
     setMessages([])
@@ -348,11 +428,13 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     setSelectedSite(null)
     setSelectedVehicle(null)
     setOrigin(undefined)
-    locationAttempt.current++
-    setLocating(false)
-    setLocationNotice("")
-    setManualLatitude("")
-    setManualLongitude("")
+    setVehicleQuery(null)
+    setNeedsOrigin(false)
+    setLocationNote(null)
+    setPlaceAction(null)
+    setEnteringPlace(false)
+    waitingSearch.current = null
+    setLocationSession(value => value + 1)
   }
 
   function chooseSite(site: AssistantSiteSelection) {
@@ -414,69 +496,67 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     }
   }
 
-  function useCurrentLocation() {
-    const attempt = ++locationAttempt.current
-    if (!navigator.geolocation) {
-      setLocating(false)
-      setLocationNotice("Trình duyệt không hỗ trợ vị trí. Bạn có thể chọn vị trí thủ công.")
-      return
-    }
-    setLocating(true)
-    setLocationNotice("Đang xin vị trí hiện tại…")
-    navigator.geolocation.getCurrentPosition(position => {
-      if (attempt !== locationAttempt.current || generation !== getAuthSessionGeneration()) return
-      setLocating(false)
-      const { latitude, longitude } = position.coords
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
-        setLocationNotice("Không lấy được vị trí hợp lệ. Bạn có thể chọn vị trí thủ công.")
-        return
-      }
-      setOrigin({ latitude, longitude, source: "gps" })
-      setLocationNotice("Đã chọn vị trí GPS. Vị trí chỉ dùng cho tìm bãi.")
-    }, error => {
-      if (attempt !== locationAttempt.current || generation !== getAuthSessionGeneration()) return
-      setLocating(false)
-      setLocationNotice(error.code === 1 ? "Bạn đã từ chối quyền vị trí. Hãy chọn vị trí thủ công hoặc cấp quyền rồi thử lại."
-        : error.code === 3 ? "Lấy vị trí đã hết giờ. Bạn có thể thử lại hoặc chọn vị trí thủ công."
-          : "Không lấy được vị trí. Bạn có thể thử lại hoặc chọn vị trí thủ công.")
-    }, { enableHighAccuracy: false, timeout: 10_000, maximumAge: 0 })
+  async function readConversationList(signal: AbortSignal, deleted: boolean, cursor?: string) {
+    const page = deleted ? await assistantApi.deletedConversations(cursor, signal) : await assistantApi.conversations(cursor, signal)
+    if (signal.aborted || generation !== getAuthSessionGeneration()) return
+    setHistoryRows(previous => cursor ? [...previous, ...page.items.filter(row => !previous.some(old => old.id === row.id))] : page.items)
+    setListCursor(page.nextCursor)
+    // An empty live page does not mean the account has no recoverable deleted chats.
+    // Availability discovery checks both lists; ordinary navigation must not hide Restore.
+    if (page.items.length > 0) setHasSavedChat(true)
   }
-
-  function useManualLocation() {
-    if (!manualLatitude.trim() || !manualLongitude.trim()) { setLocationNotice("Hãy nhập đủ vị trí thủ công."); return }
-    const latitude = Number(manualLatitude), longitude = Number(manualLongitude)
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
-      setLocationNotice("Vị trí thủ công không hợp lệ."); return
-    }
-    locationAttempt.current++
-    setLocating(false)
-    setOrigin({ latitude, longitude, source: "manual" })
-    setLocationNotice("Đã chọn vị trí thủ công. GPS đang chờ sẽ không thay đổi lựa chọn này.")
+  function showHistory(deleted = false, cursor?: string) {
+    if (busy || active.current) return
+    setHistoryView(true)
+    setTrash(deleted)
+    if (!cursor) { setHistoryRows([]); setListCursor(null) }
+    void run(signal => readConversationList(signal, deleted, cursor), "Không tải được lịch sử. Bạn có thể thử lại.")
   }
-  function confirmReset() {
-    if (!conversation) return
-    const id = conversation.id
+  function createConversation() {
+    if (!enabled || busy || active.current) return
+    const attempt = creation.current ??= { id: crypto.randomUUID(), locale: "vi" }
     void run(async signal => {
-      try { await assistantApi.reset(id, signal) }
-      catch (error) {
-        if (!(error instanceof AuthApiError) || error.status !== 404 || error.code !== "RESOURCE_NOT_FOUND") throw error
-        const page = await assistantApi.conversations(null, signal)
-        if (signal.aborted || generation !== getAuthSessionGeneration()) return
-        const current = page.items[0]
-        if (current?.id === id) throw error
-        if (current) {
-          await loadHistory(current.id, signal)
-          if (!signal.aborted) setNotice("Đoạn chat đã thay đổi ở phiên khác.")
-          return
-        }
-      }
+      const created = await assistantApi.create(attempt.id, attempt.locale, signal)
       if (signal.aborted || generation !== getAuthSessionGeneration()) return
       resetConversation()
-      setInput("")
-    }, "Chưa xác nhận được việc tạo chat mới. Bạn có thể thử lại hoặc mở lại khung chat để kiểm tra.")
+      setConversation(created)
+      setHasSavedChat(true)
+      setHistoryView(false)
+    }, "Chưa xác nhận được việc tạo chat mới. Chat cũ vẫn được giữ; hãy tải lại lịch sử hoặc thử lại.")
+  }
+  function selectConversation(row: Conversation) {
+    void run(async signal => {
+      await loadHistory(row.id, signal, undefined, true)
+      if (!signal.aborted && generation === getAuthSessionGeneration()) { setHistoryView(false); setInput("") }
+    }, "Không mở được chat. Hãy tải lại danh sách và thử lại.")
+  }
+  function confirmReset() {
+    if (!deleteTarget) return
+    const id = deleteTarget.id
+    void run(async signal => {
+      await assistantApi.reset(id, signal)
+      if (signal.aborted || generation !== getAuthSessionGeneration()) return
+      if (conversation?.id === id) resetConversation()
+      setHasSavedChat(true)
+      setDeleteTarget(null)
+      await readConversationList(signal, false)
+    }, "Chưa xác nhận được việc xóa chat. Hãy tải lại danh sách trước khi thử lại.")
+  }
+  function restoreConversation(row: Conversation) {
+    void run(async signal => {
+      await assistantApi.restore(row.id, signal)
+      if (signal.aborted || generation !== getAuthSessionGeneration()) return
+      setHasSavedChat(true)
+      await readConversationList(signal, true)
+      if (!signal.aborted) setNotice("Đã khôi phục chat. Bạn có thể mở lại trong Lịch sử.")
+    }, "Không khôi phục được chat. Có thể đã qua hạn 7 ngày; hãy tải lại danh sách.")
   }
 
   if (!open && !enabled && !hasSavedChat) return null
+  const locationMessage = locationNote && <article aria-label="Thông báo vị trí" className="flex items-start gap-2.5 py-2">
+    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--card)] text-[var(--primary)]"><UntitledIcon name="sparkles" size={15} /></span>
+    <p role="status" className="max-w-[86%] break-words rounded-2xl rounded-tl-sm bg-[var(--card)] px-3.5 py-2.5 text-sm">{locationNote.text}</p>
+  </article>
   return <div className={`smartparking-chat-shell bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] ${open
     ? "is-open h-[min(520px,calc(100dvh-11rem-env(safe-area-inset-bottom)))] w-[min(380px,calc(100vw-2rem))] sm:h-[min(520px,calc(100dvh-6rem-env(safe-area-inset-bottom)))]"
     : "size-14"}`}>
@@ -488,16 +568,10 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-[var(--primary-fg)]"><UntitledIcon name="sparkles" size={18} /></span>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-semibold">SmartParking AI</h2>
-            <p className="text-[11px] text-[var(--muted)]">Mình có thể giúp gì?</p>
+            <p className="hidden truncate text-[11px] text-[var(--muted)] sm:block">Mình có thể giúp gì?</p>
           </div>
-          <button type="button" disabled={busy || !conversation} onClick={() => {
-            if (!resetDialog.current) return
-            resetDialog.current.returnValue = ""
-            resetDialog.current.showModal()
-          }}
-            className="flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-medium text-[var(--muted)] hover:bg-[var(--card)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:opacity-40">
-            <UntitledIcon name="plus" size={15} /> Mới
-          </button>
+          <button type="button" aria-label="Lịch sử" title="Lịch sử chat" disabled={busy} onClick={() => showHistory()}
+            className="flex min-h-11 items-center rounded-full px-2 text-xs text-[var(--muted)] hover:bg-[var(--card)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:opacity-40">Lịch sử</button>
           <button type="button" aria-label="Đóng" onClick={() => setOpen(false)}
             className="grid size-11 shrink-0 place-items-center rounded-full text-[var(--muted)] hover:bg-[var(--card)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]">
             <UntitledIcon name="x" size={17} />
@@ -505,18 +579,28 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
         </header>
         <dialog ref={resetDialog} aria-labelledby={resetTitle} aria-describedby={`${resetTitle}-description`} className="fixed inset-0 m-auto w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-5 text-[var(--fg)] backdrop:bg-black/45"
           onClose={event => { if (event.currentTarget.returnValue === "reset") confirmReset() }}>
-          <h3 id={resetTitle} className="text-base font-semibold">Tạo đoạn chat mới?</h3>
-          <p id={`${resetTitle}-description`} className="mt-2 text-sm leading-relaxed">Đoạn chat hiện tại sẽ biến mất khỏi lịch sử ngay và đến hạn xóa vĩnh viễn sau 7 ngày, trừ khi có yêu cầu lưu giữ đã được phê duyệt.</p>
+          <h3 id={resetTitle} className="text-base font-semibold">Xóa {deleteTarget?.title}?</h3>
+          <p id={`${resetTitle}-description`} className="mt-2 text-sm leading-relaxed">Chat sẽ chuyển vào Đã xóa gần đây. Bạn có thể khôi phục trong 7 ngày; sau đó chat đến hạn xóa vĩnh viễn, trừ khi có yêu cầu lưu giữ.</p>
           <form method="dialog" className="mt-5 flex flex-wrap justify-end gap-2">
-            <button type="submit" value="keep" autoFocus className="btn-outline min-h-11">Giữ đoạn chat</button>
-            <button type="submit" value="reset" className="btn-primary min-h-11">Tạo chat mới</button>
+            <button type="submit" value="keep" autoFocus className="btn-outline min-h-11">Giữ lại</button>
+            <button type="submit" value="reset" className="btn-primary min-h-11">Xóa chat</button>
           </form>
         </dialog>
+        {historyView ? <AssistantHistoryPanel rows={historyRows} currentId={conversation?.id} trash={trash} busy={busy} enabled={enabled}
+          hasMore={Boolean(listCursor)} notice={notice} back={() => { setHistoryView(false); setNotice("") }} create={createConversation}
+          toggleTrash={() => showHistory(!trash)} more={() => listCursor && showHistory(trash, listCursor)} retry={() => showHistory(trash)}
+          select={selectConversation} restore={restoreConversation} remove={row => {
+            setDeleteTarget(row)
+            if (!resetDialog.current) return
+            resetDialog.current.returnValue = ""
+            resetDialog.current.showModal()
+          }} /> : <>
         <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm" aria-live="polite" aria-relevant="additions text"
           onScroll={event => {
             const area = event.currentTarget
             if (area.scrollTop <= 16 && area.scrollHeight > area.clientHeight) loadOlderMessages()
           }}>
+          {historicalThrough > 0 && <p className="text-xs text-[var(--muted)]">Tin nhắn trước đây. Giá, chỗ trống và lựa chọn cũ cần được tìm và kiểm tra lại.</p>}
           {!enabled && <p>Hiện chỉ có thể xem lịch sử. Gửi câu hỏi chưa khả dụng.</p>}
           {enabled && !busy && !pending && !messages.length && !booking && <div className="space-y-4">
             <div className="flex items-start gap-2.5">
@@ -539,7 +623,8 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
           </div>}
           {historyCursor && conversation && <button type="button" disabled={busy || Boolean(pending)} className="min-h-11 underline"
             onClick={loadOlderMessages}>Tin nhắn cũ hơn</button>}
-          {messages.map(message => message.role.toLowerCase() === "user"
+          {!locationNote?.afterId && locationMessage}
+          {messages.map(message => <div key={message.id}>{message.role.toLowerCase() === "user"
             ? <article key={message.id} aria-label="Bạn" className="smartparking-chat-message flex justify-end">
               <p className="max-w-[86%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[var(--primary)] px-3.5 py-2.5 leading-relaxed text-[var(--primary-fg)]">{message.content}</p>
             </article>
@@ -547,11 +632,11 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
               <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--card)] text-[var(--primary)]"><UntitledIcon name="sparkles" size={15} /></span>
               <div className="min-w-0 max-w-[86%] space-y-2 break-words rounded-2xl rounded-tl-sm bg-[var(--card)] px-3.5 py-2.5 leading-relaxed">
                 <p className="whitespace-pre-wrap break-words">{message.content}</p>
-                <MessageCards message={message} disabled={!enabled || busy || entryBusy || Boolean(pending) || Boolean(booking)} detail={id => send(`reservation details ${id}`)} select={chooseSite} selectVehicle={chooseVehicle} />
+                <MessageCards message={message} disabled={message.sequence <= historicalThrough || !enabled || busy || entryBusy || Boolean(pending) || Boolean(booking)} detail={id => send(`reservation details ${id}`)} select={chooseSite} selectVehicle={chooseVehicle} />
                 {message.sources.map(record).filter(source => source.status !== "withdrawn" && typeof source.excerpt === "string").map((source, index) =>
                   <details key={index}><summary>{label(source.title)}</summary><p className="whitespace-pre-wrap break-words">{label(source.excerpt)}</p></details>)}
               </div>
-            </article>)}
+            </article>}{locationNote?.afterId === message.id && locationMessage}</div>)}
           {enabled && booking && <article aria-label="Bản nháp đặt chỗ" className="space-y-2 break-words rounded-2xl bg-[var(--card)] p-3">
             <h3 className="font-semibold">Bản nháp đặt chỗ</h3>
             <dl className="space-y-1">
@@ -591,8 +676,8 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
               }}>Bỏ chọn xe</button>
             </fieldset>}
             <p className="text-xs">Nháp có hạn 15 phút từ lúc chọn bãi, không giữ chỗ. Bạn cần tự chọn ô đỗ thật, xem báo giá mới và xác nhận trên form.</p>
-            {assistantDraftExpired(selectedSite, generation) && <p role="status">Nháp đã hết hạn. Hãy tìm và chọn lại bãi để xem lại.</p>}
-            {selectedSite.vehicleType === "CAR" && <button type="button" disabled={!enabled || busy || entryBusy || Boolean(pending)} className="min-h-11 underline disabled:opacity-50"
+            {assistantDraftExpired(selectedSite, generation) && <div role="status"><p>Nháp đã hết hạn. Hãy tìm và chọn lại bãi để xem lại.</p><button type="button" className="min-h-11 underline" onClick={() => { setSelectedSite(null); send("tìm bãi ô tô") }}>Tạo lại nháp</button></div>}
+            {selectedSite.vehicleType === "CAR" && <button type="button" disabled={!enabled || busy || entryBusy || Boolean(pending) || assistantDraftExpired(selectedSite, generation)} className="min-h-11 underline disabled:opacity-50"
               onClick={() => void openSelectedBooking()}>{entryBusy ? "Đang mở…" : openBookingEntry ? "Mở form đặt chỗ" : "Đi tới màn hình tìm bãi"}</button>}
             <button type="button" disabled={entryBusy} className="min-h-11 underline" onClick={() => setSelectedSite(null)}>Bỏ chọn bãi</button>
           </article>}
@@ -603,30 +688,32 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
             {canResend && enabled && <button type="button" className="min-h-11 underline" disabled={busy}
               onClick={() => recover("resend")}>Gửi lại cùng mã</button>}
           </div>}
-        </div>
-        {enabled && !booking && <div className="max-h-36 shrink-0 overflow-y-auto border-t border-[var(--border)] px-4 text-xs">
-          <button type="button" className="min-h-11 underline disabled:opacity-50" disabled={locating || busy || Boolean(pending)} onClick={useCurrentLocation}>Dùng vị trí hiện tại</button>
-          <details><summary className="cursor-pointer py-2">Chọn vị trí thủ công</summary>
-            <div className="flex flex-wrap gap-2 py-2">
-              <input aria-label="Vĩ độ" inputMode="decimal" className="min-h-11 w-24 rounded border border-[var(--border)] bg-[var(--bg)] px-2" value={manualLatitude} onChange={event => setManualLatitude(event.target.value)} />
-              <input aria-label="Kinh độ" inputMode="decimal" className="min-h-11 w-24 rounded border border-[var(--border)] bg-[var(--bg)] px-2" value={manualLongitude} onChange={event => setManualLongitude(event.target.value)} />
-              <button type="button" className="min-h-11 underline" disabled={busy || Boolean(pending)} onClick={useManualLocation}>Dùng vị trí đã chọn</button>
-            </div>
-          </details>
-          {locationNotice && <p role="status" className="pb-2">{locationNotice}</p>}
+        {enabled && vehicleQuery && <div aria-label="Chọn loại xe để tìm bãi" className="flex flex-wrap gap-2 pl-9">
+          {(["CAR", "MOTORCYCLE"] as const).map(type => <button key={type} type="button" disabled={busy || Boolean(pending)} className="min-h-11 rounded-full border border-[var(--border)] px-3 text-xs disabled:opacity-50"
+            onClick={() => send(assistantSearchWithVehicle(vehicleQuery.message, type), vehicleQuery.origin)}>{type === "CAR" ? "Ô tô" : "Xe máy"}</button>)}
         </div>}
-        {!booking && allowBookingPreview && enabled && <button type="button" className="min-h-11 self-start px-4 text-xs underline disabled:opacity-40"
-          disabled={busy || Boolean(pending)} onClick={() => {
-            if (active.current || generation !== getAuthSessionGeneration()) return
-            setBooking(beginBookingPreview())
-            setNotice("")
-          }}>Tạo bản nháp</button>}
+        {enabled && !booking && <AssistantLocationPicker key={locationSession} disabled={busy || Boolean(pending)} action={placeAction}
+          needsOrigin={needsOrigin} gpsRequest={gpsRequest}
+          enteringPlace={enteringPlace} onRequestPlace={requestPlace} onCancelPlace={cancelPlace}
+          onNotice={showLocationNotice} locale={placeLocale} onSelect={(selected, name) => {
+            if (generation !== getAuthSessionGeneration()) return
+            setOrigin(selected)
+            setEnteringPlace(false); setPlaceAction(null); setNeedsOrigin(false)
+            const resume = waitingSearch.current
+            if (resume) send(resume, selected)
+            showLocationNotice(`${placeLocale === "en" ? "Searching around: " : "Đang tìm quanh: "}${name}`)
+          }} />}
+        </div>
         <form className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] bg-[var(--bg)] p-3" onSubmit={event => {
           event.preventDefault()
           if (booking) updateBookingPreview()
+          else if ((enteringPlace || needsOrigin) && !assistantIsParkingSearch(input)) {
+            if (waitingSearch.current && assistantUsesCurrentLocation(input)) { askForGps(); setInput("") }
+            else submitPlace()
+          }
           else send(input)
         }}>
-          <input aria-label={booking ? "Thông tin bản nháp" : "Câu hỏi"} placeholder={booking ? "Nhập thông tin bản nháp…" : "Nhập câu hỏi…"} className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]" maxLength={4000}
+          <input ref={composer} aria-label={booking ? "Thông tin bản nháp" : "Câu hỏi"} placeholder={booking ? "Nhập thông tin bản nháp…" : enteringPlace ? "Nhập địa điểm (vd: Vincom Lê Văn Việt)…" : "Nhập câu hỏi…"} className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]" maxLength={4000}
             disabled={!enabled || Boolean(pending)} value={booking ? bookingInput : input} onChange={event => {
               if (booking) setBookingInput(event.target.value)
               else setInput(event.target.value)
@@ -635,6 +722,7 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
             <UntitledIcon name="arrow-right" size={18} />
           </button>
         </form>
+        </>}
       </section>}
   </div>
 }

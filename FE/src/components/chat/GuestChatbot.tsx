@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
-import { assistantApi, assistantConfigured } from "../../lib/assistantApi"
+import { assistantApi, assistantConfigured, type AssistantOrigin } from "../../lib/assistantApi"
 import type { Role } from "../../lib/types"
 import { FloatingChatbot, type GuestChatTransport } from "./FloatingChatbot"
 
-async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean, operator: boolean): ReturnType<GuestChatTransport["send"]> {
+async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean, operator: boolean, origin?: AssistantOrigin): ReturnType<GuestChatTransport["send"]> {
   let data
   try {
-    data = await assistantApi.guest(message, "auto", signal, operator)
+    data = await assistantApi.guest(message, "auto", signal, operator, origin)
   } catch (error) {
     if (signal.aborted) throw error
     if (error instanceof DOMException && error.name === "TimeoutError")
@@ -22,7 +22,7 @@ async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean
   if (mode !== "provider" && mode !== "knowledge" && mode !== "system") throw new Error("SmartParking couldn't return guidance right now.")
   const loginRequired = data.outcome === "handoff" && Array.isArray(data.actions) &&
     data.actions.some(action => action?.type === "login")
-  return { reply: data.content, mode, loginRequired: loginRequired && !signedIn }
+  return { reply: data.content, mode, loginRequired: loginRequired && !signedIn, cards: Array.isArray(data.cards) ? data.cards : [], actions: Array.isArray(data.actions) ? data.actions : [], outcome: data.outcome }
 }
 
 export function GuestChatbot({ role = "driver", onSignIn }: { role?: Role; onSignIn?: (question: string) => void }) {
@@ -58,7 +58,7 @@ export function GuestChatbot({ role = "driver", onSignIn }: { role?: Role; onSig
     }
   }, [open])
   return ready ? <FloatingChatbot role={role} onOpenChange={setOpen} guest={{
-    send: (message, signal) => sendGuest(message, signal, !onSignIn, role === "operator"),
+    send: (message, signal, origin) => sendGuest(message, signal, !onSignIn, role === "operator", origin),
     onSignIn,
   }} /> : null
 }
