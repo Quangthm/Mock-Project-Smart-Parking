@@ -26,6 +26,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.PaymentService.API.Authentication;
 using SmartParking.PaymentService.API.Controllers;
+using SmartParking.PaymentService.API.Extensions;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.Integrations;
@@ -285,6 +286,7 @@ public class AdminPaymentIntegrationTests
                 services.AddEndpointsApiExplorer();
                 services.AddUserServiceJwtAuthentication(configuration);
                 services.AddAuthorization();
+                services.AddPaymentApiErrorResponses();
                 services.AddSingleton(Forbid<IMediator>(() => Interlocked.Increment(ref observed.Dispatch)));
                 services.AddSingleton(Forbid<IPaymentIntegrationSettings>(() => Interlocked.Increment(ref observed.Settings)));
                 services.AddSingleton(Forbid<IPaymentIntegrationHistoryRepository>(() => Interlocked.Increment(ref observed.History)));
@@ -300,6 +302,7 @@ public class AdminPaymentIntegrationTests
             .Configure(app =>
             {
                 app.UseRouting();
+                app.UsePaymentApiErrorResponses();
                 app.UseAuthentication();
                 app.UseAuthorization();
                 app.UseEndpoints(endpoints => endpoints.MapControllers());
@@ -440,6 +443,23 @@ public class AdminPaymentIntegrationTests
         Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
         Assert.Null(response.Content.Headers.ContentType);
         Assert.Equal(new[] { 0, 0, 0, 0 }, effects.Snapshot().Zip(before, (after, initial) => after - initial));
+    }
+
+    [Fact]
+    public async Task UnrelatedUnknownRoute_StillUsesPaymentErrorEnvelope_UnderRealPipeline()
+    {
+        using var rsa = RSA.Create(2048);
+        using var host = BuildAdminHost(rsa);
+        using var client = host.GetTestClient();
+
+        using var response = await client.GetAsync("/api/v1/payments/nonexistent-spark414-probe");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.False(body.GetProperty("success").GetBoolean());
+        Assert.Equal("NOT_FOUND", body.GetProperty("code").GetString());
+        Assert.Equal("NOT_FOUND", body.GetProperty("errorCode").GetString());
     }
 
     // ---------------------------------------------------------------------

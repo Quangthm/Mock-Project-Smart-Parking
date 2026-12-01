@@ -218,7 +218,9 @@ export function EffectivePolicyView() {
 
         {pairMismatch && (
           <p className="mt-2 text-xs" style={{ color: "var(--badge-warning-fg)" }}>
-            Select a parking site for this tenant, or reset to platform.
+            {tenantId && sites.length === 0
+              ? "No parking sites are available for the selected tenant. Choose another tenant or reset to platform."
+              : "Select a parking site for this tenant, or reset to platform."}
           </p>
         )}
 

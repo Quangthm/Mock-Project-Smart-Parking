@@ -181,6 +181,26 @@ describe("SPARK-340 PayOS-only MVP release", () => {
     expect(api.getPaymentIntegration).not.toHaveBeenCalled()
   })
 
+  it("shows explicit empty-tenant message and disables Evaluate when a tenant has no sites", async () => {
+    const user = userEvent.setup()
+    api.getAdminFacilityDirectory.mockResolvedValue({
+      tenants: [
+        ...directory.tenants,
+        { id: "tenant-empty", code: "EMPTY", name: "Empty Owner", status: "ACTIVE" },
+      ],
+      sites: directory.sites,
+    })
+
+    render(<EffectivePolicyView />)
+    await screen.findByRole("option", { name: "Empty Owner (EMPTY)" })
+
+    await user.selectOptions(screen.getByLabelText("Tenant (optional)"), "tenant-empty")
+    expect(screen.getByRole("button", { name: "Evaluate" }).hasAttribute("disabled")).toBe(true)
+    expect(
+      screen.getByText("No parking sites are available for the selected tenant. Choose another tenant or reset to platform."),
+    ).toBeDefined()
+  })
+
   it.each(["pending", "failed"])("keeps platform evaluation available when the directory is %s", async state => {
     if (state === "pending") api.getAdminFacilityDirectory.mockReturnValue(new Promise(() => {}))
     else api.getAdminFacilityDirectory.mockRejectedValue(new Error("Directory unavailable"))
