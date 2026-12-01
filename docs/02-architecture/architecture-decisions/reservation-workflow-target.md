@@ -4,6 +4,8 @@
 
 ## Current SPARK-273 status (2026-11-26)
 
+The [implementation register](../../05-project-management/decision-log/deferred-and-implementation-register.md#mvp-seed-production-follow-ups--28-november-2026) tracks the production follow-ups identified during the MVP seed rehearsal, including checkout prepayment, allocation and lifecycle writers.
+
 - Operations `OrderId` is nullable by design. Positive admission atomically commits `PENDING_PAYMENT`, concrete hold, exact H and durable order-creation intent; Payment creates the payable order independently. Operations may still report null `OrderId` after Payment creates the order and binds it only on authoritative successful settlement. Payment is the source of checkout readiness; `OrderId`/`HoldExpiresAt` alone are not readiness evidence.
 - Coverage binding and authoritative accepted commercial evidence are evaluated in the committed admission handler. Zero-deposit accepted evidence commits `CONFIRMED` immediately with no unpaid H; only specifically deferred subscription functionality remains pending. Coverage, tariff and policy revisions remain meaningful.
 - Checkpoint chronology: B4 retired the `ADMISSION` token path, C retired the remaining reservation-specific `CONFIRMATION` acquire/complete/abort token workflow, and D retired the remaining authorization and unpaid hold-expiry polling workers. HTTP slot metadata lookup and messaging-based interval-aware Facility eligibility remain.
@@ -118,3 +120,7 @@ States below describe the implemented contract. Zero-deposit accepted evidence c
 | Reservation | Paid hold expires, invalidation or cancellation prevents confirmation | Release/expire as applicable. The pre-T compatible reacquisition exception is for verified paid collections. Expired paid review/hold requires fresh review and a new request; zero-deposit confirmation creates no unpaid hold to expire. Late evidence reconciles without reviving a terminal claim. |
 
 Allocation, expiry, cancellation, arrival, actual parking, departure, final settlement, refunds and disputes use their existing owners and policies. Customer access stays Account-scoped. Gate association uses canonical plate and trusted evidence. Plate knowledge alone confers no reservation access.
+
+## Facility-failure reason visibility
+
+The [28 November amendment](../../05-project-management/decision-log/2026-11-28-mvp-decisions-amendment.md#d-facility-failure-visibility) requires existing authorized reservation detail/history or a supported notification to show the Operations-recorded outcome and reason. Eligibility, recovery and compensation continue under the approved reservation decisions. The read-projection gap is recorded in the implementation handoff.

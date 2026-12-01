@@ -154,7 +154,7 @@
 - **Connection authorization:** SignalR hub `/ws/parking-lots/{siteId}/layout` requires JWT Bearer. On connect:
   - Validate JWT (401 `UNAUTHENTICATED` if invalid/expired — never degrade to anonymous).
   - Resolve `AssignedLots` claim from token (list of site UUIDs the operator is assigned to).
-  - If `siteId ∉ AssignedLots` AND role lacks `SLOT_OVERRIDE` → reject connection with `403 OPERATOR_LOT_UNASSIGNED` (hub `OnConnectedAsync` throws `HubException` → client receives error, no events).
+  - Reject an operational subscription from an Operator without the required assignment for `siteId`. Apply fixed-role eligibility and tenant scope through the owning service.
 - **Group scoping:** server adds connection to group `site:{siteId}:operators`. Events are published only to that group. An operator connected to site A never receives events for site B.
 - **REST parity:** `GET /operational-layout` for operator without assignment returns `403 OPERATOR_LOT_UNASSIGNED` (TC-244-01). Same rule, same code.
 - **Token refresh:** on reconnect, client re-sends JWT; server re-evaluates scope. Scope changes (admin reassigns lots) take effect on next connect/reconnect; no mid-connection scope push required.
@@ -314,3 +314,7 @@ This section records two backward-compatible additions implemented on `feat/SPAR
 **Optional `serviceAvailability` block.** `OperationalLayoutProjection` gains an optional `serviceAvailability` object (state, `closedUntil`, `reason`, `activeWindows[]`). It is marked `[JsonIgnore(WhenWritingNull)]`, so a projection produced without the block serializes exactly as `v1.2.0` did — no new key, no shape change. Older clients ignore the property when present; newer clients use it to render the Operator Maintenance tab.
 
 **Operator emergency-restriction projection.** Active site-, floor/zone-, and single-bay emergency restrictions are projected onto the affected slots as `UNAVAILABLE` (mode `EMERGENCY`) or `MAINTENANCE` (mode `FORCED_MAINTENANCE`). The projection never rewrites `OCCUPIED`: a vehicle already parked stays `OCCUPIED` and must still be able to check out, so withdrawal from sale applies only to unoccupied capacity. Releasing a restriction restores the prior physical state; Operations reconciles conflicting future bookings separately.
+
+## Authorization amendment — 28 November
+
+Use the [fixed-role and resource-scope matrix](../../01-requirements/srs/permissions.md) for the target. Runtime flag checks described in earlier sections are legacy source evidence. Operational telemetry and actions retain site assignment, tenant isolation and owning-service guards.

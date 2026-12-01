@@ -16,10 +16,37 @@ public sealed class ReservationPolicyRepository(ReservationDbContext db) : IRese
         return rows.Select(ToRevision).ToArray();
     }
 
-    private static ReservationPolicyRevision ToRevision(OperationalPolicyRow row)
+    private static ReservationPolicyRevision ToRevision(OperationalPolicyRow row) => ToRevision(row, null);
+
+    private static Dictionary<string, PolicyBound> ReadBounds(OperationalPolicyRow row, IReadOnlySet<string> required)
+    {
+        var bounds = new Dictionary<string, PolicyBound>();
+        if (row.TenantId.HasValue || row.OverrideBounds is null) return bounds;
+        using var document = JsonDocument.Parse(row.OverrideBounds);
+        if (document.RootElement.ValueKind != JsonValueKind.Object) return bounds;
+        foreach (var key in required)
+        {
+            if (!document.RootElement.TryGetProperty(key, out var bound) || bound.ValueKind != JsonValueKind.Object) continue;
+            int? Read(string name)
+            {
+                foreach (var field in bound.EnumerateObject())
+                    if (string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                        field.Value.ValueKind == JsonValueKind.Number && field.Value.TryGetInt32(out var value)) return value;
+                return null;
+            }
+            if (Read("minimum") is int min && Read("maximum") is int max) bounds.Add(key, new(min, max));
+        }
+        return bounds;
+    }
+
+    internal static ReservationPolicyRevision ToRevision(OperationalPolicyRow row, IReadOnlySet<string>? required)
     {
         var values = new Dictionary<string, int>();
-        void Add(string key, int? value, int scale = 1) { if (value is { } v) values.Add(key, checked(v * scale)); }
+        void Add(string key, int? value, int scale = 1)
+        {
+            if (value is { } v && (required is null || required.Contains(key)))
+                values.Add(key, checked(v * scale));
+        }
         Add("RESERVATION_MIN_DURATION", row.MinReservationDurationMinutes);
         Add("RESERVATION_MAX_DURATION", row.MaxReservationDurationHours, 60);
         Add("MAX_ADVANCE_BOOKING", row.MaxAdvanceBookingDays, 1440);
@@ -34,7 +61,7 @@ public sealed class ReservationPolicyRepository(ReservationDbContext db) : IRese
         Add("RAPID_CANCELLATION_WINDOW", row.RapidCancellationWindowMinutes);
         Add("RAPID_CANCELLATION_RESTRICTION_DURATION", row.RapidCancellationRestrictionMinutes);
         Add("DAILY_CANCELLATION_LIMIT", row.DailyCancellationLimit);
-        var bounds = row.OverrideBounds is null ? new Dictionary<string, PolicyBound>() :
+        var bounds = required is not null ? ReadBounds(row, required) : row.OverrideBounds is null ? new Dictionary<string, PolicyBound>() :
             JsonSerializer.Deserialize<Dictionary<string, PolicyBound>>(row.OverrideBounds,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web))
                 ?? throw new ReservationPolicyUnavailableException("Policy bounds are invalid.");

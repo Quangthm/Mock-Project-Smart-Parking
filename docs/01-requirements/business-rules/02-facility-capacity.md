@@ -24,6 +24,8 @@ Report compatible category capacity, distinct unavailable units/claims, pending-
 
 `OCCUPIED` does not identify the reservation holder. A resource may be `OCCUPIED + RESERVED` or `OCCUPIED + PROTECTED` while the current occupant and reservation claimant are either the same Driver or different Drivers. Fulfillment requires authoritative session/allocation/reservation linkage. The earlier `100 total / 60 occupied / 20 protected / 5 pending payment / 10 backup = 5 available` illustration is valid only when those sets are mutually distinct; overlap is unioned before subtraction.
 
+For current named CAR inventory, count distinct generally available bays as G. Signed ordinary headroom is W = G - R - U. R counts each effective occupied bay once when an independent occupant leaves one or more successively protected entitlements unfulfilled. Fixed backup never offsets R. U counts independently admitted compatible vehicles whose consumption is still unrepresented. Correlate actual sessions, effective claims and scans across entry, location changes and verified departure. Preserve uncertainty for material conflicts even with G equal to zero. Interval compatibility and commercial quota remain independent. Each registered MVP slot belongs exclusively to CAR or MOTORCYCLE. Facility supplies temporal restrictions. Allocation owns reassignment or definitive release. An outstanding claim on an excluded bay can keep W unknown until resolution.
+
 **Trace:** FR-CAP-03/06; UC-RES-01
 
 ## BR-CAP-03
