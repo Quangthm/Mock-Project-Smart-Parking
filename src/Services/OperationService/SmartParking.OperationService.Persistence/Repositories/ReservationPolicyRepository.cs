@@ -418,12 +418,35 @@ public sealed class ReservationPolicyRepository(ReservationDbContext db, TimePro
     private static PostgresException? ResolvePostgres(Exception exception) =>
         exception as PostgresException ?? (exception as DbUpdateException)?.InnerException as PostgresException;
 
-    private static ReservationPolicyRevision ToRevision(OperationalPolicyRow row)
+    private static ReservationPolicyRevision ToRevision(OperationalPolicyRow row) => ToRevision(row, null);
+
+    private static Dictionary<string, PolicyBound> ReadBounds(OperationalPolicyRow row, IReadOnlySet<string> required)
+    {
+        var bounds = new Dictionary<string, PolicyBound>();
+        if (row.TenantId.HasValue || row.OverrideBounds is null) return bounds;
+        using var document = JsonDocument.Parse(row.OverrideBounds);
+        if (document.RootElement.ValueKind != JsonValueKind.Object) return bounds;
+        foreach (var key in required)
+        {
+            if (!document.RootElement.TryGetProperty(key, out var bound) || bound.ValueKind != JsonValueKind.Object) continue;
+            int? Read(string name)
+            {
+                foreach (var field in bound.EnumerateObject())
+                    if (string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                        field.Value.ValueKind == JsonValueKind.Number && field.Value.TryGetInt32(out var value)) return value;
+                return null;
+            }
+            if (Read("minimum") is int min && Read("maximum") is int max) bounds.Add(key, new(min, max));
+        }
+        return bounds;
+    }
+
+    internal static ReservationPolicyRevision ToRevision(OperationalPolicyRow row, IReadOnlySet<string>? required)
     {
         var values = new Dictionary<string, int>();
         void Add(string key, int? value, int scale = 1)
         {
-            if (value is not { } v) return;
+            if (value is not { } v || (required is not null && !required.Contains(key))) return;
             var scaled = (long)v * scale;
             if (scaled > int.MaxValue || scaled < 0)
                 throw new ReservationPolicyUnavailableException($"Policy {key} value {v} exceeds the supported range.");
@@ -443,7 +466,7 @@ public sealed class ReservationPolicyRepository(ReservationDbContext db, TimePro
         Add("RAPID_CANCELLATION_WINDOW", row.RapidCancellationWindowMinutes);
         Add("RAPID_CANCELLATION_RESTRICTION_DURATION", row.RapidCancellationRestrictionMinutes);
         Add("DAILY_CANCELLATION_LIMIT", row.DailyCancellationLimit);
-        var bounds = ToDomainBounds(row.OverrideBounds);
+        var bounds = required is not null ? ReadBounds(row, required) : ToDomainBounds(row.OverrideBounds);
         return new ReservationPolicyRevision(row.Id, row.Version, row.TenantId, row.SiteId, values, bounds,
             row.ArrivalLateToleranceEnabled, row.CancellationTimezone);
     }

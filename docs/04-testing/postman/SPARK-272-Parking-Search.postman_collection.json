@@ -1,0 +1,1327 @@
+{
+  "info": {
+    "_postman_id": "bedc0124-55c0-4f82-8d56-cb39227a69fa",
+    "name": "SPARK-272 Parking Search",
+    "description": "Run requests individually against a configured development stack. Fixture-specific cases need deliberate local setup described in the guide.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "item": [
+    {
+      "name": "01 Current CAR availability",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR",
+        "description": "Known positive or zero requires fresh complete evidence."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Interval CAR availability",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&startAt={{startAt}}&endAt={{endAt}}",
+        "description": "Use a future requested stay of at most 24 hours."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Radius and lot type",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&radiusKm={{radiusKm}}&lotType={{lotType}}",
+        "description": "All returned sites satisfy radius and lot type."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Positive availability only",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&availableOnly=true",
+        "description": "Every returned site has a fresh count above zero."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });",
+              "pm.test('Positive only', () => body.data.items.forEach(item => { pm.expect(item.availability.availableCount).to.be.above(0); pm.expect(item.fieldStatus.availability.freshness).to.eql('fresh'); }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Interval price range",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&startAt={{startAt}}&endAt={{endAt}}&minTotalVnd={{minTotalVnd}}&maxTotalVnd={{maxTotalVnd}}",
+        "description": "A returned item has an interval estimate in range."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Cursor first page",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&limit=1",
+        "description": "Copy data.nextCursor into the environment when nonnull."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });",
+              "if (body.data.nextCursor) pm.environment.set('cursor', body.data.nextCursor);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Cursor continuation",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&limit=1&cursor={{cursor}}",
+        "description": "Use the same coordinates and filters as request 06."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Published full site",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR",
+        "description": "Fixture needs a published site with complete evidence and zero available slots."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Published closed site",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR",
+        "description": "Fixture needs a currently published closure. Expect known zero and closed reason."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Unknown or incomplete",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR",
+        "description": "Fixture needs incomplete or indeterminate candidate evidence. Expect null count and unknown state."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Motorcycle catalogue and price",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=MOTORCYCLE",
+        "description": "Expect catalogue and applicable tariff, with null pooled availability."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });",
+              "pm.test('Pooled count unsupported', () => body.data.items.forEach(item => pm.expect(item.availability.availableCount).to.be.null));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 Quota limited interval",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&startAt={{startAt}}&endAt={{endAt}}",
+        "description": "Fixture needs active CAR quota below free named slots."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 Maintenance at stay end",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&startAt={{startAt}}&endAt={{endAt}}",
+        "description": "Fixture needs maintenance beginning exactly at endAt and an Operations buffer. Compare with SPARK-273 admission."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page contract', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); pm.expect(body.data.asOf).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Invalid radius",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&radiusKm=51",
+        "description": "Expect VALIDATION_FAILED and no owner dispatch."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(400));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Invalid input', () => pm.expect(body.code).to.eql('VALIDATION_FAILED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 Publication drift",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR",
+        "description": "Controlled fixture must change publication after catalogue read; expect SEARCH_CHANGED."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(409));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Publication change', () => pm.expect(body.code).to.eql('SEARCH_CHANGED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 Facility or Payment unavailable",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR",
+        "description": "Controlled owner outage or malformed evidence; expect sanitized DEPENDENCY_UNAVAILABLE."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(503));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Sanitized dependency failure', () => pm.expect(body.code).to.eql('DEPENDENCY_UNAVAILABLE'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "17 Partial facility name",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&keyword={{keyword}}",
+        "description": "Set keyword to a real published site-name fragment within the chosen radius."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18 Vietnamese accented keyword",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&keyword=B%E1%BA%BFn%20%C4%90%E1%BB%97",
+        "description": "Fixture: published facility name containing Bến Đỗ in radius; compare with request 19."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "19 Equivalent unaccented keyword",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&keyword=Ben%20Do",
+        "description": "Same fixture as request 18; compare returned site IDs."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20 Oversized keyword",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&keyword=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "description": "No fixture; trimmed keyword exceeds 100 characters."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(400));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Expected code', () => pm.expect(body.code).to.eql('VALIDATION_FAILED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "21 Current hourly price order",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&sort=price",
+        "description": "Fixture: at least two published sites with distinct fresh hourly tariffs; include genuine zero and unknown/stale cases when available."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "22 Interval total-price order",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&startAt={{startAt}}&endAt={{endAt}}&sort=price",
+        "description": "Fixture: future stay and distinct fresh total estimates; compare totals, not hourly tariffs."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "23 Availability order",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&sort=availability",
+        "description": "Fixture: sites with distinct fresh CAR counts, a known zero, and unknown/stale evidence."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "24 Price first page",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&sort=price&limit=1",
+        "description": "Needs at least two matching published sites; stores priceCursor when provided."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });",
+              "if (body.data.nextCursor) pm.environment.set('priceCursor', body.data.nextCursor);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "25 Price continuation",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&sort=price&limit=1&cursor={{priceCursor}}",
+        "description": "Repeat exact filters from request 24; requires its nonempty priceCursor."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "26 Availability first page",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&sort=availability&limit=1",
+        "description": "Needs at least two matching sites; stores availabilityCursor when provided."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });",
+              "if (body.data.nextCursor) pm.environment.set('availabilityCursor', body.data.nextCursor);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "27 Availability continuation",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&sort=availability&limit=1&cursor={{availabilityCursor}}",
+        "description": "Repeat exact filters from request 26; requires its nonempty availabilityCursor."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Search page', () => { pm.expect(body.data.items).to.be.an('array'); pm.expect(body.data).to.have.property('nextCursor'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "28 Changed sort with cursor",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&sort=distance&limit=1&cursor={{priceCursor}}",
+        "description": "Run request 24 first, then reuse its price cursor with changed sort."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(400));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Expected code', () => pm.expect(body.code).to.eql('INVALID_CURSOR'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "29 Latest historical location",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/me/discovery/last-booked-location",
+        "description": "Driver bearer token. Fixture: latest qualifying reservation at a currently published usable site.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driverBearerToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(true); pm.expect(body.traceId).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "30 Historical location without authentication",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/me/discovery/last-booked-location",
+        "description": "No token; expect authentication challenge.",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(401));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Expected code', () => pm.expect(body.code).to.eql('UNAUTHENTICATED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "31 Historical location wrong role",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/me/discovery/last-booked-location",
+        "description": "Use a valid token for a non-Driver role; no fixture reservation needed.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{wrongRoleBearerToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(403));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Expected code', () => pm.expect(body.code).to.eql('FORBIDDEN'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "32 Historical Facility unavailable",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{operationBaseUrl}}/api/me/discovery/last-booked-location",
+        "description": "Driver with qualifying booking; induce Facility dependency failure in isolated development stack.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{driverBearerToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Expected HTTP status', () => pm.response.to.have.status(503));",
+              "const body = pm.response.json();",
+              "pm.test('Safe envelope', () => { pm.expect(body.success).to.eql(false); pm.expect(body.traceId).to.be.a('string'); });",
+              "pm.test('Expected code', () => pm.expect(body.code).to.eql('OWNER_UNAVAILABLE'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "MVP · Preflight and identity",
+      "item": [
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000033",
+          "name": "33 Local service health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{healthBaseUrl}}/health",
+            "description": "Public. Repeat for the four configured local API URLs. A 200 confirms reachability."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000034",
+          "name": "34 Seed account password sign-in",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{userBaseUrl}}/api/auth/login",
+            "description": "Manual only. Use a seeded Driver, Owner or Operator email and a local secret password. Copy data.accessToken to the appropriate local role variable after completed authentication. Complete any challenge through the existing application.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fixtureEmail}}\",\n  \"password\": \"{{fixturePassword}}\",\n  \"turnstileToken\": \"{{turnstileToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = { email: pm.variables.get('fixtureEmail'), password: pm.variables.get('fixturePassword') };",
+                  "const token = pm.variables.get('turnstileToken');",
+                  "if (token) body.turnstileToken = token;",
+                  "pm.request.body.update(JSON.stringify(body));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Session or MFA challenge', () => {const body = pm.response.json(); pm.expect(body.success).to.eql(true); if (!body.mfaRequired) pm.expect(body.data.accessToken).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000035",
+          "name": "35 Registered vehicles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{userBaseUrl}}/api/vehicles",
+            "description": "Use the selected Driver token. Primary Drivers have three fixture CARs and Driver 06 has one.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.success).to.eql(true); pm.expect(body.data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MVP · Geography and interval baseline",
+      "item": [
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000036",
+          "name": "36 Seed geography and ranking matrix",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&radiusKm={{mvpRadiusKm}}&keyword=MVPSEED&sort={{mvpSort}}",
+            "description": "Public. Copy coordinates, radius and the expected ordered site codes from the manual guide. MVPSEED limits the test to this dataset."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.success).to.eql(true); const codes = ['01','02','03','04','05']; const sites = Object.fromEntries(codes.map(n => [pm.variables.get(`mvp${n}SiteId`), n])); pm.expect(body.data.items.map(item => sites[item.siteId])).to.eql(pm.variables.get('expectedMvpSites').split(',')); });",
+                  "if (pm.variables.get('verifyMvp02ProtectionAtT') === 'true') { pm.test('MVP-02 has headroom for 56 ordinary CAR walk-ins while its protected bay is empty', () => { const site = pm.response.json().data.items.find(item => item.siteId === pm.variables.get('mvp02SiteId')); pm.expect(site, 'include MVP-02 in the selected radius').to.exist; pm.expect(site.fieldStatus.availability.freshness).to.eql('fresh'); pm.expect(site.availability.availableCount).to.eql(56); }); }",
+                  "if (pm.variables.get('verifyMvp04HeadroomAtT') === 'true') { pm.test('MVP-04 independent unlocated CAR leaves 42 current headroom', () => { const site = pm.response.json().data.items.find(item => item.siteId === pm.variables.get('mvp04SiteId')); pm.expect(site).to.exist; pm.expect(site.fieldStatus.availability.freshness).to.eql('fresh'); pm.expect(site.availability.availableCount).to.eql(42); }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000037",
+          "name": "37 Five-site interval baseline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/parking-search?lat={{lat}}&lon={{lon}}&vehicleType=CAR&radiusKm=50&keyword=MVPSEED&startAt={{startAt}}&endAt={{endAt}}",
+            "description": "Public. Use the comparison origin and actual installed T+5h through T+6h. Compare counts to the offline table when the live schedule aligns with T."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data.items).to.have.lengthOf(5); body.data.items.forEach(item => pm.expect(item.availability.kind).to.eql('interval')); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MVP · Reservations and sessions",
+      "item": [
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000038",
+          "name": "38 Own reservation page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/me/reservations?pageSize=10",
+            "description": "Driver. Uses creation-time ordering. For continuation use 39 with the last row's createdAt and reservationId.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data).to.be.an('array'); pm.expect(body.data.length).to.be.at.most(10); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000039",
+          "name": "39 Own reservation continuation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/me/reservations?pageSize=10&before={{historyBefore}}&beforeId={{historyBeforeId}}",
+            "description": "Same Driver as 38. Both values come from the final item of 38. Clear them before switching accounts.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data).to.be.an('array'); pm.expect(body.data.map(x => x.reservationId)).not.to.include(pm.variables.get('historyBeforeId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000040",
+          "name": "40 Own reservation detail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/me/reservations/{{scenarioReservationId}}",
+            "description": "Use owning Driver. Defaults to Driver 01's zero reservation. Switch fixture and role together for replacement, mismatch, overstay or pending.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data.reservationId).to.eql(pm.variables.get('scenarioReservationId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000041",
+          "name": "41 Own current vehicle location",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/sessions/current/location",
+            "description": "Driver. Use Driver 05 for the mismatch. The response describes the Account-attributed session, not the unlocated walk-in.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data.sessionId).to.be.a('string'); pm.expect(body.data.location).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000042",
+          "name": "42 Assigned-site session history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/parking-sessions?siteId={{mvpSiteId}}",
+            "description": "Assigned Operator. Repeat per site. Compare linked and walk-in rows and the null location of the unlocated MVP-04 walk-in.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000043",
+          "name": "43 Assigned-site operator layout",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{facilityBaseUrl}}/api/parking-lots/{{mvpSiteId}}/operational-layout",
+            "description": "Assigned Operator. Use MVP-05 to compare the occupied scanned bay and the expected allocation. Read only.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data.slots).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MVP · Local financial reads and monthly coverage",
+      "item": [
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000044",
+          "name": "44 Monthly CAR offer",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/v1/sites/{{mvpSiteId}}/pass-offers?vehicleType=CAR",
+            "description": "Public. Verify the applicable monthly fixture price and availability-only terms."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data.offers).to.be.an('array'); pm.expect(body.data.yearlyBlockedByQ05).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000045",
+          "name": "45 Assigned-site monthly coverage",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{operationBaseUrl}}/api/checkout/monthly-coverage?siteId={{mvpSiteId}}&plateNumber={{coveragePlate}}",
+            "description": "Assigned Operator. Repeat with the covered pair or a wrong plate or wrong site with a correctly scoped Operator. Uses the real clock and the entitlement interval.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); const covered = pm.variables.get('expectedCovered') === 'true'; pm.expect(body.data.isCovered).to.eql(covered); pm.expect(body.data.amountDueVnd).to.eql(covered ? 0 : null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000046",
+          "name": "46 Own reservation order state",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{paymentBaseUrl}}/api/v1/payments/orders/{{scenarioOrderId}}/reservation",
+            "description": "Owning Driver. Local lookup only. Zero and positive settled orders are PAID. The pending order is PAYABLE until deadline then CLOSED.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data.state).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000047",
+          "name": "47 Settled invoice by order",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{paymentBaseUrl}}/api/v1/payments/orders/{{invoiceOrderId}}/invoice",
+            "description": "Use the owning Driver for the zero reservation or assigned MVP-01 Operator for the CASH walk-in. For the Operator variant, select its local token in this request.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.data.invoiceIdentity.invoiceId).to.eql(pm.variables.get('expectedInvoiceId')); pm.expect(body.data.financialStatus.isSettled).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000048",
+          "name": "48 Own invoice history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{paymentBaseUrl}}/api/v1/payments/invoices/my-history?pageNumber=1&pageSize=10",
+            "description": "Driver or customer with the supported Payment role. Driver 01 should see the zero receipt and monthly purchase invoice when using the seeded Account.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.items).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fdc27200-0fc4-5e10-8c00-000000000049",
+          "name": "49 Owner monthly pass revenue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{paymentBaseUrl}}/api/v1/payments/owners/lots/{{mvpSiteId}}/pass-revenue-summary?productType=MONTHLY",
+            "description": "Owning Owner with lot-management permission. Default MVP-01 synthetic monthly collections are 600000 VND.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerBearerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response contract', () => { const body = pm.response.json(); pm.expect(body.success).to.eql(true); pm.expect(body.data).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

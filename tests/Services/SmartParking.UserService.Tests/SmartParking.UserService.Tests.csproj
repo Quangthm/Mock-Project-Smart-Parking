@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="../SmartParking.OperationService.Tests/QuoteDatabaseFactAttribute.cs" Link="QuoteDatabaseFactAttribute.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Services\UserService\SmartParking.UserService.Application\SmartParking.UserService.Application.csproj" Aliases="global,UserApplication" />
