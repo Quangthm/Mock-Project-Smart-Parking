@@ -91,3 +91,42 @@ test('public outage stays failure without retry or private fallback', async () =
   const api = load({ fetch: async () => { calls++; return { ok: false, status: 503 }; } });
   await assert.rejects(api.status(), e => e.status === 503); assert.equal(calls, 1);
 });
+
+test('optional structured origin stays outside chat text and preserves retry identity', async () => {
+  const origin = { latitude: 10.123456, longitude: 105.654321, source: 'manual' };
+  const body = { clientMessageId: uuid, expectedRevision: 0, message: 'Which vehicles are supported?', origin };
+  const sent = [];
+  const api = load({ request: async (...args) => {
+    sent.push(args[2]);
+    assert.equal(args[0], `/conversations/${uuid}/messages`);
+    return { success: true, data: { state: 'completed' } };
+  } });
+  await api.send(uuid, body);
+  await api.send(uuid, body);
+  assert.equal(sent[0], body);
+  assert.equal(sent[1], body);
+  assert.equal(sent[0].message, 'Which vehicles are supported?');
+  assert.deepEqual(sent[0].origin, origin);
+});
+
+test('guest optional origin is sent as a field with no private auth or coordinates in URL', async () => {
+  const origin = { latitude: 10.123456, longitude: 105.654321, source: 'gps' };
+  const api = load({ fetch: async (url, options) => {
+    assert.equal(url, 'https://localhost:5075/api/assistant/guest/messages');
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.credentials, 'omit');
+    assert.deepEqual(JSON.parse(options.body), { requestId: uuid, message: 'Which vehicles are supported?', locale: 'en', origin });
+    return { ok: true, json: async () => ({ success: true, data: {} }) };
+  } });
+  await api.guest('Which vehicles are supported?', 'en', undefined, false, origin);
+});
+
+test('both surfaces reject nonfinite, out-of-range or unknown origin before network', () => {
+  const api = load();
+  for (const origin of [null, {}, { latitude: NaN, longitude: 0, source: 'gps' },
+    { latitude: 0, longitude: Infinity, source: 'manual' }, { latitude: 91, longitude: 0, source: 'gps' },
+    { latitude: 0, longitude: -181, source: 'history' }, { latitude: 0, longitude: 0, source: 'foreign' }]) {
+    assert.throws(() => api.send(uuid, { clientMessageId: uuid, expectedRevision: 0, message: 'FAQ', origin }), /INVALID_ASSISTANT_ORIGIN/);
+    assert.throws(() => api.guest('FAQ', 'en', undefined, false, origin), /INVALID_ASSISTANT_ORIGIN/);
+  }
+});
