@@ -9,6 +9,9 @@ namespace SmartParking.FacilityService.Infrastructure;
 public static class ReservationServiceAuthentication
 {
     public const string Scheme = "OperationsService";
+    public const string DiscoveryCandidates = "discovery:slot-candidates:read";
+    public const string DiscoverySiteLocation = "discovery:site-location:read";
+
     public static void AddReservationServiceAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
         var pem = configuration["ReservationIntegration:OperationsPublicKeyPem"];
@@ -46,10 +49,17 @@ public static class ReservationServiceAuthentication
             };
             // Unconfigured capability fails closed; no legacy key or user-token fallback.
         });
-        services.AddAuthorization(options => options.AddPolicy(Scheme, policy =>
+        services.AddAuthorization(options =>
+        {
+            AddPermission(Scheme, "reservation:facility-dependency");
+            AddPermission(DiscoveryCandidates, DiscoveryCandidates);
+            AddPermission(DiscoverySiteLocation, DiscoverySiteLocation);
+
+            void AddPermission(string policyName, string permission) => options.AddPolicy(policyName, policy =>
             policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser()
                 .RequireClaim("sub", "SmartParking.OperationService")
                 .RequireClaim("sender", "SmartParking.OperationService")
-                .RequireClaim("permission", "reservation:facility-dependency")));
+                .RequireClaim("permission", permission));
+        });
     }
 }
