@@ -1,5 +1,101 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 1 December 2026 — AV-E2c.2a isolated PostgreSQL verification
+
+**C02 passed.** A01 accepted the controlled implementation at its reported evidence level. A02 authorized this isolated PostgreSQL regression. A03 authorized the documentation update. The package now awaits architecture review and final Technical Lead acceptance. The earlier 75 HTTP cases and one history regression remain 76 distinct controlled passes. The 18 repeated HTTP evidence captures remain a subset. None of these ran again here.
+
+### Environment and execution
+
+Docker Desktop's local Linux engine used the previously recorded PostgreSQL 16 Alpine image by ID, `sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139`, with pulling disabled. The server reported PostgreSQL 16.15. Container `spark272-c02-8d93b193b2b2` had ID `e0bb2d8f5b6edc4e4e30d5689d23a65135c2e361c8671b23054706122b98deaa`. Docker assigned `127.0.0.1:60267` to container port 5432 and backed its data directory with tmpfs. Before applying SQL, the runner verified container identity and image, running state, tmpfs, loopback binding, TCP readiness and the database name `spark272_c02_8d93b193b2b2`. After schema and seed initialization the database held one platform policy and zero reservations, sessions, admission requests, allocations or structure holds.
+
+The following commands show the execution sequence. Variables stand for the recorded temporary identities above. The wrapper generated a disposable password in memory and set the password and test connection only in its process. The connection passed to the fixture specified the verified loopback port and database.
+
+```powershell
+docker --context desktop-linux run -d --pull=never --name $pgName --label "spark272.c02=$nonce" --tmpfs /var/lib/postgresql/data -p '127.0.0.1::5432' -e "POSTGRES_DB=$pgDb" -e POSTGRES_PASSWORD $imageId
+docker --context desktop-linux exec $pgId pg_isready -q -h 127.0.0.1 -p 5432 -U postgres -d $pgDb
+docker --context desktop-linux exec $pgId psql -X -A -t -q -v ON_ERROR_STOP=1 -U postgres -d $pgDb -c 'SELECT current_database()'
+foreach ($path in @('scripts/database/microservices/03b-reservation-operations-service-db.sql','scripts/database/seeds/03b-reservation-policy-defaults.sql')) {
+    Get-Content -Raw -Encoding UTF8 -LiteralPath $path | docker --context desktop-linux exec -i $pgId psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $pgDb
+}
+dotnet test tests/Services/SmartParking.UserService.Tests --filter "FullyQualifiedName~PublicCarCountUsesAcceptedProtectionAndKeepsEarlierStaysBookable" --logger "console;verbosity=detailed"
+docker --context desktop-linux rm -f -v $pgId
+```
+
+The nonempty process-scoped `SMARTPARK_QUOTE_TEST_DB` enabled `QuoteDatabaseFact`. The xUnit discovery and execution log named `ParkingSearchProtectionTests.PublicCarCountUsesAcceptedProtectionAndKeepsEarlierStaysBookable` and reported a pass in 9 seconds. Filtered discovery 1, selected 1, executed 1, passed 1, failed 0, skipped 0. Exit code 0. Restore/build emitted NU1900 vulnerability-metadata warnings. The sandbox initially denied Docker pipe access, and a tag lookup failed before the cached image was confirmed by its exact ID. Neither preflight event ran the regression.
+
+### Assertions and persisted evidence
+
+| Scenario | Observed public result |
+|---|---|
+| Complete current population, then accepted protection applies | Exact count 57, then 56 |
+| Earlier stay, adjacent zero-buffer stay, one-minute overlap | Exact counts 57, 57 and 56 respectively |
+| Independent occupation, then verified departure while Facility still reports occupied | Exact count 55, then 56 |
+| Remove accepted protection evidence on the named bay after departure | Current, exact null, minimum 56, lowerBound, reason null. Fresh/null field status. Non-null DB evaluation time matched both timestamp fields. The site appeared with and without the positive filter. |
+| Incomplete cohort / stale candidate evidence | Both returned current, null/null/unknown, null availability and Operations timestamps. The incomplete cohort had unknown/unknown field status and reason unknown. The stale case had stale/stale status and reason stale. Both positive-filter results were empty. |
+
+The controlled Facility owner supplied 57 eligible CAR IDs in one complete cohort. Before teardown, read-only SQL confirmed exactly one reservation, a confirmed CAR reservation with a named target and null accepted operational policy snapshot. There was one departed session, zero sessions without an exit, zero admission requests, zero allocations, zero structure holds, zero quota rows and two policy rows. This population fits the bounded fact reads. Only the named bay's protection was uncertain, so the other 56 establish the independent floor, `57 − 1 = 56`. Current policy cannot replace the missing accepted terms. In the separate incomplete-cohort control, the structural prerequisite for calling the database reader was absent, so no positive minimum could be certified.
+
+Operations used the real PostgreSQL reader, read-only repeatable-read transaction, database statement timestamp, canonical calculation and public HTTP serialization under TestServer. Facility and Payment replies came from the synthetic HTTP owner handler. The seven lifecycle assertions inspect the parsed exact field only. Their equal minimum and exact quality follow from the accepted mapper and controlled contract tests. This run directly asserted all six fields, source and field status for C02 and the controls. The existing diagnostics emit neither the response bodies nor the literal DB timestamp for this method. Raw JSON capture for each transition would require additional instrumentation. [Lifecycle and C02 assertions](../../../tests/Services/SmartParking.UserService.Tests/ParkingSearchProtectionTests.cs#L106) · [Six-field assertions](../../../tests/Services/SmartParking.UserService.Tests/SearchTestHost.cs#L77) · [DB observation](../../../src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs#L21)
+
+### Cleanup, scope and review
+
+The fixture leaves its rows in the disposable database. After the read-only inspection, cleanup verified the captured container's ID and name and removed that container. Its ID was absent on two checks. All 27 pre-existing container IDs/states and all 47 volume names matched the initial inventories. The wrapper's environment comparison reported false. A fresh process found both variables absent, and a scratch variable reproduced PowerShell converting an originally absent value into an empty process value during restoration. The wrapper had exited. No credentials or connection settings persisted.
+
+Entry and exit used `feature/SPARK-272-driver-view-parking-information-and-availability` at `a69d59d1e71f0370e1594fe7f5f05e190b2e05ca`, matching its origin tracking ref, 0 ahead/0 behind. Both inventories contained six unstaged tracked Markdown files, nine unstaged tracked C# files, three untracked Markdown files and zero staged files. This checkpoint updated only this session, the pending C02 paragraph in the public API document and active status/continuation wording in v0.10. The source, tests, English handoffs and historical annex were preserved.
+
+The December 4 demo stays on PR #122 exact-only/v2. The working-tree build uses the six-field response and v3. Real Facility evidence and .2b implementation, .2c Facility/frontend/Assistant/QA compatibility and activation, the private Operations endpoint, future-point W, D08 reconciliation, AV-24 occupation writers, AV-30.1 post-commit evaluation/refresh, motorcycle/pool availability and installed-service/manual acceptance each retain separate gates. No subsequent checkpoint was started.
+
+## 1 December 2026 — Controlled AV-E2c.2a implementation
+
+The Technical Lead accepted the v0.10 handoffs and distribution manifest at their recorded evidence levels. Current teammate instructions are in English. This supersedes the Vietnamese-language direction in the v0.10 continuation and earlier session entry. Vietnamese search and chatbot localization remain supported. The prior records and historical annex are retained.
+
+The approved Operations slice is implemented and verified in the working tree. It consumes canonical W/B, rechecks published closure and observation freshness at one delivery time, and uses confirmed capacity and quality in availability continuations. The official December 4 demo uses PR #122 exact-only/v2. Producer changes, consumer activation and D08/AV-30.1 remain separately gated.
+
+**Change inventory.** Modified the existing Operations `Availability.cs`, `ParkingSearchHandler.cs` and `DiscoveryCursors.cs`. Modified `ParkingSearchProtectionTests.cs`, `ParkingSearchEnhancementTests.cs`, `ParkingSearchHttpTests.cs`, `SearchTestCapacity.cs`, `SearchTestOwners.cs` and `SearchTestHost.cs` under `tests/Services/SmartParking.UserService.Tests/`. Updated the existing public API document and this active record. The earlier handoffs and governing record were preserved. No files were added or deleted by .2a. Branch and upstream remained at `a69d59d1e71f0370e1594fe7f5f05e190b2e05ca`. The initial six unstaged tracked Markdown edits and three untracked Markdown files became fifteen unstaged tracked edits and the same three untracked files.
+
+**Focused execution.** The HTTP run built the affected projects and passed all 75 selected cases. The independent history regression passed its single selected case. Both had zero failures and zero skips. One PostgreSQL case was explicitly excluded from the HTTP group. These are 76 distinct controlled cases. A further 18 passing executions repeated a subset solely to capture the requested serialized evidence after verbose console output was truncated.
+
+```powershell
+dotnet test tests/Services/SmartParking.UserService.Tests --filter '(FullyQualifiedName~ParkingSearchHttpTests|FullyQualifiedName~ParkingSearchEnhancementTests|FullyQualifiedName~ParkingSearchProtectionTests)&FullyQualifiedName!~PublicCarCountUsesAcceptedProtection' --logger 'console;verbosity=detailed'
+dotnet test tests/Services/SmartParking.OperationService.Tests --filter 'FullyQualifiedName~HistoricalLocationTests.HandlerReturnsOnlyLatestUsableSiteAndSkipsOwnerForEmptyHistory' --no-restore -m:1
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-build --no-restore --filter 'FullyQualifiedName~HistoricalLocationTests.HandlerReturnsOnlyLatestUsableSiteAndSkipsOwnerForEmptyHistory'
+dotnet test tests/Services/SmartParking.UserService.Tests --no-build --no-restore --filter 'FullyQualifiedName~ProjectsCanonicalMeasureAndFiltersConfirmedCapacity|FullyQualifiedName~CurrentClosureRechecksExactBoundaryAtDelivery|FullyQualifiedName~DeliveryWithdrawsExpiredDatabaseOrCandidateEvidence' --logger 'console;verbosity=detailed' | Select-String '^[ ]*\{"kind":|Total tests:|Passed:|Failed:|Skipped:|Test Run' | ForEach-Object { $_.Line }
+```
+
+The first sandboxed HTTP command exited during restore before executing tests. The same command completed with normal local build/testhost access. The history build succeeded with cached assets. Its sandboxed runner and the sandboxed JSON capture each timed out connecting to testhost before execution. Both no-build runs completed with normal local testhost access. NuGet reported NU1900 because vulnerability metadata was unavailable. Existing dependencies compiled. No database, broker, container or installed service was run.
+
+**Wire evidence.** These objects came from the controlled HTTP response body. Each test also checked the corresponding source timestamp and field status.
+
+```jsonl
+{"kind":"current","availableCount":49,"minimumAvailableCount":49,"countQuality":"exact","asOf":"2030-12-31T23:59:58+00:00","reason":null}
+{"kind":"current","availableCount":null,"minimumAvailableCount":48,"countQuality":"lowerBound","asOf":"2030-12-31T23:59:58+00:00","reason":null}
+{"kind":"interval","availableCount":null,"minimumAvailableCount":8,"countQuality":"lowerBound","asOf":"2030-12-31T23:59:58+00:00","reason":null}
+{"kind":"current","availableCount":0,"minimumAvailableCount":0,"countQuality":"exact","asOf":"2030-12-31T23:59:56+00:00","reason":"closed"}
+{"kind":"current","availableCount":null,"minimumAvailableCount":null,"countQuality":"unknown","asOf":"2030-12-31T23:59:56+00:00","reason":"stale"}
+```
+
+The last two examples exercise a fresh Facility closure and an expired closure observation. Both have null Operations provenance. The fresh closure has fresh/null field status. The expired closure has stale/stale status. Controlled checks also covered exact and minimum W flooring, interval B including zero, null DB calculations, stale DB and Facility evidence, original-stay boundaries, supported price during degradation, motorcycle, dependency errors and cancellation. Minimum 55 preceded exact 49 and minimum 48. An equal-rank quality change beyond page one invalidated the availability cursor. Price continuations respected filtered membership and distance kept its live keyset. A genuine v2 token, malformed token and mismatched query produced 400 INVALID_CURSOR, a matching five-minute-old token produced 409 CURSOR_EXPIRED, and catalogue/digest changes produced 409 SEARCH_CHANGED.
+
+**C02 pending.** The existing PostgreSQL fixture supplies 57 eligible CAR bays, one named claim with missing protection evidence after a verified departure, and no independent admission or allocation deduction. With the fixture’s applicable coverage, at most that named bay remains uncertain: the independent expected result is exact null, minimum 56, fresh lowerBound, included by the positive filter. The exact 57 → 56 → 55 → 56 lifecycle and earlier/adjacent/overlap expectations remain in the test. A separate incomplete-cohort control asserts unknown and exclusion. This test was compiled and explicitly excluded from execution. Next gate: Technical Lead review, followed by separately authorized isolated PostgreSQL verification. Real .2b structural evidence and .2c consumer/QA compatibility remain outstanding.
+
+## 1 December 2026 — v0.10 and owner handoffs ready for Lead review
+
+**Current checkpoint.** The confirmed v0.10 §§1–9 govern E2C2-D01–D09, C01–C03 and AV30-D01–D06. The Lead prioritized contract documentation and three Vietnamese owner handoffs. December 4 uses the merged exact-only API. The .2a implementation plan is approved as scoped; execution awaits the next Lead prompt after review of these handoffs. Earlier dated session entries retain their original evidence and status. [Decisions v0.10](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.10.md) · [Public API by release](../../../docs/03-design/api/SPARK-272-parking-search.md)
+
+| Owner | Deliverable and next evidence |
+|---|---|
+| Facility | Validate exclusive CAR membership, complete/partial populations, current validity and original-stay semantics against the shared 404A selected-slot predicate. Identify SPARK-403 fact scope/identity and actual SPARK-409 refresh callers. Exact .2b producer/consumer implementation and AV-22 transport remain separately gated. [Vietnamese Facility handoff](../../../docs/05-project-management/handoffs/SPARK-244-PR105-Facility-3D-Architecture-Handoff.md) · [Amended AV-E2b contract](../../../docs/05-project-management/handoffs/SPARK-272-AV-E2b-facility-operations-consumption-contract.md) |
+| Frontend | Deliver approved exact-only discovery and the shared D12 entry by genuine siteId. Prepare AV-29 labels and validation cases. Identify authorized Operator/3D callbacks and any missing Driver subscription. [Vietnamese frontend handoff](../../../docs/05-project-management/handoffs/SPARK-276-discovery-frontend.md) · [Approved D12](../../../docs/05-project-management/handoffs/2026-12-01-D12-shared-booking-entry-frontend-handoff.md) |
+| Assistant | Continue Q1–Q5/C-D14/C-D15 Driver-first demo work. Identify the minimum-only validator/card changes for .2c, preserving D13, ordering, locale and D12. [Vietnamese chatbot handoff](../../../docs/05-project-management/handoffs/2026-12-01-chatbot-demo-implementation-handoff.md) · [Architecture v1.1](../../../docs/05-project-management/handoffs/SPARK-272-AI-Chatbot-Architecture-Handoff-v1.1.md) |
+
+**Provenance.** Read-only inspection found local `feature/SPARK-272-driver-view-parking-information-and-availability` and its origin upstream at `a69d59d1e71f0370e1594fe7f5f05e190b2e05ca`, 0 ahead/0 behind. Official GitHub develop and `origin/develop` are `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` (PR #122 merged). Local HEAD is one commit behind with identical tree `dc50d21ec6ae81db7cbb2473a572ffff4141870e`. On entry the index and tracked worktree were clean. The confirmed v0.10, December 1 D12 and chatbot demo handoffs were already untracked at their intended paths. PR #103 is open/draft at `e44aa655b6a881de15ea4460dcf84f81cc93bb40`; #105 closed unmerged at `2df801ae27601e48bd2fc20aa87bd40237d49af0`. The Facility review and nine external revised plans record earlier baselines. [PR #122](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/122) · [PR #103](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/103) · [PR #105](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/105)
+
+**Evidence.** .1a correction `cc35d493` and .1b `b24f64e5` retain their accepted source reviews. Prior agent reports recorded 183 distinct controlled passes, then 23 distinct isolated PostgreSQL cases / 25 passing executions with zero failures or skips. Combined delivery and MR-I01 retain their recorded levels below. This checkpoint checked documents, source paths, PR metadata and historical-annex identity. No application, PostgreSQL, broker, Postman or UI tests ran. Real producer/consumer readiness, installed configuration and manual acceptance remain open.
+
+**Next Operations prompt.** Implement only `Availability.cs`, `ParkingSearchHandler.cs` and `DiscoveryCursors.cs` in their reviewed Operations projects, the six existing files in `tests/Services/SmartParking.UserService.Tests/` (`ParkingSearchProtectionTests.cs`, `ParkingSearchEnhancementTests.cs`, `ParkingSearchHttpTests.cs`, `SearchTestCapacity.cs`, `SearchTestOwners.cs`, `SearchTestHost.cs`) and the existing parking-search API document if alignment is needed. C01 limits the clock correction to known published windows and evidence freshness. C02 expects fresh exact null / minimum 56 / lowerBound with positive-filter inclusion in the 57-bay missing-protection fixture, plus a genuine unknown control. This is source-derived and awaits a separately approved PostgreSQL execution. C03 limits work to the controlled change and focused checks. No Git operation, infrastructure run or activation accompanies this scope.
+
+**Later integration.** .2c requires actual Facility, Operations, FE, Assistant and QA compatibility. D08/AV-30.1 separately needs the durable consumer, commit/no-op boundary, affected current scope and supported invalidation after bounded canonical evaluation. Advisory failure cannot reverse reconciliation or repeat financial effects. Private AV-22, physical writers and future-point W retain their own gates.
+
 ## 30 November 2026 — PR #122 final integration verification
 
 The Lead accepted MR-S01, MR-PMIN and MR-PH at independently reviewed `23c7b507d96a825b5a85ddf052d9a13af9fc666f`. M01 retains the accumulated scope, including SPARK-392, seeds and documentation. Under revised M02, availability consumes valid persisted policy through existing provisioning. The publication defect remains open with the teammate named in the accepted [Owner policy handoff](../../../docs/05-project-management/handoffs/SPARK-272-owner-policy-consistency-handoff.md). Accepted combined evidence includes both builds, 124 .NET cases, 33 frontend cases, four setup groups, the fixed-time offline preview (131 reservations, 113 sessions), and eight seed caller checks.

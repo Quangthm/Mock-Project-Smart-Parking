@@ -1,5 +1,51 @@
 # SPARK-244 / SPARK-272 — Facility and 3D architecture alignment handoff
 
+## Facility handoff · 1 December 2026
+
+**First response requested.** Which CAR bays can Facility prove belong to each site, how complete is that membership, and for what period is eligibility valid? Operations needs this 407-A2 evidence before the owners finalize .2b. PR #122 merged into develop at `27053eab`. PR #105 closed unmerged on 1 December at `2df801ae`. The review below records the findings of 29 November. The 4 December demo publishes exact counts only. [Architecture v0.10, §§1–9](../decision-log/SPARK-272-Architecture-Decisions-v0.10.md) · [30 November AV-E2b amendment, §0](SPARK-272-AV-E2b-facility-operations-consumption-contract.md) · [PR #105 status](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/105)
+
+### 407-A2 · Structural evidence for public search
+
+Facility verifies registered infrastructure, each ID’s tenant and site, exclusive vehicle category, hierarchy, eligibility, maintenance and emergency restrictions, administrative retirement, fixed backup status and publication version. Operations owns admitted vehicle records, parking sessions, actual locations, moves and departures, reservations, allocations, commercial commitments and G/W/B calculations. A parked vehicle can therefore occupy a backup bay, a newly restricted bay or a bay removed from the catalogue.
+
+Keep the **Operations → Facility** direction, `POST /internal/discovery/v1/slot-candidates:read`, the Operations JWT with `discovery:slot-candidates:read`, site/configuration pairs, CAR, `at` and the paired UTC `startAt/endAt`. Retain the `data{asOf,at,startAt,endAt,items}` envelope. Both owners should reconcile this response shape with their sources before requesting implementation approval.
+
+| Per-site field | Evidence required |
+|---|---|
+| `siteId`, `tenantId`, `configurationVersion` | Match the effective publication and actual tenant and site. Check for duplicate IDs, incorrect site or tenant assignments and publication changes. |
+| `registeredMembershipComplete` | Use `true` when the list covers every registered **CAR-only** ID at the site, including restricted and backup bays. A complete list can be empty or contain bays with unknown eligibility. With `false`, each returned ID still requires independent evidence. |
+| `eligibilityValidFrom`, `eligibilityValidUntil` | For current reads, derive a half-open interval from the structural observation and known change boundaries. Two nulls mean there is no usable certificate. The interval must cover both database evaluation and the time the current result is served. For interval reads, both fields are null and eligibility applies throughout `[S,E)`. |
+| `slots[{slotId,eligible,fixedBackup}]` | Verify each ID’s scope and exclusive CAR category. Both Boolean fields must be present and may be null when unknown. Bays with `eligible=false` or `fixedBackup=true` remain registered members. Distinguish explicit null, a missing field and false. |
+
+All site and slot fields must appear on the wire. A missing validity boundary, only one non-null boundary, or an empty or reversed interval is a contract error. For current reads, use the earliest relevant change boundary that existing data can prove. Return two nulls if evidence is insufficient. For interval reads, Operations records completeness for the requested stay. That certificate cannot establish completeness at a separate instant. A subset may support a minimum or leave availability unknown, depending on independent Operations evidence, including obligations outside the ordinary bay list.
+
+For example, if 50 CAR IDs are verified and one has unknown eligibility, return all 50 with the completeness flag set and null eligibility for that bay. For a trustworthy subset, set the flag to false and return only proven rows. Operations evaluates this evidence once alongside its sessions, obligations and quota. A truncated list, conflicting IDs or mixed CAR/motorcycle declarations cannot establish a valid subset. Remove `physicalState`, per-bay update age, occupied-set matching and the occupancy watermark from the target contract. Facility camera feeds, model colors and caches cannot establish availability counts.
+
+Retain 1–100 sites per request, the 32 KiB request limit and the batch limit of 2,048 bays **examined**, including incompatible bays. The 2,049th row fails the whole batch. Preserve catalogue and scope errors and the deadline. Measure the largest JSON response for the new shape against the Operations client’s **512 KiB** limit. A truncated prefix grants no capacity. The validity interval describes known events at the snapshot. Facility may commit a new change immediately afterward. Avoid repeated queries or a new mechanism to discover every time boundary.
+
+**404A dependency.** `DiscoverySlotCandidateReader` currently maps unknown eligibility to `Complete=false`. `SlotEligibilitySql.Decision` is shared with `ReservationSlotReader`, and the current CAR compatibility check can accept mixed-category rows. Reconcile category declarations, ancestors, backup, maintenance windows, emergency restrictions and independent administrative state. Demonstrate selected-slot and discovery results before removing physical-state overrides and restoration in 404A. Maintenance starting at 11:00 permits a [09:00,11:00) stay. A 10:59 start overlaps it. Operations applies the commercial buffer to 11:15 exactly once. [Facility reader](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/DiscoverySlotCandidateReader.cs) · [Shared predicate](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/SlotEligibilitySql.cs) · [Selected-slot reader](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/ReservationSlotReader.cs)
+
+### SPARK-403 / D08 / SPARK-409 · From infrastructure changes to view refresh
+
+1. Facility authorizes the change and commits it, its audit record and a durable fact in one local transaction. Publish the fact after commit through the existing broker/outbox, including future-effective schedules. Identify the change, tenant/site, revision/order, IDs actually affected (including removed or moved members), effective times, corrections and cancellations. The Facility operation completes at local commit without waiting for an Operations ACK.
+2. Operations handles duplicate facts by the same identity, reconciles entitlements and obligations under its guard, and commits the result or records a successfully processed business no-op. It then recalculates **current** availability once for each whole affected, supported site/category, using the canonical reader and sufficiently fresh structural evidence. Perform necessary owner reads outside write locks and transactions. Adding a bay triggers this step even when there are no reservations.
+3. Operations sends a scoped refresh hint through the supported SignalR path. For example, W was 40 and a new restriction blocks five empty ordinary bays. The browser may still receive 40. With all other evidence unchanged, canonical evaluation after reconciliation yields W=35, then the authorized view reads again. Do not subtract the event delta to derive 35. Preserve actual parking sessions. Neither physical clearance nor Payment completion is a prerequisite.
+4. If advisory evaluation fails, preserve the reconciliation commit, record the degradation and emit a hint where possible. Never repeat cancellation, revocation or refund effects. The mandatory fact is independent of the optional UI hint. Under F-D08 Option A, retain the existing Facility hint path for actual callers. Replace the round-trip relay for Operations-origin changes only after demonstrating equivalent behavior. D08/AV-30.1 requires a separate plan for commit/ack, duplicate processing and delivery. Do not introduce a worker, polling, distributed lock, precomputed results store or full-result push.
+
+### AV-22 · Operator view and 3D model
+
+In the **Facility → Operations** direction, the proposed private route is `POST /internal/discovery/v1/resource-availability:read`. Facility checks the Operator’s site authorization, obtains registered structural evidence and model/mapping, then makes **one** bounded read for the selected site, category and time. Join by real SlotId and matching revision. The floor/zone display set is independent of the whole-site calculation set. Keep actual occupancy, protection, restrictions, backup and forecast overlays distinct. If revisions differ or Operations fails, retain authorized geometry and show unknown data. Public aggregates require no Operator asset or mapping. AV-22 transport, permissions, integration and activation require separate approval.
+
+### Scope and response to the Technical Lead
+
+Review 407-A2, reconcile 404A and prepare input/output examples now. Under F-D01–F-D10, revalidate the baseline of each package. Isolate independent fixes 394/395 and take 399 only if evidence supports it. Keep 403 (fact), 406 (time boundaries), 405 (owner-local commit), 407-A1/A3 (authorization/model), 404B (legacy occupancy retirement), 407-B/C and 409 at their assigned checkpoints. Package 408/motorcycle, future-point W, AV-24 and Payment have separate owners or gates. Implement a package only under its own Lead authorization.
+
+**Please return** the SHA and branch, file paths and symbols, and a JSON example for each case: complete membership (including empty), one unknown bay, a proven subset, incorrect scope and overflow. Identify the sources for CAR exclusivity, completeness and backup, how both validity boundaries are derived, and the selected-slot result at the maintenance boundary. Include the measured maximum response size or mark it unmeasured. For 403/409, identify the publisher/outbox, fact scope, commit/ack, consumer, broadcaster, authorized group and actual FE callback. Identify missing paths, planned checks, executed results and work awaiting Lead approval. Cross-service acceptance requires results from the real producer and Operations consumer.
+
+---
+
+## Review record · 29 November 2026
+
 **Date:** 29 November 2026  
 **From:** SmartParking technical lead — Operations / reservation / allocation / availability owner  
 **To:** FacilityService and 3D operational projection owner  
