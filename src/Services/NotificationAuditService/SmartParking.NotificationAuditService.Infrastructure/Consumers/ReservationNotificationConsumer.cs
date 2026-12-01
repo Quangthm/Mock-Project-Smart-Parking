@@ -1,12 +1,12 @@
 using MassTransit;
 using MediatR;
 using Microsoft.Extensions.Logging;
-using SmartParking.NotificationAuditService.Application.Contracts.Notifications;
 using SmartParking.NotificationAuditService.Application.Usecase.Notifications.Commands.ProcessReservationNotification;
+using SmartParking.OperationService.Application.Reservations;
 
 namespace SmartParking.NotificationAuditService.Infrastructure.Consumers;
 
-public class ReservationNotificationConsumer : IConsumer<ReservationConfirmedNotificationEvent>
+public class ReservationNotificationConsumer : IConsumer<ReservationConfirmedV1>
 {
     private readonly IMediator _mediator;
     private readonly ILogger<ReservationNotificationConsumer> _logger;
@@ -19,27 +19,26 @@ public class ReservationNotificationConsumer : IConsumer<ReservationConfirmedNot
         _logger = logger;
     }
 
-    public async Task Consume(ConsumeContext<ReservationConfirmedNotificationEvent> context)
+    public async Task Consume(ConsumeContext<ReservationConfirmedV1> context)
     {
         var message = context.Message;
 
         _logger.LogInformation(
-            "Consuming reservation notification event {EventId} for reservation {ReservationId}, recipient {DriverId}.",
+            "Consuming ReservationConfirmedV1 event {EventId} for reservation {ReservationId}, account {AccountId}, user {UserId}.",
             message.EventId,
             message.ReservationId,
-            message.DriverId);
+            message.AccountId,
+            message.UserId);
 
         var command = new ProcessReservationNotificationCommand
         {
             EventId = message.EventId,
             ReservationId = message.ReservationId,
-            DriverId = message.DriverId,
+            AccountId = message.AccountId,
+            UserId = message.UserId,
+            TenantId = message.TenantId,
             SiteId = message.SiteId,
-            SiteName = message.SiteName,
-            SlotCode = message.SlotCode,
-            StartTime = message.StartTime,
-            EndTime = message.EndTime,
-            OccurredAt = message.OccurredAt
+            OccurredAt = message.ConfirmedAt
         };
 
         var result = await _mediator.Send(command, context.CancellationToken);

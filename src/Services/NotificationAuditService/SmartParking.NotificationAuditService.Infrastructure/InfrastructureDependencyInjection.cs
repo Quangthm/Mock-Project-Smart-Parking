@@ -1,11 +1,14 @@
 using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SmartParking.NotificationAuditService.Application.Common.Interfaces.Ports;
 using SmartParking.NotificationAuditService.Infrastructure.Adapters.Delivery;
+using SmartParking.NotificationAuditService.Infrastructure.Adapters.Outbound;
 using SmartParking.NotificationAuditService.Infrastructure.Consumers;
 using SmartParking.NotificationAuditService.Infrastructure.Options;
 using SmartParking.NotificationAuditService.Infrastructure.Security;
+using SmartParking.OperationService.Application.Reservations;
 using SmartParking.PaymentService.Domain.Events;
 
 namespace SmartParking.NotificationAuditService.Infrastructure;
@@ -20,6 +23,24 @@ public static class InfrastructureDependencyInjection
         services.Configure<JwtValidationOptions>(configuration.GetSection(JwtValidationOptions.SectionName));
         services.AddHttpClient(JwksSigningKeyProvider.HttpClientName);
         services.AddSingleton<IJwksSigningKeyProvider, JwksSigningKeyProvider>();
+
+        var userServiceBaseUrl = configuration["Services:User"] ?? "http://localhost:5035/";
+        var internalServiceKey = configuration["Services:Key"];
+        services.AddHttpClient("UserServiceClient", client =>
+        {
+            client.BaseAddress = new Uri(userServiceBaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+
+        services.AddScoped<IUserIdentityLookupPort>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            var logger = provider.GetRequiredService<ILogger<UserIdentityHttpAdapter>>();
+            return new UserIdentityHttpAdapter(
+                factory.CreateClient("UserServiceClient"),
+                logger,
+                internalServiceKey);
+        });
 
         // Delivery Adapters (Local Fixtures) & Dispatcher
         services.AddScoped<INotificationChannelAdapter, InAppDeliveryAdapter>();
@@ -54,6 +75,18 @@ public static class InfrastructureDependencyInjection
                         e.ConfigureConsumer<PaymentNotificationConsumer>(context);
                     });
 
+                    cfg.ReceiveEndpoint("notification-audit-service.reservation-confirmed", e =>
+                    {
+                        e.PrefetchCount = 32;
+                        e.ConcurrentMessageLimit = 16;
+                        e.UseMessageRetry(r => r.Intervals(
+                            TimeSpan.FromSeconds(2),
+                            TimeSpan.FromSeconds(5),
+                            TimeSpan.FromSeconds(10)));
+
+                        e.ConfigureConsumer<ReservationNotificationConsumer>(context);
+                    });
+
                     cfg.ConfigureEndpoints(context);
                 });
             }
@@ -70,6 +103,11 @@ public static class InfrastructureDependencyInjection
                         h.Password(options.Password);
                     });
 
+                    cfg.Message<PaymentSucceededV1>(message =>
+                        message.SetEntityName("smartpark.payment.payment-succeeded.v1"));
+                    cfg.Message<ReservationConfirmedV1>(message =>
+                        message.SetEntityName("smartpark.operations.reservation-confirmed.v1"));
+
                     cfg.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(1)));
 
                     cfg.ReceiveEndpoint("notification-audit-service.payment-succeeded", e =>
@@ -81,13 +119,35 @@ public static class InfrastructureDependencyInjection
                             TimeSpan.FromSeconds(5),
                             TimeSpan.FromSeconds(10)));
 
-                        e.Bind("payment.payment-succeeded", b =>
+                        e.ConfigureConsumeTopology = false;
+                        e.Bind("smartpark.payment.payment-succeeded.v1", b =>
                         {
-                            b.ExchangeType = "topic";
+                            b.ExchangeType = "fanout";
+                            b.Durable = true;
+                            b.AutoDelete = false;
                         });
-                        e.Bind<PaymentSucceededV1>();
 
                         e.ConfigureConsumer<PaymentNotificationConsumer>(context);
+                    });
+
+                    cfg.ReceiveEndpoint("notification-audit-service.reservation-confirmed", e =>
+                    {
+                        e.PrefetchCount = 32;
+                        e.ConcurrentMessageLimit = 16;
+                        e.UseMessageRetry(r => r.Intervals(
+                            TimeSpan.FromSeconds(2),
+                            TimeSpan.FromSeconds(5),
+                            TimeSpan.FromSeconds(10)));
+
+                        e.ConfigureConsumeTopology = false;
+                        e.Bind("smartpark.operations.reservation-confirmed.v1", b =>
+                        {
+                            b.ExchangeType = "fanout";
+                            b.Durable = true;
+                            b.AutoDelete = false;
+                        });
+
+                        e.ConfigureConsumer<ReservationNotificationConsumer>(context);
                     });
 
                     cfg.ConfigureEndpoints(context);
