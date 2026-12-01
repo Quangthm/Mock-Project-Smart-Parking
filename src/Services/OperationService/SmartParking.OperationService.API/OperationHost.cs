@@ -5,6 +5,7 @@ using SmartParking.OperationService.API.Controllers;
 using SmartParking.OperationService.API.Hubs;
 using SmartParking.OperationService.API.Middleware;
 using SmartParking.OperationService.API.Realtime;
+using SmartParking.OperationService.API.ResourceAvailability;
 using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Infrastructure;
 using SmartParking.OperationService.Infrastructure.Authentication;
@@ -80,6 +81,9 @@ public static class OperationHost
                 });
         }
         builder.Services.AddPassPlanServiceAuthentication(builder.Configuration);
+        var availability = ResourceAvailabilityOptions.Load(builder.Configuration);
+        builder.Services.AddSingleton(availability);
+        builder.Services.AddFacilityDiscovery(availability);
         builder.Services.AddSingleton<IReservationProgressRelay, ReservationProgressRelay>();
         builder.Services.AddReservationMessaging(builder.Configuration);
         builder.Services.AddExceptionHandler<ReservationExceptionHandler>();
@@ -121,6 +125,8 @@ public static class OperationHost
             if (origins.Length > 0) policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
         }));
         var app = builder.Build();
+        app.Use(ResourceAvailabilityGuard.RecordEntry);
+        app.UseRouting();
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
         app.UseCors();
         ApiErrors.Use(app);
@@ -138,11 +144,13 @@ public static class OperationHost
             }
             await next(context);
         });
+        app.UseMiddleware<ResourceAvailabilityGuard>();
         app.UseMiddleware<InternalServiceKeyMiddleware>();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
         app.MapParkingSearch();
+        ResourceAvailabilityEndpoint.Map(app);
         if (admissionEnabled)
             app.MapHub<ReservationProgressHub>("/hubs/reservation-progress", options =>
                 options.CloseOnAuthenticationExpiration = true);
