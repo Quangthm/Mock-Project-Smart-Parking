@@ -2,6 +2,11 @@ import { request } from "./authApi"
 
 const operationsUrl = import.meta.env.VITE_RESERVATION_API_BASE_URL ?? "http://localhost:5055"
 const paymentUrl = import.meta.env.VITE_PAYMENT_API_BASE_URL ?? "http://localhost:5065"
+const demoLotSiteId = "b0000000-0000-4000-8000-000000000001"
+
+export function resolvePassServiceSiteId(siteId: string) {
+  return siteId === "lot-001" ? demoLotSiteId : siteId
+}
 
 export const passVehicleTypes = ["CAR", "MOTORCYCLE", "OVERSIZED"] as const
 export type PassVehicleType = typeof passVehicleTypes[number]
@@ -75,5 +80,8 @@ export const passPlansApi = {
       refundPolicy: { voluntaryBeforeStartPercent: 100, voluntaryInPeriodPercent: 50, facilityClosurePercent: 100, roundingMode: "HALF_UP_THOUSAND" },
     }, key),
   offers: (siteId: string) =>
-    call<{ offers: PassOffer[]; yearlyBlockedByQ05: boolean }>(operationsUrl, `/sites/${encodeURIComponent(siteId)}/pass-offers`),
+    call<{ offers: PassOffer[]; yearlyBlockedByQ05: boolean }>(
+      operationsUrl,
+      `/sites/${encodeURIComponent(resolvePassServiceSiteId(siteId))}/pass-offers`,
+    ),
 }

@@ -10,5 +10,6 @@ public sealed record PassVehicleBinding(
 
 public interface IPassVehicleOwner
 {
+    Task<IReadOnlyList<PassRegisteredVehicle>> ListOwnVehiclesAsync(CancellationToken ct);
     Task<PassVehicleBinding> ResolveForPassAsync(Guid accountId, Guid vehicleId, CancellationToken ct);
 }

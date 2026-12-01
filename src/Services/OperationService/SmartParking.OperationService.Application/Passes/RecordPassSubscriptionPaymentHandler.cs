@@ -39,9 +39,11 @@ public sealed class RecordPassSubscriptionPaymentHandler(
             return;
         }
 
-        using var snapshot = JsonDocument.Parse(request.PlanSnapshotJson);
-        var timeZoneId = snapshot.RootElement.GetProperty("timeZoneId").GetString();
-        if (string.IsNullOrWhiteSpace(timeZoneId)) return;
+        var snapshot = JsonSerializer.Deserialize<PassPlanSnapshot>(request.PlanSnapshotJson)
+            ?? throw new JsonException("The pass plan snapshot is missing.");
+        var timeZoneId = snapshot.TimeZoneId;
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+            throw new JsonException("The pass plan snapshot time zone is missing.");
         var activatedAt = clock.GetUtcNow();
         if (request.PaymentOrderExpiresAt is null) return;
         if (request.State == "EXPIRED" || command.PaidAt >= request.PaymentOrderExpiresAt || activatedAt >= request.PaymentOrderExpiresAt)

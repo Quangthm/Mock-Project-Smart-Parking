@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { getSessionGeneration } from "../../../lib/authApi"
-import { passPlansApi, type PassOffer, type PassVehicleType } from "../../../lib/passPlansApi"
-import { passSubscriptionsApi, type PassSubscriptionStatus } from "../../../lib/passSubscriptionsApi"
+import { passPlansApi, resolvePassServiceSiteId, type PassOffer, type PassVehicleType } from "../../../lib/passPlansApi"
+import { findBlockingPassSubscription, passSubscriptionsApi, type PassSubscriptionStatus, type PassSubscriptionSummary } from "../../../lib/passSubscriptionsApi"
 import { vehiclesApi, type RegisteredVehicle, formatVietnamesePlate } from "../../../lib/vehiclesApi"
 import { Modal } from "../../../components/ui/Modal"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
@@ -28,10 +28,12 @@ export function PassOffersDialog({ siteId, name, address, onClose }: {
 function PassOffers({ siteId }: { siteId: string }) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof passPlansApi.offers>> | null>(null)
   const [vehicles, setVehicles] = useState<RegisteredVehicle[] | null>(null)
+  const [subscriptions, setSubscriptions] = useState<PassSubscriptionSummary[] | null>(null)
   const [selectedVehicleId, setSelectedVehicleId] = useState("")
   const [error, setError] = useState("")
   const [purchaseError, setPurchaseError] = useState("")
   const [purchaseBusy, setPurchaseBusy] = useState(false)
+  const [resumeBusy, setResumeBusy] = useState(false)
   const [subscription, setSubscription] = useState<PassSubscriptionStatus | null>(null)
   const [retry, setRetry] = useState(0)
 
@@ -39,15 +41,16 @@ function PassOffers({ siteId }: { siteId: string }) {
     let active = true
     const generation = getSessionGeneration()
     const current = () => active && generation === getSessionGeneration()
-    void Promise.all([passPlansApi.offers(siteId), vehiclesApi.list()])
-      .then(([offers, registeredVehicles]) => {
+    void Promise.all([passPlansApi.offers(siteId), vehiclesApi.list(), passSubscriptionsApi.mine()])
+      .then(([offers, registeredVehicles, ownSubscriptions]) => {
         if (!current()) return
         setResult(offers)
         setVehicles(registeredVehicles)
+        setSubscriptions(ownSubscriptions)
         setSelectedVehicleId(currentId => registeredVehicles.some(vehicle => vehicle.id === currentId)
           ? currentId : registeredVehicles[0]?.id ?? "")
       })
-      .catch(() => { if (current()) setError("Không tải được gói hoặc danh sách xe đã đăng ký. Vui lòng thử lại.") })
+      .catch(() => { if (current()) setError("Không tải được gói, danh sách xe hoặc trạng thái gói hiện có. Vui lòng thử lại.") })
     return () => { active = false }
   }, [siteId, retry])
 
@@ -78,6 +81,20 @@ function PassOffers({ siteId }: { siteId: string }) {
     }
   }
 
+  async function continuePending(request: PassSubscriptionSummary) {
+    if (purchaseBusy || resumeBusy) return
+    setResumeBusy(true)
+    setPurchaseError("")
+    setSubscription(null)
+    try {
+      setSubscription(await passSubscriptionsApi.status(request.requestId))
+    } catch (failure) {
+      setPurchaseError(failure instanceof Error ? failure.message : "Không thể tải trạng thái yêu cầu hiện có.")
+    } finally {
+      setResumeBusy(false)
+    }
+  }
+
   if (error) return <div className="flex flex-wrap items-center gap-3">
     <p role="alert">{error}</p>
     <button type="button" className="btn-outline" onClick={() => {
@@ -85,9 +102,29 @@ function PassOffers({ siteId }: { siteId: string }) {
       setRetry(value => value + 1)
     }}>Thử lại</button>
   </div>
-  if (!result || !vehicles) return <p role="status">Đang tải gói gửi xe và danh sách xe…</p>
+  if (!result || !vehicles || !subscriptions) return <p role="status">Đang tải gói gửi xe, danh sách xe và trạng thái gói…</p>
 
   const selectedVehicle = vehicles.find(vehicle => vehicle.id === selectedVehicleId)
+  const currentSubscriptions = subscriptions.map(item =>
+    subscription?.requestId === item.requestId
+      ? {
+        ...item,
+        state: subscription.state,
+        activeAt: subscription.activeAt,
+        expireAt: subscription.expireAt,
+        paymentExpiresAt: subscription.paymentExpiresAt,
+      }
+      : item)
+  const blockingSubscription = selectedVehicle
+    ? findBlockingPassSubscription(
+      currentSubscriptions,
+      resolvePassServiceSiteId(siteId),
+      selectedVehicle.canonicalPlate,
+    )
+    : undefined
+  const loadedBlockingStatus = subscription?.requestId === blockingSubscription?.requestId
+    ? subscription
+    : undefined
   const subscriptionLocked = subscription && ["PENDING_AUTHORIZATION", "PENDING_ORDER", "PENDING_PAYMENT", "ACTIVE"].includes(subscription.state)
 
   return <div className="grid gap-3">
@@ -100,6 +137,22 @@ function PassOffers({ siteId }: { siteId: string }) {
           </option>)}
         </select>
       </label>}
+    {blockingSubscription && <div className="grid gap-2">
+      <p role="status" className="text-sm text-[var(--muted)]">
+        {blockingSubscription.state === "ACTIVE"
+          ? "Xe này đã có gói gửi xe đang hiệu lực tại bãi."
+          : "Xe này đang có yêu cầu gói gửi xe chưa hoàn tất tại bãi."}
+      </p>
+      {blockingSubscription.state !== "ACTIVE" &&
+        (!loadedBlockingStatus ||
+          loadedBlockingStatus.state === "PENDING_AUTHORIZATION" ||
+          loadedBlockingStatus.state === "PENDING_ORDER" ||
+          loadedBlockingStatus.state === "PENDING_PAYMENT" && !loadedBlockingStatus.paymentOrderId) &&
+        <button type="button" className="btn-outline justify-self-start" disabled={purchaseBusy || resumeBusy}
+          aria-busy={resumeBusy} onClick={() => void continuePending(blockingSubscription)}>
+          {resumeBusy ? "Đang kiểm tra yêu cầu…" : loadedBlockingStatus ? "Kiểm tra lại trạng thái" : "Tiếp tục yêu cầu hiện có"}
+        </button>}
+    </div>}
     {result.offers.filter(offer => offer.productType === "MONTHLY").length === 0 && <p role="status">Bãi này hiện chưa có gói tháng mở bán.</p>}
     {result.offers.filter(offer => offer.productType === "MONTHLY" && (!selectedVehicle || offer.vehicleType === selectedVehicle.vehicleType)).map(offer => {
       const coverage = offer.ordinaryCoverageRules
@@ -115,12 +168,12 @@ function PassOffers({ siteId }: { siteId: string }) {
           {coverage.dayCovered && coverage.nightCovered ? "Ban ngày và qua đêm" : coverage.dayCovered ? "Ban ngày" : "Qua đêm"}
           {" · "}{offer.zoneId ? "Áp dụng tại khu vực chỉ định" : coverage.excludedZoneIds.length ? "Áp dụng tại các khu vực đủ điều kiện" : "Áp dụng toàn bãi"}
         </p>
-        <button type="button" className="btn-primary mt-4" disabled={!selectedVehicle || purchaseBusy || !!subscriptionLocked}
+        <button type="button" className="btn-primary mt-4" disabled={!selectedVehicle || purchaseBusy || resumeBusy || !!subscriptionLocked || !!blockingSubscription}
           onClick={() => void buy(offer)}>
           {purchaseBusy ? "Đang gửi yêu cầu…" : "Mua gói tháng"}
         </button>
         {(import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_PAYMENT === "true") && <button type="button"
-          className="btn-outline mt-2 w-full" disabled={!selectedVehicle || purchaseBusy || !!subscriptionLocked}
+          className="btn-outline mt-2 w-full" disabled={!selectedVehicle || purchaseBusy || resumeBusy || !!subscriptionLocked || !!blockingSubscription}
           onClick={() => void buy(offer, true)}>
           Demo mua gói tháng · 2.000đ
         </button>}
@@ -136,7 +189,9 @@ function PassOffers({ siteId }: { siteId: string }) {
       <h3 className="font-semibold">Trạng thái mua gói</h3>
       {subscription.state === "PENDING_AUTHORIZATION" && <p role="status">Đang xác minh tài khoản. Vui lòng chờ…</p>}
       {subscription.state === "PENDING_ORDER" && <p role="status">Đã xác minh tài khoản, đang tạo đơn thanh toán…</p>}
-      {subscription.state === "PENDING_PAYMENT" && <p role="status">Đơn thanh toán đã sẵn sàng. Hoàn tất thanh toán trước hạn để kích hoạt gói.</p>}
+      {subscription.state === "PENDING_PAYMENT" && <p role="status">{subscription.paymentOrderId
+        ? "Đơn thanh toán đã sẵn sàng. Hoàn tất thanh toán trước hạn để kích hoạt gói."
+        : "Đang đồng bộ đơn thanh toán. Trạng thái sẽ tự cập nhật."}</p>}
       {subscription.state === "EXPIRED" && <p role="alert">Đơn thanh toán đã hết hạn. Bạn có thể tạo yêu cầu mua mới.</p>}
       {subscription.state === "ACTIVE" && <p role="status">Gói đã kích hoạt đến {subscription.expireAt ? new Date(subscription.expireAt).toLocaleString("vi-VN") : ""}.</p>}
       {subscription.state === "REFUND_REQUESTED" && <p role="status">{subscription.code === "PAYMENT_MISMATCH"
@@ -145,7 +200,8 @@ function PassOffers({ siteId }: { siteId: string }) {
       {subscription.state === "DENIED" && <p role="alert">Tài khoản hiện không đủ điều kiện mua gói. ({subscription.code})</p>}
       {subscription.state === "FAILED_DEPENDENCY" && <p role="alert">Chưa thể hoàn tất yêu cầu. Vui lòng kiểm tra lại trạng thái sau. ({subscription.code})</p>}
       {subscription.paymentOrderId && subscription.state === "PENDING_PAYMENT" &&
-        <PaymentCheckout reservationOrderId={subscription.paymentOrderId} holdExpiresAt={subscription.paymentExpiresAt} />}
+        <PaymentCheckout paymentOrderId={subscription.paymentOrderId} holdExpiresAt={subscription.paymentExpiresAt}
+          redirectToPayOs allowDemoPay={false} />}
     </section>}
   </div>
 }

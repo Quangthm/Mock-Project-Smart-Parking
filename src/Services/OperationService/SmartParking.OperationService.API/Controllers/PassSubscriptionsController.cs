@@ -11,6 +11,13 @@ namespace SmartParking.OperationService.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class PassSubscriptionsController(IMediator mediator) : ApiControllerBase(mediator)
 {
+    [HttpGet]
+    public async Task<IActionResult> ListOwn(CancellationToken ct)
+    {
+        var result = await Mediator.Send(new ListOwnPassSubscriptionsQuery(), ct);
+        return Ok(new { success = true, data = result });
+    }
+
     [HttpPost]
     public async Task<IActionResult> Prepare(PreparePassPurchaseCommand request, CancellationToken ct)
     {

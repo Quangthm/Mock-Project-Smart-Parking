@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SmartParking.OperationService.Application.Passes;
+using SmartParking.OperationService.Domain;
+using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.PassPlans;
 
 namespace SmartParking.OperationService.Persistence.Repositories;
@@ -30,6 +32,39 @@ public sealed class PassSubscriptionRequestRepository(ReservationDbContext db) :
 
     public Task<PassSubscriptionRequest?> FindOwnAsync(Guid accountId, Guid id, CancellationToken ct) =>
         db.PassSubscriptionRequests.AsNoTracking().SingleOrDefaultAsync(x => x.AccountId == accountId && x.Id == id, ct);
+
+    public async Task<IReadOnlyList<PassSubscriptionRequest>> ListOwnAsync(
+        Guid accountId,
+        DateTimeOffset now,
+        CancellationToken ct) =>
+        await db.PassSubscriptionRequests.AsNoTracking()
+            .Where(x => x.AccountId == accountId &&
+                (x.State == "ACTIVE" ||
+                 ((x.State == "PENDING_AUTHORIZATION" || x.State == "PENDING_ORDER") && x.OverallDeadline > now) ||
+                 (x.State == "PENDING_PAYMENT" && x.PaymentOrderExpiresAt > now)))
+            .OrderByDescending(x => x.ActiveAt ?? x.AdmittedAt)
+            .ThenByDescending(x => x.AdmittedAt)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<SubscribedVehicleRow>> ListActiveSubscribedVehiclesAsync(
+        IReadOnlyCollection<string> canonicalPlates,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var plates = canonicalPlates
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (plates.Length == 0) return [];
+
+        var activeVehicles = await db.SubscribedVehicles.AsNoTracking()
+            .Where(x => x.ActiveAt <= now && now < x.ExpireAt)
+            .OrderByDescending(x => x.ActiveAt)
+            .ToListAsync(ct);
+        return activeVehicles
+            .Where(x => plates.Contains(GateRules.NormalizePlate(x.LicensePlate), StringComparer.Ordinal))
+            .ToArray();
+    }
 
     public async Task<PassSubscriptionRequest?> LockAsync(Guid id, CancellationToken ct)
     {

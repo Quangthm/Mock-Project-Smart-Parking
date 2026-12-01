@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SmartParking.PaymentService.Application.Usecase.GetPaymentStatus;
 using SmartParking.PaymentService.Domain.Entities;
 using SmartParking.PaymentService.Domain.Enums;
+using SmartParking.PaymentService.Domain.Events;
 using SmartParking.PaymentService.Domain.Exceptions;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Tests.TestDoubles;
@@ -107,5 +108,53 @@ public class GetPaymentStatusQueryHandlerTests
         Assert.Equal(PaymentOrderStatus.PAID, order.Status);
         Assert.Equal(1, _gatewayPort.QueryTransactionCallCount);
         Assert.Equal(1, _uow.SaveCount);
+    }
+
+    [Fact]
+    public async Task Handle_PendingMonthlyPassWithoutInvoice_PublishesPlateFromPaymentOrder()
+    {
+        var transactionId = Guid.NewGuid();
+        var licensePlate = "51A-123.45";
+        var order = new PaymentOrder
+        {
+            Id = Guid.NewGuid(),
+            TenantId = Guid.NewGuid(),
+            SiteId = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            PlateNumber = licensePlate,
+            OrderCode = "1796118849443",
+            OrderType = OrderType.MONTHLY_PASS_FEE,
+            ReferenceType = ReferenceType.MONTHLY_PASS,
+            ReferenceId = Guid.NewGuid(),
+            Amount = 2000,
+            FinalAmount = 2000,
+            Status = PaymentOrderStatus.PENDING
+        };
+        var transaction = new PaymentTransaction
+        {
+            Id = transactionId,
+            PaymentOrderId = order.Id,
+            PaymentOrder = order,
+            Amount = 2000,
+            Status = PaymentStatus.PENDING,
+            GatewayTransactionId = "PAYOS-PASS-1"
+        };
+        _txRepo.Transactions.Add(transaction);
+        _orderRepo.Orders.Add(order);
+        _gatewayPort.VerificationResult = new PaymentVerificationResult(
+            IsFound: true,
+            PaymentStatus: "SUCCESS",
+            AmountVnd: 2000,
+            GatewayTransactionId: "PAYOS-PASS-1",
+            PaidAt: DateTimeOffset.UtcNow
+        );
+
+        var result = await CreateHandler().Handle(
+            new GetPaymentStatusQuery(transactionId), CancellationToken.None);
+
+        Assert.True(result.IsAuthoritative);
+        var paymentSucceeded = Assert.IsType<PaymentSucceededV1>(Assert.Single(_eventPublisher.PublishedEvents));
+        Assert.Equal(ReferenceType.MONTHLY_PASS.ToString(), paymentSucceeded.ReferenceType);
+        Assert.Equal(licensePlate, paymentSucceeded.PlateNumber);
     }
 }

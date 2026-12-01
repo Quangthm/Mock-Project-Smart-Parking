@@ -133,6 +133,10 @@ export function CheckInOut({
   const checkoutPrice = preparedCheckout && preparedCheckout.siteId === lot?.id && preparedCheckout.referenceId === checkoutReference
     ? preparedCheckout.result.isMonthlyCovered ? 0 : preparedCheckout.result.order?.amount ?? null
     : null
+  const checkoutIsMonthlyCovered = preparedCheckout && preparedCheckout.siteId === lot?.id &&
+    preparedCheckout.referenceId === checkoutReference
+    ? preparedCheckout.result.isMonthlyCovered
+    : false
   const [pricingLoading, setPricingLoading] = useState(false)
 
   function walkInSlotCandidates(vehicleType?: string) {
@@ -766,11 +770,17 @@ export function CheckInOut({
         {/* Lookup result is limited to the active direction. */}
         {quickResult && (
           <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 animate-in sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-3">
+            <div className="flex items-start gap-3">
+              <div className="grid justify-items-start gap-1">
                 <span className="font-mono text-base font-bold bg-[var(--card)] px-2.5 py-1 rounded border border-[var(--border)] text-[var(--fg)]">
                   {quickResult.kind === "reservation" ? quickResult.booking.licensePlate : quickResult.plate}
                 </span>
+                {mode === "check-out" && checkoutIsMonthlyCovered &&
+                  <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--primary)]">
+                    Monthly pass
+                  </span>}
+              </div>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${
                     quickResult.action === "check-in"
@@ -986,7 +996,11 @@ export function CheckInOut({
               <div className="flex justify-between">
                 <span className="text-[var(--muted)]">Vehicle Plate:</span>
                 <span className="font-mono font-bold text-[var(--fg)]">
-                  {confirmingAction.booking.licensePlate}
+                  <span className="block">{confirmingAction.booking.licensePlate}</span>
+                  {confirmingAction.action === "check-out" && checkoutIsMonthlyCovered &&
+                  <span className="mt-1 inline-block rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-sans font-semibold text-[var(--primary)]">
+                      Monthly pass
+                    </span>}
                 </span>
               </div>
               <div className="flex justify-between">

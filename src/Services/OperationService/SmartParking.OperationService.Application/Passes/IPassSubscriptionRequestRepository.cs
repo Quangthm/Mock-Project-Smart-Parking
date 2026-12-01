@@ -1,4 +1,5 @@
 using SmartParking.OperationService.Domain.PassPlans;
+using SmartParking.OperationService.Domain.Entities;
 
 namespace SmartParking.OperationService.Application.Passes;
 
@@ -9,6 +10,9 @@ public interface IPassSubscriptionRequestRepository
     Task<bool> HasCurrentOrPendingCoverageAsync(Guid tenantId, Guid siteId, string licensePlate, DateTimeOffset now, CancellationToken ct);
     Task<PassSubscriptionRequest?> FindByKeyAsync(Guid accountId, Guid key, CancellationToken ct);
     Task<PassSubscriptionRequest?> FindOwnAsync(Guid accountId, Guid id, CancellationToken ct);
+    Task<IReadOnlyList<PassSubscriptionRequest>> ListOwnAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
+    Task<IReadOnlyList<SubscribedVehicleRow>> ListActiveSubscribedVehiclesAsync(
+        IReadOnlyCollection<string> canonicalPlates, DateTimeOffset now, CancellationToken ct);
     Task<PassSubscriptionRequest?> LockAsync(Guid id, CancellationToken ct);
     Task<IReadOnlyList<Guid>> DueAsync(DateTimeOffset now, CancellationToken ct);
     void Add(PassSubscriptionRequest request);
