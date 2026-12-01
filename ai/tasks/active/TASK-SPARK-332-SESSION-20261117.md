@@ -1,5 +1,7 @@
 # Session Review — 2026-11-17
 
+> **Continuation update — 2026-12-01:** The sections below are historical. The user authorized continuation through the complete monthly purchase flow using the SPARK-332 REQUEST/Saga path, after merging `develop` into `monthy-sub`. Current implementation status and validation are recorded in §11; do not follow earlier notes that defer REQUEST, payment, FE, or persistence.
+
 ## 1. Session Information
 - **Session ID:** SESSION-20261117-SPARK-332
 - **Date:** 2026-11-17
@@ -72,3 +74,15 @@
 - The current table is `monthly_passes`, but the user expressly requested new `subscribed_vehicles` for this task.
 - B2 is an in-process Application port; its implementation belongs to SPARK-331. B3 is the PaymentService internal quote-snapshot API.
 - Do not invent yearly support; Q05 blocks yearly sale. This implementation scope is monthly only.
+
+## 11. Continuation — 2026-12-01
+- **Branch / HEAD:** `monthy-sub` / `2f99edfa4966b52ec0aef7b943a2b6bb04b7ef20`. Develop merge changes are already staged by the user; preserve them. No unmerged index entries.
+- **Current scope:** SPARK-332 monthly purchase in OperationService: registered-vehicle binding, B2 plan freeze, B3 financial quote, durable Account-current REQUEST, order creation through PaymentService, PaymentSucceeded consumer, and `subscribed_vehicles` persistence. User approved REQUEST/Saga. Payment/User changes are limited to integration contracts/authorization; ownership of subscription workflow and entitlement remains OperationService.
+- **Implemented:** FE driver offer/vehicle selection and checkout polling; monthly-only offer filtering (yearly remains blocked by Q05); OperationService prepare/status endpoints; S2S RS256 monthly order adapter and PaymentService internal order endpoint; UserService accepts `SUBSCRIBE_MONTHLY_PASS`; durable request/attempt/order workflow; RabbitMQ consumers; EF Core mapping and SQL DDL for `subscribed_vehicles` plus Saga requests; duplicate active/pending vehicle coverage guard.
+- **Last local fix:** `ReservationOwners.ResolveForPassAsync` maps the UserService response DTO into `PassVehicleBinding`.
+- **Validation:** OperationService API build PASS (2 existing package vulnerability warnings); PaymentService API build PASS; UserService API build PASS; `FE npm run build` PASS (existing bundle/dynamic import warnings); `git diff --check` PASS; `git ls-files -u` empty. `dotnet test tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-restore` BLOCKED at compile by develop test source `PassPlanHttpPipelineTests.cs` requiring missing `Microsoft.AspNetCore.TestHost`. `node --test tests/frontend/*.test.cjs` FAILS due several existing develop mocks not recognizing newly staged imports (`operatorCheckoutReturn`, `OwnerPassPlans`, `driverReservationApi`); full log should be regenerated to get exact count.
+- **Late-payment mitigation added:** OperationService calls the new internal PaymentService reconciliation contract when `PaidAt >= H` or activation time `A >= H`. PaymentService validates successful PAYMENT transaction + matching MONTHLY_PASS order and records a full-value `REFUND_REQUESTED` request/transaction idempotently by payment transaction. OperationService persists `REFUND_REQUESTED` without adding `subscribed_vehicles`; FE explains the outcome.
+- **Expiry added:** the OperationService worker marks unpaid orders `EXPIRED` when H is reached. A later `PaymentSucceeded` remains eligible for the verified refund path; FE shows expiry and allows a new purchase request.
+- **Remaining risks:** Refund is requested and logged, not paid out automatically; this uses the existing PaymentService refund-request lifecycle. No live broker/payOS/database flow was exercised. No focused tests for the new late-payment endpoint were run.
+- **Validation refresh:** OperationService, PaymentService and FE builds pass after compensation changes; `git diff --check` passes. PaymentService test run: 257 passed, 8 failed in `DiscoveryPriceHttpTests` (develop integration tests unrelated to pass payments), 3 skipped. OperationService tests still cannot compile because `PassPlanHttpPipelineTests.cs` requires missing `Microsoft.AspNetCore.TestHost`. Frontend tests retain develop import/mock mismatches.
+- **Next action:** Resolve/fix the unrelated develop test environment/failures and add focused late-reconciliation tests before marking the session complete. Do not move this session yet.

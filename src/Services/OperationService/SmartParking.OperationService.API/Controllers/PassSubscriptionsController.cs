@@ -17,4 +17,11 @@ public sealed class PassSubscriptionsController(IMediator mediator) : ApiControl
         var result = await Mediator.Send(request, ct);
         return Ok(new { success = true, data = result });
     }
+
+    [HttpGet("{requestId:guid}")]
+    public async Task<IActionResult> GetStatus(Guid requestId, CancellationToken ct)
+    {
+        var result = await Mediator.Send(new ReadPassSubscriptionStatusQuery(requestId), ct);
+        return Ok(new { success = true, data = result });
+    }
 }

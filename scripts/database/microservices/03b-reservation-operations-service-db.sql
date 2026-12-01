@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS reservation_requests (
     operation TEXT NOT NULL CHECK (operation = 'CREATE_RESERVATION'),
     intent_json JSONB NOT NULL,
     fingerprint TEXT NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('PENDING_AUTHORIZATION', 'PREPARING', 'BOOKING', 'COMPLETED', 'EXPIRED', 'REJECTED', 'DENIED', 'FAILED_DEPENDENCY')),
+    state TEXT NOT NULL CHECK (state IN ('PENDING_AUTHORIZATION', 'PREPARING', 'HOLD_CREATED', 'REJECTED', 'DENIED', 'FAILED_DEPENDENCY')),
     code TEXT,
     admitted_at TIMESTAMPTZ NOT NULL,
     overall_deadline TIMESTAMPTZ NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS reservation_requests (
     CHECK (admitted_at < overall_deadline)
 );
 CREATE INDEX IF NOT EXISTS ix_reservation_requests_due ON reservation_requests(next_action_at, id)
-    WHERE state IN ('PENDING_AUTHORIZATION', 'PREPARING', 'BOOKING');
+    WHERE state IN ('PENDING_AUTHORIZATION', 'PREPARING');
 
 -- Review snapshots are immutable; acceptance binds each review to one workflow.
 CREATE TABLE IF NOT EXISTS reservation_terms (
@@ -294,6 +294,20 @@ CREATE TABLE IF NOT EXISTS reservations (
     deposit_amount NUMERIC(18,2) CHECK (deposit_amount >= 0),
     currency TEXT,
     payment_order_id UUID UNIQUE,
+    order_provisioning_state TEXT NOT NULL DEFAULT 'NOT_REQUIRED'
+        CHECK (order_provisioning_state IN ('NOT_REQUIRED', 'PENDING', 'IN_PROGRESS', 'UNKNOWN', 'CREATED', 'CLOSED_NO_ORDER')),
+    order_provisioning_next_action_at TIMESTAMPTZ,
+    order_provisioning_attempts INT NOT NULL DEFAULT 0 CHECK (order_provisioning_attempts >= 0),
+    order_provisioning_code TEXT,
+    zero_price_acceptance_state TEXT NOT NULL DEFAULT 'NOT_REQUIRED'
+        CHECK (zero_price_acceptance_state IN ('NOT_REQUIRED', 'PENDING', 'IN_PROGRESS', 'UNKNOWN', 'ACCEPTED', 'REJECTED')),
+    zero_price_acceptance_next_action_at TIMESTAMPTZ,
+    zero_price_acceptance_attempts INT NOT NULL DEFAULT 0 CHECK (zero_price_acceptance_attempts >= 0),
+    zero_price_acceptance_code TEXT,
+    confirmation_state TEXT NOT NULL DEFAULT 'AWAITING_COLLECTION'
+        CHECK (confirmation_state IN ('AWAITING_COLLECTION', 'AWAITING_ZERO_PRICE_ACCEPTANCE', 'PENDING', 'CONFIRMED', 'NO_ENTITLEMENT', 'RECONCILIATION_REQUIRED')),
+    confirmation_next_action_at TIMESTAMPTZ,
+    confirmation_code TEXT,
     collection_id UUID UNIQUE,
     confirmation_effect_id UUID UNIQUE,
     confirmation_evaluated_at TIMESTAMPTZ,
@@ -338,6 +352,15 @@ CREATE INDEX IF NOT EXISTS idx_reservations_tenant_site ON reservations(tenant_i
 CREATE INDEX IF NOT EXISTS idx_reservations_account ON reservations(account_id);
 CREATE INDEX IF NOT EXISTS idx_reservations_status_times ON reservations(status, expected_start_time, expected_end_time);
 CREATE INDEX IF NOT EXISTS idx_reservations_plate ON reservations(normalized_plate);
+CREATE INDEX IF NOT EXISTS ix_reservations_order_provisioning_due
+    ON reservations(order_provisioning_next_action_at, id)
+    WHERE order_provisioning_state IN ('PENDING', 'UNKNOWN', 'IN_PROGRESS');
+CREATE INDEX IF NOT EXISTS ix_reservations_no_payment_confirmation_due
+    ON reservations(confirmation_next_action_at, id)
+    WHERE deposit_amount = 0 AND confirmation_state = 'PENDING';
+CREATE INDEX IF NOT EXISTS ix_reservations_zero_price_acceptance_due
+    ON reservations(zero_price_acceptance_next_action_at, id)
+    WHERE deposit_amount = 0 AND zero_price_acceptance_state IN ('PENDING', 'UNKNOWN', 'IN_PROGRESS');
 
 -- Business enforcement evidence, not an audit repository. Future cancellation handlers
 -- write this atomically with cancellation under reservation-account:<account_id>.
@@ -470,6 +493,65 @@ CREATE TABLE IF NOT EXISTS monthly_passes (
 CREATE INDEX IF NOT EXISTS idx_monthly_passes_tenant_site ON monthly_passes(tenant_id, site_id);
 CREATE INDEX IF NOT EXISTS idx_monthly_passes_account ON monthly_passes(account_id);
 
+-- 8a. PAID MONTHLY SUBSCRIPTIONS (OperationService owns vehicle coverage)
+CREATE TABLE IF NOT EXISTS subscribed_vehicles (
+    subscription_id UUID PRIMARY KEY,
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    license_plate VARCHAR(50) NOT NULL,
+    vehicle_type VARCHAR(50) NOT NULL
+        CHECK (vehicle_type IN ('CAR', 'MOTORCYCLE', 'OVERSIZED')),
+    transaction_id UUID NOT NULL UNIQUE,
+    active_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expire_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_subscribed_vehicles_period CHECK (expire_at > active_at)
+);
+CREATE INDEX IF NOT EXISTS idx_subscribed_vehicles_tenant_site_plate
+    ON subscribed_vehicles(tenant_id, site_id, license_plate);
+
+-- Durable Account-current REQUEST and payment-order workflow for monthly subscriptions.
+CREATE TABLE IF NOT EXISTS pass_subscription_requests (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL,
+    account_id UUID NOT NULL,
+    idempotency_key UUID NOT NULL,
+    fingerprint VARCHAR(128) NOT NULL,
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    vehicle_id UUID NOT NULL,
+    license_plate VARCHAR(50) NOT NULL,
+    vehicle_type VARCHAR(50) NOT NULL CHECK (vehicle_type IN ('CAR', 'MOTORCYCLE', 'OVERSIZED')),
+    plan_id UUID NOT NULL,
+    plan_revision INT NOT NULL,
+    financial_term_id UUID NOT NULL,
+    financial_term_revision INT NOT NULL,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    currency VARCHAR(3) NOT NULL CHECK (currency = 'VND'),
+    payment_hold_minutes INT NOT NULL CHECK (payment_hold_minutes > 0),
+    plan_snapshot_json JSONB NOT NULL,
+    financial_snapshot_json JSONB NOT NULL,
+    state VARCHAR(32) NOT NULL,
+    code VARCHAR(64),
+    admitted_at TIMESTAMPTZ NOT NULL,
+    overall_deadline TIMESTAMPTZ NOT NULL,
+    attempt_id UUID NOT NULL,
+    attempt_number INT NOT NULL,
+    attempt_deadline TIMESTAMPTZ NOT NULL,
+    next_action_at TIMESTAMPTZ NOT NULL,
+    decision_id UUID,
+    decided_at TIMESTAMPTZ,
+    awaiting_reply BOOLEAN NOT NULL,
+    payment_order_id UUID UNIQUE,
+    payment_order_expires_at TIMESTAMPTZ,
+    payment_event_id UUID UNIQUE,
+    payment_transaction_id UUID UNIQUE,
+    active_at TIMESTAMPTZ,
+    expire_at TIMESTAMPTZ,
+    UNIQUE (account_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_pass_subscription_requests_due
+    ON pass_subscription_requests(state, next_action_at);
+
 -- 9. BẢNG SỰ CỐ VẬN HÀNH (OPERATIONAL INCIDENTS)
 CREATE TABLE IF NOT EXISTS operational_incidents (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -545,3 +627,53 @@ CREATE TABLE IF NOT EXISTS structure_release_receipts (
 -- Direct SQL, bulk writes, direct DbContext saves and cascades bypass these C# safeguards.
 -- confirmed_at records history only; it is NOT evidence that confirmation committed before booking start.
 -- CREATE IF NOT EXISTS does not remove triggers or upgrade columns in a previously deployed database.
+
+-- 13. BẢNG ĐỊNH NGHĨA GÓI ĐỖ XE THEO THÁNG / NĂM (SPARK-331 - WHEN_SPACE_AVAILABLE ONLY)
+-- Tách biệt hoàn toàn khỏi giá & điều khoản hoàn tiền bên PaymentDb; không giữ chỗ hay chiếm công suất.
+CREATE TABLE IF NOT EXISTS parking_pass_plans (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    product_type VARCHAR(20) NOT NULL CHECK (product_type IN ('MONTHLY', 'YEARLY')),
+    entitlement_type VARCHAR(50) NOT NULL DEFAULT 'WHEN_SPACE_AVAILABLE'
+        CHECK (entitlement_type = 'WHEN_SPACE_AVAILABLE'),
+    is_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(30) NOT NULL DEFAULT 'DRAFT'
+        CHECK (status IN ('DRAFT', 'PUBLISHED', 'DISABLED')),
+    active_revision INT NOT NULL DEFAULT 0 CHECK (active_revision >= 0),
+    draft_revision INT NULL,
+    draft_payload JSONB NULL,
+    created_by UUID NOT NULL,
+    updated_by UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (site_id, product_type)
+);
+CREATE INDEX IF NOT EXISTS idx_parking_pass_plans_site ON parking_pass_plans(site_id, is_enabled);
+
+-- Snapshot bất biến mỗi lần Owner Publish gói (chỉ INSERT, không UPDATE nội dung revision đã phát hành)
+CREATE TABLE IF NOT EXISTS parking_pass_plan_revisions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    plan_id UUID NOT NULL REFERENCES parking_pass_plans(id) ON DELETE RESTRICT,
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    revision_number INT NOT NULL CHECK (revision_number >= 1),
+    product_type VARCHAR(20) NOT NULL CHECK (product_type IN ('MONTHLY', 'YEARLY')),
+    zone_id UUID NULL,
+    vehicle_types JSONB NOT NULL,
+    ordinary_coverage_rules JSONB NOT NULL,
+    contract_timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+    effective_from TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    effective_to TIMESTAMPTZ NULL,
+    publish_note TEXT NULL,
+    idempotency_key VARCHAR(128) NULL,
+    idempotency_payload_hash VARCHAR(128) NULL,
+    published_by UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (plan_id, revision_number)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pass_plan_rev_idempotency
+    ON parking_pass_plan_revisions(plan_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pass_plan_rev_site
+    ON parking_pass_plan_revisions(site_id, product_type, revision_number DESC);

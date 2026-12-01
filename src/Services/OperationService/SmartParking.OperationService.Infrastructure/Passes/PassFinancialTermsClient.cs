@@ -13,7 +13,7 @@ namespace SmartParking.OperationService.Infrastructure.Passes;
 
 public sealed class PassFinancialTermsClient(
     HttpClient client,
-    IConfiguration configuration) : IPassFinancialTermsOwner
+    IConfiguration configuration) : IPassFinancialTermsOwner, IPassPaymentOrderOwner
 {
     private const string Issuer = "SmartParking.OperationService";
     private const string Audience = "SmartParking.PaymentService";
@@ -27,7 +27,7 @@ public sealed class PassFinancialTermsClient(
         {
             Content = JsonContent.Create(request, options: JsonOptions)
         };
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CreateServiceToken());
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CreateServiceToken("pass:financial-terms:quote"));
 
         try
         {
@@ -63,7 +63,43 @@ public sealed class PassFinancialTermsClient(
         }
     }
 
-    private string CreateServiceToken()
+    public async Task<PassPaymentOrderResult> CreateMonthlyPassOrderAsync(PassPaymentOrderRequest request, CancellationToken ct)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "/internal/monthly-pass-orders")
+        {
+            Content = JsonContent.Create(request, options: JsonOptions)
+        };
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CreateServiceToken("pass:order:create"));
+        message.Headers.TryAddWithoutValidation("Idempotency-Key", request.IdempotencyKey);
+
+        try
+        {
+            using var response = await client.SendAsync(message, ct);
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorCode = ReadString(document.RootElement, "errorCode") ?? "PAYMENT_ORDER_REJECTED";
+                if ((int)response.StatusCode is 401 or 403 or 404 or 409 or 422)
+                    throw new ReservationGateException((int)response.StatusCode, errorCode,
+                        "PaymentService rejected the monthly pass order request.");
+                throw Unavailable();
+            }
+            if (!TryGetProperty(document.RootElement, "success", out var success) || success.ValueKind != JsonValueKind.True ||
+                !TryGetProperty(document.RootElement, "data", out var data)) throw InvalidResponse();
+            var result = data.Deserialize<PassPaymentOrderResult>(JsonOptions) ?? throw InvalidResponse();
+            if (result.OrderId == Guid.Empty || result.Amount != request.Amount || result.Status != "PENDING" ||
+                result.ExpiresAt != request.ExpiresAt) throw InvalidResponse();
+            return result;
+        }
+        catch (ReservationGateException) { throw; }
+        catch (Exception error) when (error is HttpRequestException or JsonException or IOException ||
+                                      error is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            throw Unavailable();
+        }
+    }
+
+    private string CreateServiceToken(string permission)
     {
         if (!configuration.GetValue<bool>("ReservationIntegration:Enabled") || client.BaseAddress is null ||
             client.BaseAddress.Scheme != Uri.UriSchemeHttps && !configuration.GetValue<bool>("ReservationIntegration:AllowHttp"))
@@ -85,7 +121,7 @@ public sealed class PassFinancialTermsClient(
                 [
                     new Claim("sub", Issuer),
                     new Claim("sender", Issuer),
-                    new Claim("permission", "pass:financial-terms:quote"),
+                    new Claim("permission", permission),
                     new Claim("role", "INTERNAL_SERVICE"),
                     new Claim("scope", "s2s"),
                     new Claim("jti", Guid.NewGuid().ToString("N"))

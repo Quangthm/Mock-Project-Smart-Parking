@@ -13,6 +13,8 @@ All new API endpoint specifications and refactors must follow the standard templ
 |---|---|---|
 | Reservation admission and first-slice contracts | [reservation-first-slice-api-design.md](reservation-first-slice-api-design.md) | Operations / UserService; finalization gated |
 | Owned avatar and vehicle images | [user-images-api-design.md](user-images-api-design.md) | UserService |
+| Assistant end-to-end S01 (v0.4.1; in review, not implemented) | [assistant-s01-end-to-end-api-design.md](assistant-s01-end-to-end-api-design.md) | IoT + domain service owners |
+| Driver Assistant FAQ (option B; in review) | [iot-assistant-p0-api-design.md](iot-assistant-p0-api-design.md) | IoTService |
 | Partner / Owner Registration & First Lot Setup | [owner-register-api-design.md](owner-register-api-design.md) | UserService |
 | Admin Review & Owner Approval | [admin-approve-owner-api-design.md](admin-approve-owner-api-design.md) | UserService |
 | Driver Registration & Verification | [driver-register-api-design.md](driver-register-api-design.md) | UserService |
@@ -26,6 +28,7 @@ All new API endpoint specifications and refactors must follow the standard templ
 | Own Normal Profile & Name Update | [own-profile-api-design.md](own-profile-api-design.md) | UserService |
 | Driver Maps & Recorded Vehicle Location | [driver-maps-vehicle-location-api-design.md](driver-maps-vehicle-location-api-design.md) | OperationService (discovery/location) + FacilityService (layout projection) |
 | Driver Payment History & Server-Side PDF Invoices | [driver-payment-history-and-pdf-invoice-api-design.md](driver-payment-history-and-pdf-invoice-api-design.md) | PaymentService |
+| Monthly & Yearly Parking Products (Configuration & Handoff Contract — SPARK-331) | [monthly-yearly-parking-products-api-design.md](monthly-yearly-parking-products-api-design.md) | OperationService (plan & entitlement) + PaymentService (financial terms & refunds) |
 
 > **Machine-Readable Specifications:** The OpenAPI 3.1 contract for the 3D Digital Twin subsystem is located at [3d-digital-twin-openapi.yaml](3d-digital-twin-openapi.yaml).
 > **Task-Specific History:** Historical task split specs (SPARK-228, SPARK-244) are preserved in [../../archive/api/](../../archive/api/README.md).
