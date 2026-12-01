@@ -8,18 +8,15 @@ Em đã đọc handoff và đối chiếu với source. Em đồng ý D01–D06 
 
 ## 1. Cần anh chốt
 
-### 1.1. Checkpoint B phụ thuộc merge nhánh SPARK-272
+### 1.1. Checkpoint B phụ thuộc SPARK-272 — đã giải quyết (01/12/2026)
 
-**Hiện trạng:**
-- `cleanup-ai-chatbot` đang hơn `origin/develop` 12 commit và không thiếu commit nào (đã đồng bộ với `origin/cleanup-ai-chatbot`).
-- Commit AV-E1a `e2cc2e5` mà handoff dẫn **chưa có trong `develop`** và cũng chưa có trong nhánh chatbot. So với `origin/feature/SPARK-272-driver-view-parking-information-and-availability` (tip `416f243a`), nhánh chatbot thiếu 16 commit.
-- Trên nhánh chatbot hiện tại, `GET /api/parking-search` **chưa có `keyword` và `sort`**, và **chưa có** `GET /api/me/discovery/last-booked-location`. Cả ba chỉ có trên nhánh SPARK-272.
+**Hiện trạng sau merge:**
+- SPARK-272 đã vào `develop` qua PR #122 (`origin/develop` = `27053eab`). Commit AV-E1a `e2cc2e51` và tip nhánh SPARK-272 `a69d59d1` đều là ancestor của `origin/develop`.
+- Đã merge `origin/develop` vào `cleanup-ai-chatbot` theo D11 (chỉ qua `develop`, không merge/cherry-pick nhánh feature): merge commit `4bbe87c5`, parent `c7b74120` (nhánh chatbot) và `27053eab` (develop). Merge không có conflict. Trước merge: nhánh chatbot hơn 12 / thiếu 34 commit so với `origin/develop` (merge-base `c1343a48`); sau merge nhánh chatbot không còn thiếu commit nào của `origin/develop`.
+- Trên nhánh chatbot, `GET /api/parking-search` đã có `keyword` và `sort` (mặc định `distance`), và đã có `GET /api/me/discovery/last-booked-location` (role driver).
+- Response `/api/parking-search` khớp DTO Assistant đang deserialize (`ParkingSummary`/`ParkingSearchPage`); 62 test search của Assistant PASS.
 
-**Lý do cần chốt:** D02a (fallback vị trí bãi đặt gần nhất) và D02b (tìm theo tên, sắp xếp theo giá/chỗ trống) đều cần ba thứ trên. Nếu không có, Checkpoint B chỉ làm được GPS và nhập vị trí thủ công.
-
-**Đề xuất, anh chọn một:**
-- (a) Chờ SPARK-272 merge vào `develop`, rồi em merge `develop` vào nhánh chatbot. Trong lúc chờ, em làm trước phần không phụ thuộc: GPS, Guest search, sửa adapter, privacy.
-- (b) Cho phép em tạm merge nhánh SPARK-272 vào nhánh chatbot để phát triển và test, chấp nhận rủi ro conflict khi SPARK-272 còn thay đổi.
+**Việc còn lại cho Checkpoint B** (chỉ trong code chatbot, chưa làm): gửi `keyword`/`sort` và nới bước kiểm thứ tự khoảng cách trong adapter khi `sort` ≠ `distance`; phân biệt `SEARCH_CHANGED`/`CURSOR_EXPIRED` (409) và `INVALID_CURSOR` (400); Guest search qua endpoint ẩn danh; dùng `last-booked-location` cho D02a.
 
 ### 1.2. Checkpoint C cần FE booking cung cấp cách mở `BookingFlow` từ `siteId`
 
@@ -99,6 +96,6 @@ Em đã đọc handoff và đối chiếu với source. Em đồng ý D01–D06 
 
 ## 5. Tóm tắt điều em cần anh trả lời
 
-1. Mục 1.1: chọn (a) chờ merge SPARK-272 vào `develop`, hay (b) cho tạm merge nhánh SPARK-272 vào nhánh chatbot.
+1. Mục 1.1: đã giải quyết — SPARK-272 vào `develop` (PR #122) và đã merge vào nhánh chatbot (`4bbe87c5`), không cần chốt thêm.
 2. Mục 1.2: điều phối FE booking owner cung cấp entry point mở `BookingFlow` theo `siteId` + prefill.
 3. Xác nhận cho làm phần privacy (mục 2.1) trước hoặc song song với Checkpoint B.
