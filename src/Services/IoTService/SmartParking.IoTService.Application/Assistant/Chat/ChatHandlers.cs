@@ -16,7 +16,8 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
     ChatBudget budget, ReadTools reads, AssistantStageMetrics? metrics = null, FaqPipelineOptions? faqPipeline = null,
     FaqLlmOptions? faqLlm = null, ILogger<FaqRequestTrace>? faqLog = null, DemoKnowledgeContainmentOptions? containment = null)
     : IRequestHandler<CreateConversation, CreatedConversation>, IRequestHandler<SendChat, RequestResult>,
-      IRequestHandler<ReadChat, object>, IRequestHandler<ListChat, object>, IRequestHandler<ResetConversation, bool>
+      IRequestHandler<ReadChat, object>, IRequestHandler<ListChat, object>, IRequestHandler<ResetConversation, bool>,
+      IRequestHandler<RestoreConversation, Conversation>
 {
     private CurrentActor Actor()
     {
@@ -284,12 +285,18 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
             : await store.Lookup(scope, request.ConversationId, key, null, ct) ?? throw new ChatFailure(404, "RESOURCE_NOT_FOUND");
         return await DeliverSaved(scope, result, ct);
     }
+    public async Task<Conversation> Handle(RestoreConversation request, CancellationToken ct)
+    {
+        var actor = Actor();
+        if (request.ConversationId == Guid.Empty) throw new ChatFailure(400, "VALIDATION_FAILED");
+        return Deliver(await store.Restore(ChatScope.From(actor), request.ConversationId, ct));
+    }
     public async Task<object> Handle(ListChat request, CancellationToken ct)
     {
         var actor = Actor();
-        if (request.ConversationId == Guid.Empty || request.Limit < 1 || request.Limit > (request.ConversationId is null ? 50 : 100)) throw new ChatFailure(400, "VALIDATION_FAILED");
-        var cursor = request.Cursor is null ? new ChatCursor(actor.AccountId, request.ConversationId, request.Limit, clock.GetUtcNow(), null, null, long.MaxValue, long.MaxValue, actor.Role) : cursors.Decode(request.Cursor);
-        if (cursor.AccountId != actor.AccountId || cursor.Role != actor.Role || cursor.ConversationId != request.ConversationId || cursor.Limit != request.Limit) throw new ChatFailure(400, "INVALID_CURSOR");
+        if (request.ConversationId == Guid.Empty || request.Trash && request.ConversationId is not null || request.Limit < 1 || request.Limit > (request.ConversationId is null ? 50 : 100)) throw new ChatFailure(400, "VALIDATION_FAILED");
+        var cursor = request.Cursor is null ? new ChatCursor(actor.AccountId, request.ConversationId, request.Limit, clock.GetUtcNow(), null, null, long.MaxValue, long.MaxValue, actor.Role, request.Trash) : cursors.Decode(request.Cursor);
+        if (cursor.AccountId != actor.AccountId || cursor.Role != actor.Role || cursor.Trash != request.Trash || cursor.ConversationId != request.ConversationId || cursor.Limit != request.Limit) throw new ChatFailure(400, "INVALID_CURSOR");
         if (request.ConversationId is not { } id)
         {
             var rows = await store.List(ChatScope.From(actor), cursor, ct);

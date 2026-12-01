@@ -4,4 +4,4 @@ using SmartParking.IoTService.Application.Assistant.Guest;
 
 namespace SmartParking.IoTService.Application.Assistant.Chat;
 
-public sealed record ListChat(Guid? ConversationId, int Limit, string? Cursor) : IRequest<object>;
+public sealed record ListChat(Guid? ConversationId, int Limit, string? Cursor, bool Trash = false) : IRequest<object>;

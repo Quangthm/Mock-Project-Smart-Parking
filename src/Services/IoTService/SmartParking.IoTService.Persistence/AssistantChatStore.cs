@@ -11,8 +11,8 @@ namespace SmartParking.IoTService.Persistence;
 // Every request writer locks the owning conversation first. No external I/O runs under these locks.
 public sealed class AssistantChatStore(NpgsqlDataSource source) : IChatStore
 {
-    private const string Columns = "id,title,locale,revision,created_at,last_message_at,expires_at";
-    private static Conversation Row(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetFieldValue<DateTimeOffset>(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateTimeOffset>(5), r.IsDBNull(6) ? null : r.GetFieldValue<DateTimeOffset>(6));
+    private const string Columns = "id,title,locale,revision,created_at,last_message_at,expires_at,deleted_at";
+    private static Conversation Row(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetFieldValue<DateTimeOffset>(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateTimeOffset>(5), r.IsDBNull(6) ? null : r.GetFieldValue<DateTimeOffset>(6), r.IsDBNull(7) ? null : r.GetFieldValue<DateTimeOffset>(7));
     private static T Json<T>(string value) => JsonSerializer.Deserialize<T>(value) ?? throw new ChatFailure(503, "STORAGE_UNAVAILABLE");
     private static NpgsqlCommand Command(NpgsqlConnection db, NpgsqlTransaction? tx, string sql, params object?[] args)
     {
@@ -45,7 +45,10 @@ public sealed class AssistantChatStore(NpgsqlDataSource source) : IChatStore
         return new(r.GetGuid(0), r.GetGuid(1), conversation.Id, r.GetString(2), conversation.Revision, r.GetGuid(3), r.IsDBNull(4) ? null : Json<ChatMessage>(r.GetString(4)), r.IsDBNull(5) ? null : ChatLifecycle.Error(r.GetString(5)), r.GetFieldValue<DateTimeOffset>(6), r.IsDBNull(7) ? null : r.GetFieldValue<DateTimeOffset>(7));
     }
     public Task<bool> Ready(CancellationToken ct) => Db(async db =>
-    { await using var cmd = Command(db, null, "SELECT chat_role FROM assistant_conversations LIMIT 0"); await cmd.ExecuteNonQueryAsync(ct); return true; }, ct);
+    {
+        await using var cmd = Command(db, null, "SELECT to_regclass('public.ix_assistant_conversation_history') IS NOT NULL AND to_regclass('public.ux_assistant_conversation_current') IS NULL");
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }, ct);
     public Task<CreatedConversation?> FindCreation(ChatScope scope, Guid key, string locale, CancellationToken ct) => Db(async db =>
     {
         await using var cmd = Command(db, null, $"SELECT {Columns} FROM assistant_conversations WHERE owner_account_id=$1 AND client_conversation_id=$2 AND chat_role=$3 AND deleted_at IS NULL", scope.AccountId, key, scope.Role);
@@ -60,13 +63,20 @@ public sealed class AssistantChatStore(NpgsqlDataSource source) : IChatStore
         await using var tx = await db.BeginTransactionAsync(ct);
         var id = Guid.NewGuid();
         var scope = ChatScope.From(actor);
+        // Serialize numbering within the authenticated scope, across processes and connections.
+        // Titles remain stored; deleting another chat never renumbers surviving chats.
+        await using (var numbering = Command(db, tx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", $"{scope.AccountId:D}:{scope.Role}"))
+            await numbering.ExecuteNonQueryAsync(ct);
         await using var insert = Command(db, tx, """
             INSERT INTO assistant_conversations(id,user_id,owner_account_id,client_conversation_id,title,locale,revision,created_at,updated_at,chat_role)
-            VALUES($1,$2,$3,$4,$5,$6,0,clock_timestamp(),clock_timestamp(),$7)
+            SELECT $1,$2,$3,$4,'Chat ' || (GREATEST(COUNT(*),COALESCE(MAX(CASE
+                WHEN title ~ '^Chat [0-9]{1,18}$' THEN substring(title FROM 6)::numeric END),0))+1)::text,
+                $5,0,clock_timestamp(),clock_timestamp(),$6
+            FROM assistant_conversations WHERE owner_account_id=$3 AND chat_role=$6
             ON CONFLICT DO NOTHING
-            """, id, actor.UserId, actor.AccountId, key, locale == "en" ? "New conversation" : "Hội thoại mới", locale, scope.Role);
+            """, id, actor.UserId, actor.AccountId, key, locale, scope.Role);
         var created = await insert.ExecuteNonQueryAsync(ct) == 1;
-        await using var select = Command(db, tx, $"SELECT {Columns},deleted_at FROM assistant_conversations WHERE owner_account_id=$1 AND client_conversation_id=$2 AND chat_role=$3 FOR UPDATE", scope.AccountId, key, scope.Role);
+        await using var select = Command(db, tx, $"SELECT {Columns} FROM assistant_conversations WHERE owner_account_id=$1 AND client_conversation_id=$2 AND chat_role=$3 FOR UPDATE", scope.AccountId, key, scope.Role);
         Conversation row;
         await using (var r = await select.ExecuteReaderAsync(ct))
         {
@@ -80,7 +90,8 @@ public sealed class AssistantChatStore(NpgsqlDataSource source) : IChatStore
     public Task<Conversation> Get(ChatScope scope, Guid conversation, CancellationToken ct) => Db(db => Owned(db, null, scope, conversation, false, ct), ct);
     public Task<IReadOnlyList<Conversation>> List(ChatScope scope, ChatCursor cursor, CancellationToken ct) => Db<IReadOnlyList<Conversation>>(async db =>
     {
-        var sql = $"SELECT {Columns} FROM assistant_conversations WHERE owner_account_id=$1 AND chat_role=$3 AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) AND COALESCE(last_message_at,created_at)<=$2";
+        var deletion = cursor.Trash ? "deleted_at IS NOT NULL AND expires_at>clock_timestamp()" : "deleted_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())";
+        var sql = $"SELECT {Columns} FROM assistant_conversations WHERE owner_account_id=$1 AND chat_role=$3 AND {deletion} AND COALESCE(last_message_at,created_at)<=$2";
         var args = new List<object?> { scope.AccountId, cursor.Snapshot, scope.Role };
         if (cursor.Activity is not null) { sql += " AND (COALESCE(last_message_at,created_at),id)<($4,$5)"; args.Add(cursor.Activity); args.Add(cursor.Id); }
         sql += $" ORDER BY COALESCE(last_message_at,created_at) DESC,id DESC LIMIT {cursor.Limit + 1}";
@@ -196,7 +207,7 @@ public sealed class AssistantChatStore(NpgsqlDataSource source) : IChatStore
         {
             var now = await Now(db, tx, ct);
             await using var mark = Command(db, tx,
-                "UPDATE assistant_conversations SET deleted_at=$2,updated_at=$2,expires_at=$2+interval '168 hours' WHERE id=$1", conversation, now);
+                "UPDATE assistant_conversations SET deleted_at=$2,updated_at=$2,expires_at=$2+interval '168 hours',revision=revision+1 WHERE id=$1", conversation, now);
             await mark.ExecuteNonQueryAsync(ct);
             await using var cancel = Command(db, tx, """
                 UPDATE assistant_requests SET state='cancelled',finished_at=$2
@@ -206,6 +217,27 @@ public sealed class AssistantChatStore(NpgsqlDataSource source) : IChatStore
         }
         await tx.CommitAsync(ct);
         return true;
+    }, ct);
+
+    public Task<Conversation> Restore(ChatScope scope, Guid conversation, CancellationToken ct) => Db(async db =>
+    {
+        await using var tx = await db.BeginTransactionAsync(ct);
+        await using var find = Command(db, tx, $"SELECT {Columns} FROM assistant_conversations WHERE id=$1 AND owner_account_id=$2 AND chat_role=$3 FOR UPDATE", conversation, scope.AccountId, scope.Role);
+        Conversation row;
+        await using (var reader = await find.ExecuteReaderAsync(ct))
+        { if (!await reader.ReadAsync(ct)) throw new ChatFailure(404, "RESOURCE_NOT_FOUND"); row = Row(reader); }
+        var now = await Now(db, tx, ct);
+        // A hold prevents purge, never extends the user's restoration window.
+        if (row.ExpiresAt <= now || row.DeletedAt is not null && row.ExpiresAt is null)
+            throw new ChatFailure(404, "RESOURCE_NOT_FOUND");
+        if (row.DeletedAt is not null)
+        {
+            await using var restore = Command(db, tx, "UPDATE assistant_conversations SET deleted_at=NULL,expires_at=NULL,updated_at=$2,revision=revision+1 WHERE id=$1", conversation, now);
+            await restore.ExecuteNonQueryAsync(ct);
+            row = row with { DeletedAt = null, ExpiresAt = null, Revision = row.Revision + 1 };
+        }
+        await tx.CommitAsync(ct);
+        return row;
     }, ct);
 
     public Task Recover(CancellationToken ct) => Db(async db =>

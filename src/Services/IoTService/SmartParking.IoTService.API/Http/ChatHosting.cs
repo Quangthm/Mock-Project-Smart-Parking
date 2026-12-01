@@ -77,6 +77,13 @@ public static class ChatHosting
             return Result(ctx, new { reset });
         });
         group.MapGet("/conversations", (HttpContext ctx, IMediator mediator, CancellationToken ct) => Page(ctx, mediator, null, ct));
+        group.MapGet("/conversations/deleted", (HttpContext ctx, IMediator mediator, CancellationToken ct) => Page(ctx, mediator, null, ct, trash: true));
+        group.MapPost("/conversations/{id}/restore", async (string id, HttpContext ctx, IMediator mediator, CancellationToken ct) =>
+        {
+            var body = await Body<JsonElement>(ctx, ct);
+            if (body.ValueKind != JsonValueKind.Object) throw new ChatFailure(400, "VALIDATION_FAILED");
+            return Result(ctx, await mediator.Send(new RestoreConversation(Id(id)), ct));
+        });
         group.MapGet("/conversations/{id}", async (string id, HttpContext ctx, IMediator mediator, CancellationToken ct) =>
         { NoQuery(ctx); return Result(ctx, await mediator.Send(new ReadChat(Id(id)), ct)); });
         group.MapGet("/conversations/{id}/messages", (string id, HttpContext ctx, IMediator mediator, CancellationToken ct) => Page(ctx, mediator, Id(id), ct));
@@ -96,11 +103,11 @@ public static class ChatHosting
         });
     }
     private static void NoQuery(HttpContext ctx) { if (ctx.Request.QueryString.HasValue) throw new ChatFailure(400, "VALIDATION_FAILED"); }
-    private static async Task<IResult> Page(HttpContext ctx, IMediator mediator, Guid? id, CancellationToken ct)
+    private static async Task<IResult> Page(HttpContext ctx, IMediator mediator, Guid? id, CancellationToken ct, bool trash = false)
     {
         if (ctx.Request.Query.Any(x => x.Key is not ("limit" or "cursor") || x.Value.Count != 1 || string.IsNullOrEmpty(x.Value[0]))) throw new ChatFailure(400, "VALIDATION_FAILED");
         var limit = id is null ? 20 : 50;
         if (ctx.Request.Query.TryGetValue("limit", out var raw) && (!int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out limit))) throw new ChatFailure(400, "VALIDATION_FAILED");
-        return Result(ctx, await mediator.Send(new ListChat(id, limit, ctx.Request.Query.TryGetValue("cursor", out var cursor) ? cursor.ToString() : null), ct));
+        return Result(ctx, await mediator.Send(new ListChat(id, limit, ctx.Request.Query.TryGetValue("cursor", out var cursor) ? cursor.ToString() : null, trash), ct));
     }
 }

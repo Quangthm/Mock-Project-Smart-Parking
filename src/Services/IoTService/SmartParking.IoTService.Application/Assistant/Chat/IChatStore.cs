@@ -18,6 +18,7 @@ public interface IChatStore
     Task<bool> DispatchAllowed(ChatScope scope, Guid conversation, Guid key, CancellationToken ct);
     Task<RequestResult> Finish(ChatScope scope, Guid conversation, Guid key, GuestReply? answer, string? error, bool cancel, CancellationToken ct);
     Task Reset(ChatScope scope, Guid conversation, CancellationToken ct);
+    Task<Conversation> Restore(ChatScope scope, Guid conversation, CancellationToken ct);
     Task Recover(CancellationToken ct);
     Task Purge(CancellationToken ct);
 }

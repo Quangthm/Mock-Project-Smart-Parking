@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory)][ValidateSet('User','Parking','Operation','Reservation','Payment','Notification','Iot')][string]$Service,
     [Parameter(Mandatory)][string]$SchemaRoot,
     [string]$EnvPath,
@@ -18,7 +18,7 @@ $codeRoot = Split-Path $PSScriptRoot -Parent
 if ($PlanAssistant) {
     if ($Service -notin @('Iot','Parking')) { throw '-PlanAssistant supports only Iot or Parking (Facility DB).' }
     $files = if ($Service -eq 'Iot') {
-        @('20261103_iot_assistant_management.sql','20261105_iot_assistant_s02.sql','20261105_iot_assistant_s05.sql','20261110_iot_assistant_current_chat.sql')
+        @('20261103_iot_assistant_management.sql','20261105_iot_assistant_s02.sql','20261105_iot_assistant_s05.sql','20261110_iot_assistant_current_chat.sql','20261201_iot_assistant_history.sql')
     } else { @('20261106_facility_discovery_publication.sql') }
     $target = if ($Service -eq 'Iot') { 'smartpark_iot' } else { 'smartpark_facility' }
     $order = 0
