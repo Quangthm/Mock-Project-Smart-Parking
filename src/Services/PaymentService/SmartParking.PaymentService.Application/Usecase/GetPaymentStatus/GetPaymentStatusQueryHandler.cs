@@ -22,6 +22,7 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
     private readonly IPaymentGatewayPort _gatewayPort;
     private readonly ILogger<GetPaymentStatusQueryHandler> _logger;
     private readonly ReviewedPayOsSettlement _reviewedSettlement;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public GetPaymentStatusQueryHandler(
         IPaymentTransactionRepository transactionRepository,
@@ -31,7 +32,8 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
         IUnitOfWork unitOfWork,
         IPaymentGatewayPort gatewayPort,
         ILogger<GetPaymentStatusQueryHandler> logger,
-        ReviewedPayOsSettlement reviewedSettlement)
+        ReviewedPayOsSettlement reviewedSettlement,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _transactionRepository = transactionRepository;
         _orderRepository = orderRepository;
@@ -41,6 +43,7 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
         _gatewayPort = gatewayPort;
         _logger = logger;
         _reviewedSettlement = reviewedSettlement;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<PaymentTransactionStatusDto> Handle(GetPaymentStatusQuery request, CancellationToken cancellationToken)
@@ -111,9 +114,18 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
                             order.MarkPaid(paidAt);
                             _orderRepository.Update(order);
 
+                            var userIdentity = order.AccountId.HasValue && _userIdentityPort is not null
+                                ? await _userIdentityPort.GetByAccountIdAsync(order.AccountId.Value, cancellationToken)
+                                : null;
+
                             var invoice = await _invoiceRepository.GetByPaymentOrderIdAsync(order.Id, cancellationToken);
                             if (invoice != null)
                             {
+                                if (string.IsNullOrWhiteSpace(invoice.PricingSnapshot.DisplayName) &&
+                                    !string.IsNullOrWhiteSpace(userIdentity?.FullName))
+                                {
+                                    invoice.PricingSnapshot.DisplayName = userIdentity.FullName;
+                                }
                                 invoice.PricingSnapshot.Status = "PAID";
                                 invoice.PricingSnapshot.IsSettled = true;
                                 invoice.PricingSnapshot.PaidAt = paidAt;
@@ -138,6 +150,7 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
                                 ReferenceId = order.ReferenceId,
                                 PlateNumber = invoice?.PricingSnapshot.PlateNumber,
                                 AccountId = order.AccountId,
+                                UserId = userIdentity?.UserId,
                                 Amount = order.FinalAmount,
                                 ParkingFee = invoice?.BaseParkingFee ?? order.FinalAmount,
                                 PenaltyFee = invoice?.OverstayPenaltyFee,

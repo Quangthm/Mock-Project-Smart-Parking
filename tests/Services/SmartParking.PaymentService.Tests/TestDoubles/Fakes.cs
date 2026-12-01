@@ -15,9 +15,22 @@ public class FakeRefundRequestRepository : IRefundRequestRepository
         return Task.FromResult(RefundRequests.FirstOrDefault(x => x.Id == id));
     }
 
+    public Task<RefundRequest?> FindByIdempotencyKeyAsync(string idempotencyKey, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(RefundRequests.FirstOrDefault(x => x.IdempotencyKey == idempotencyKey));
+    }
+
     public Task<IReadOnlyList<RefundRequest>> GetByPaymentOrderIdAsync(Guid paymentOrderId, CancellationToken cancellationToken = default)
     {
         var list = RefundRequests.Where(x => x.PaymentOrderId == paymentOrderId).ToList();
+        return Task.FromResult<IReadOnlyList<RefundRequest>>(list);
+    }
+
+    public Task<IReadOnlyList<RefundRequest>> ListByAccountAsync(Guid accountId, Guid? orderId = null, CancellationToken cancellationToken = default)
+    {
+        var list = RefundRequests
+            .Where(x => x.PaymentOrder != null && x.PaymentOrder.AccountId == accountId && (!orderId.HasValue || x.PaymentOrderId == orderId.Value))
+            .ToList();
         return Task.FromResult<IReadOnlyList<RefundRequest>>(list);
     }
 

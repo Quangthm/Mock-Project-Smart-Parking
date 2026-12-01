@@ -118,6 +118,10 @@ public sealed class UnitOfWork(
                     session.Version = checked((int)entry.Property("Version").OriginalValue! + 1);
                 }
             }
+            if (entry.Entity is SessionFine fine && entry.State == EntityState.Modified)
+                fine.Version = checked((int)entry.Property("Version").OriginalValue! + 1);
+            if (entry.Entity is FinancialAppeal appeal && entry.State == EntityState.Modified)
+                appeal.Version = checked((int)entry.Property("Version").OriginalValue! + 1);
         }
         foreach (var evidence in entries.Where(e => e.State == EntityState.Added).Select(e => e.Entity)
             .OfType<Domain.Reservations.ReservationCancellationEvidence>())

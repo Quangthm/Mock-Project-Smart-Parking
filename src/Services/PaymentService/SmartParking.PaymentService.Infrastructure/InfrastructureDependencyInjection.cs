@@ -3,6 +3,7 @@ using MassTransit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using QuestPDF.Infrastructure;
 using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
@@ -65,6 +66,25 @@ public static class InfrastructureDependencyInjection
                 internalServiceKey);
         });
 
+        services.AddScoped<IOperatorSiteAccessPort>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            var httpContextAccessor = provider.GetRequiredService<IHttpContextAccessor>();
+            return new OperatorSiteAccessHttpAdapter(
+                factory.CreateClient("UserServiceClient"),
+                httpContextAccessor);
+        });
+
+        services.AddScoped<IUserIdentityLookupPort>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            var logger = provider.GetRequiredService<ILogger<UserIdentityHttpAdapter>>();
+            return new UserIdentityHttpAdapter(
+                factory.CreateClient("UserServiceClient"),
+                logger,
+                internalServiceKey);
+        });
+
         services.AddHttpClient<IReservationPricingSnapshotPort, ReservationSnapshotHttpAdapter>(client =>
         {
             client.BaseAddress = new Uri(reservationServiceBaseUrl);
@@ -82,6 +102,7 @@ public static class InfrastructureDependencyInjection
         var useInMemory = configuration.GetValue<bool>("RabbitMQ:UseInMemory");
 
         services.AddScoped<SmartParking.PaymentService.Application.Reservations.IReservationFinancialNotifications, ReservationFinancialNotifications>();
+        services.AddScoped<SmartParking.PaymentService.Application.Common.Interfaces.Services.IRefundNotificationPublisher, SmartParking.PaymentService.Infrastructure.Adapters.Messaging.RefundNotificationPublisher>();
         services.AddMassTransit(x =>
         {
             if (configuration.GetValue<bool>("ReservationIntegration:ReviewedSettlementEnabled"))
@@ -104,6 +125,8 @@ public static class InfrastructureDependencyInjection
                 {
                     cfg.Message<SmartParking.PaymentService.Domain.Events.PaymentSucceededV1>(message =>
                         message.SetEntityName("smartpark.payment.payment-succeeded.v1"));
+                    cfg.Message<SmartParking.PaymentService.Domain.Events.RefundStatusChangedV1>(message =>
+                        message.SetEntityName("smartpark.payment.refund-status-changed.v1"));
                     var options = configuration.GetSection(RabbitMqOptions.SectionName).Get<RabbitMqOptions>()
                                   ?? new RabbitMqOptions();
 

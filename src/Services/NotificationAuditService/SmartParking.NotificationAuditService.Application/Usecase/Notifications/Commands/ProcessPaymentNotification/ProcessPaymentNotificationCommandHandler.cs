@@ -17,19 +17,22 @@ public class ProcessPaymentNotificationCommandHandler
     private readonly INotificationDispatcher _dispatcher;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<ProcessPaymentNotificationCommandHandler> _logger;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public ProcessPaymentNotificationCommandHandler(
         INotificationRepository notificationRepository,
         ICentralAuditProjectionRepository auditRepository,
         INotificationDispatcher dispatcher,
         IUnitOfWork unitOfWork,
-        ILogger<ProcessPaymentNotificationCommandHandler> logger)
+        ILogger<ProcessPaymentNotificationCommandHandler> logger,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _notificationRepository = notificationRepository;
         _auditRepository = auditRepository;
         _dispatcher = dispatcher;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<NotificationDeliveryResult> Handle(
@@ -92,8 +95,8 @@ public class ProcessPaymentNotificationCommandHandler
             return NotificationDeliveryResult.Delivered(Guid.Empty, 1);
         }
 
-        // Registered User Flow: Create DurableNotification
-        var recipientId = request.AccountId!.Value;
+        // Registered User Flow: Create DurableNotification keyed by UserId
+        var recipientId = await ResolveRegisteredRecipientUserIdAsync(request, cancellationToken);
         var idempotencyKey = $"PAY_{request.EventId}_{recipientId}";
 
         var existingNotification = await _notificationRepository.GetByIdempotencyKeyAsync(idempotencyKey, cancellationToken);
@@ -112,18 +115,26 @@ public class ProcessPaymentNotificationCommandHandler
         var exitDeadline = graceCutoffIct.ToString("HH:mm:ss");
         var formattedAmount = string.Format("{0:N0} {1}", request.Amount, request.Currency);
 
-        var title = "Thanh toán thành công";
-        var message = $"Biển số: {request.PlateNumber ?? "N/A"}. Đã thanh toán: {formattedAmount} qua {request.PaymentMethod}. Vui lòng cho xe rời bãi trước {exitDeadline} (ân hạn 15 phút).";
+        var isReservationDeposit = string.Equals(request.ReferenceType, "RESERVATION", StringComparison.OrdinalIgnoreCase);
+        var title = isReservationDeposit ? "Thanh toán đặt cọc thành công" : "Thanh toán thành công";
+        var message = isReservationDeposit
+            ? $"Biển số: {request.PlateNumber ?? "N/A"}. Đã thanh toán tiền cọc: {formattedAmount} qua {request.PaymentMethod}. Đặt chỗ của bạn đang được xác nhận."
+            : $"Biển số: {request.PlateNumber ?? "N/A"}. Đã thanh toán: {formattedAmount} qua {request.PaymentMethod}. Vui lòng cho xe rời bãi trước {exitDeadline} (ân hạn 15 phút).";
 
         var notificationPayload = JsonSerializer.Serialize(new
         {
             paymentOrderId = request.PaymentOrderId,
+            referenceType = request.ReferenceType,
+            referenceId = request.ReferenceId,
+            settlementClassification = request.SettlementClassification,
             amount = request.Amount,
             currency = request.Currency,
             paymentMethod = request.PaymentMethod,
             plateNumber = request.PlateNumber,
+            accountId = request.AccountId,
+            userId = recipientId,
             occurredAt = request.OccurredAt,
-            exitGraceCutoffAt = graceCutoffUtc
+            exitGraceCutoffAt = isReservationDeposit ? (DateTimeOffset?)null : graceCutoffUtc
         });
 
         var notification = DurableNotification.Create(
@@ -159,5 +170,29 @@ public class ProcessPaymentNotificationCommandHandler
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return NotificationDeliveryResult.Failed(notification.Id, notification.Attempts, sanitizedError);
         }
+    }
+
+    private async Task<Guid> ResolveRegisteredRecipientUserIdAsync(
+        ProcessPaymentNotificationCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (request.UserId is { } userId && userId != Guid.Empty)
+        {
+            return userId;
+        }
+
+        var accountId = request.AccountId!.Value;
+        if (_userIdentityPort is not null)
+        {
+            var identity = await _userIdentityPort.GetByAccountIdAsync(accountId, cancellationToken);
+            if (identity is not null && identity.UserId != Guid.Empty)
+            {
+                return identity.UserId;
+            }
+
+            throw new InvalidOperationException($"Unable to resolve UserId for AccountId {accountId}.");
+        }
+
+        return accountId;
     }
 }

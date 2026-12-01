@@ -13,7 +13,9 @@ public sealed record PrepareParkingFeeOrderRequestDto(
     string? PenaltyReason,
     string IdempotencyKey,
     decimal? DepositAmount = 0,
-    decimal? DevelopmentTestAmount = null
+    decimal? DevelopmentTestAmount = null,
+    bool BaseFeeCovered = false,
+    string? FineAttributionJson = null
 );
 
 public sealed record PrepareParkingFeeOrderResponseDto(

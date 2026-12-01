@@ -4,6 +4,7 @@ using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.DTOs.Invoices;
+using SmartParking.PaymentService.Application.Usecase.GetInvoice;
 using SmartParking.PaymentService.Domain.Entities;
 using SmartParking.PaymentService.Domain.Enums;
 using SmartParking.PaymentService.Domain.Exceptions;
@@ -19,6 +20,7 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentActor? _currentActor;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
     private readonly ILogger<PrepareParkingFeeOrderCommandHandler> _logger;
 
     public PrepareParkingFeeOrderCommandHandler(
@@ -28,7 +30,8 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
         IInvoiceRepository invoiceRepository,
         IUnitOfWork unitOfWork,
         ILogger<PrepareParkingFeeOrderCommandHandler> logger,
-        ICurrentActor? currentActor = null)
+        ICurrentActor? currentActor = null,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _tariffPort = tariffPort;
         _pricingCalculator = pricingCalculator;
@@ -37,6 +40,7 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
         _unitOfWork = unitOfWork;
         _logger = logger;
         _currentActor = currentActor;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<PrepareParkingFeeOrderResponseDto> Handle(PrepareParkingFeeOrderCommand request, CancellationToken cancellationToken)
@@ -132,7 +136,7 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
         }
 
         var activePolicy = await _tariffPort.GetActivePolicyAsync(request.TenantId, request.SiteId, vehicleType, cancellationToken);
-        if (activePolicy == null)
+        if (activePolicy == null && !request.BaseFeeCovered)
         {
             _logger.LogWarning("No active tariff found for SiteId: {SiteId}, VehicleType: {VehicleType}", request.SiteId, vehicleType);
             throw new PaymentDomainException(
@@ -141,20 +145,50 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
                 nameof(request.VehicleType));
         }
 
-        // 4. Calculate Parking Fee
-        var calcRequest = new PricingCalculationRequest(
-            TenantId: request.TenantId,
-            SiteId: request.SiteId,
-            VehicleType: vehicleType,
-            EntryTime: request.EntryTime,
-            ExitTime: request.PricingCutoffAt,
-            Policy: activePolicy,
-            SessionId: request.SessionId
-        );
+        // 4. Calculate Parking Fee (waived when covered by active subscription, while preserving fine obligation per AC-137)
+        PricingCalculationResult? calcResult = null;
+        decimal baseParkingFee;
+        int totalMinutes;
+        int billedMinutes;
+        var lineItems = new List<InvoiceLineItem>();
 
-        var calcResult = _pricingCalculator.Calculate(calcRequest);
+        if (request.BaseFeeCovered)
+        {
+            baseParkingFee = 0m;
+            totalMinutes = (int)Math.Max(0, Math.Round((request.PricingCutoffAt - request.EntryTime).TotalMinutes));
+            billedMinutes = 0;
+            lineItems.Add(new InvoiceLineItem
+            {
+                ItemType = "SUBSCRIPTION_COVERAGE",
+                Description = "Ordinary parking fee covered by subscription pass",
+                StartTime = request.EntryTime,
+                EndTime = request.PricingCutoffAt,
+                DurationMinutes = totalMinutes,
+                CoveredMinutes = totalMinutes,
+                ChargeableMinutes = 0,
+                UnitRate = 0m,
+                Unit = "COVERED",
+                Amount = 0m
+            });
+        }
+        else
+        {
+            var calcRequest = new PricingCalculationRequest(
+                TenantId: request.TenantId,
+                SiteId: request.SiteId,
+                VehicleType: vehicleType,
+                EntryTime: request.EntryTime,
+                ExitTime: request.PricingCutoffAt,
+                Policy: activePolicy!,
+                SessionId: request.SessionId
+            );
 
-        var baseParkingFee = (decimal)calcResult.FinalAmountVnd;
+            calcResult = _pricingCalculator.Calculate(calcRequest);
+            baseParkingFee = (decimal)calcResult.FinalAmountVnd;
+            totalMinutes = (int)Math.Round(calcResult.TotalParkedMinutes);
+            billedMinutes = (int)Math.Round(calcResult.BilledMinutes);
+        }
+
         var penaltyFee = request.PenaltyAmount ?? 0m;
         var grossTotal = baseParkingFee + penaltyFee;
         var deposit = Math.Max(0, request.DepositAmount ?? 0m);
@@ -201,22 +235,24 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
         var invoiceNumber = await _invoiceRepository.GenerateInvoiceNumberAsync(cancellationToken);
         var invoiceId = Guid.NewGuid();
 
-        var lineItems = new List<InvoiceLineItem>();
-        foreach (var seg in calcResult.Segments)
+        if (calcResult is not null)
         {
-            lineItems.Add(new InvoiceLineItem
+            foreach (var seg in calcResult.Segments)
             {
-                ItemType = "PARKING_TIME_BLOCK",
-                Description = $"Parking time block {seg.BlockCode}",
-                StartTime = seg.SegmentStart,
-                EndTime = seg.SegmentEnd,
-                DurationMinutes = (int)Math.Round(seg.OverlapMinutes),
-                CoveredMinutes = 0,
-                ChargeableMinutes = (int)Math.Round(seg.OverlapMinutes),
-                UnitRate = seg.RatePerHourVnd,
-                Unit = "HOURLY_BLOCK",
-                Amount = seg.RawChargeVnd
-            });
+                lineItems.Add(new InvoiceLineItem
+                {
+                    ItemType = "PARKING_TIME_BLOCK",
+                    Description = $"Parking time block {seg.BlockCode}",
+                    StartTime = seg.SegmentStart,
+                    EndTime = seg.SegmentEnd,
+                    DurationMinutes = (int)Math.Round(seg.OverlapMinutes),
+                    CoveredMinutes = 0,
+                    ChargeableMinutes = (int)Math.Round(seg.OverlapMinutes),
+                    UnitRate = seg.RatePerHourVnd,
+                    Unit = "HOURLY_BLOCK",
+                    Amount = seg.RawChargeVnd
+                });
+            }
         }
 
         if (penaltyFee > 0)
@@ -287,23 +323,28 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
             });
         }
 
+        var displayName = request.AccountId.HasValue
+            ? await InvoiceCustomerDisplayResolver.ResolveDisplayNameForAccountAsync(
+                request.AccountId, _userIdentityPort, cancellationToken)
+            : MaskPlate(request.PlateNumber);
+
         var snapshot = new InvoicePricingSnapshot
         {
             OrderCode = orderCode,
             AccountId = request.AccountId,
             CustomerType = request.AccountId.HasValue ? "REGISTERED_DRIVER" : "GUEST_DRIVER",
-            DisplayName = request.AccountId.HasValue ? null : MaskPlate(request.PlateNumber),
-            SiteName = activePolicy.TariffName,
+            DisplayName = displayName,
+            SiteName = activePolicy?.TariffName ?? "Subscription Coverage",
             VehicleType = request.VehicleType,
             PlateNumber = request.PlateNumber,
             EntryTime = request.EntryTime,
             PricingCutoffAt = request.PricingCutoffAt,
-            TotalDurationMinutes = (int)Math.Round(calcResult.TotalParkedMinutes),
-            BillableDurationMinutes = (int)Math.Round(calcResult.BilledMinutes),
-            TariffId = activePolicy.TariffId,
-            TariffVersion = activePolicy.PolicyVersion,
-            PolicyName = activePolicy.TariffName,
-            FreeParkingGraceMinutes = activePolicy.FreeParkingGraceMinutes,
+            TotalDurationMinutes = totalMinutes,
+            BillableDurationMinutes = billedMinutes,
+            TariffId = activePolicy?.TariffId ?? Guid.Empty,
+            TariffVersion = activePolicy?.PolicyVersion ?? 1,
+            PolicyName = activePolicy?.TariffName ?? "Subscription Coverage",
+            FreeParkingGraceMinutes = activePolicy?.FreeParkingGraceMinutes ?? 0,
             SubtotalParkingFee = baseParkingFee,
             TotalPenaltyFee = penaltyFee,
             DiscountAmount = 0m,
@@ -311,7 +352,7 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
             DepositDeducted = depositDeducted,
             SurplusRefund = surplusRefund,
             FinalTotalAmount = finalAmount,
-            Currency = calcResult.Currency ?? "VND",
+            Currency = calcResult?.Currency ?? "VND",
             Status = "PENDING",
             IsSettled = false,
             LineItems = lineItems
@@ -327,7 +368,7 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
             ReferenceId = request.SessionId,
             SessionId = request.SessionId,
             InvoiceNumber = invoiceNumber,
-            TotalParkedMinutes = (int)Math.Round(calcResult.TotalParkedMinutes),
+            TotalParkedMinutes = totalMinutes,
             BaseParkingFee = baseParkingFee,
             OverstayPenaltyFee = penaltyFee,
             FinalAmount = finalAmount,

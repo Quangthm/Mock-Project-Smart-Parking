@@ -29,15 +29,13 @@ public class GetDriverNotificationsQueryHandler
             request.Status,
             request.Limit);
 
-        var notifications = await _notificationRepository.GetByRecipientIdAsync(request.RecipientId, cancellationToken);
-
-        if (request.Status.HasValue)
-        {
-            notifications = notifications.Where(n => n.Status == request.Status.Value).ToList();
-        }
+        var notifications = await _notificationRepository.GetInAppByRecipientIdAsync(
+            request.RecipientId,
+            request.Status,
+            request.Limit,
+            cancellationToken);
 
         return notifications
-            .Take(request.Limit)
             .Select(NotificationDto.FromEntity)
             .ToList();
     }

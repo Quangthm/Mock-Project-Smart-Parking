@@ -21,6 +21,7 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
     private readonly IEventPublisher _eventPublisher;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<ProcessPayOsWebhookCommandHandler> _logger;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public ProcessPayOsWebhookCommandHandler(
         IPaymentGatewayPort gatewayPort,
@@ -31,7 +32,8 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
         ReviewedPayOsSettlement reviewedSettlement,
         IEventPublisher eventPublisher,
         IUnitOfWork unitOfWork,
-        ILogger<ProcessPayOsWebhookCommandHandler> logger)
+        ILogger<ProcessPayOsWebhookCommandHandler> logger,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _gatewayPort = gatewayPort;
         _webhookRepository = webhookRepository;
@@ -42,6 +44,7 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
         _eventPublisher = eventPublisher;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<ProcessPayOsWebhookResult> Handle(ProcessPayOsWebhookCommand request, CancellationToken cancellationToken)
@@ -176,10 +179,19 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
 
             existingWebhook.MarkProcessed();
 
+            var userIdentity = order.AccountId.HasValue && _userIdentityPort is not null
+                ? await _userIdentityPort.GetByAccountIdAsync(order.AccountId.Value, cancellationToken)
+                : null;
+
             // Finalize invoice if exists and not late/extra
             var invoice = await _invoiceRepository.GetByPaymentOrderIdAsync(order.Id, cancellationToken);
             if (invoice != null && !isLateOrExtra)
             {
+                if (string.IsNullOrWhiteSpace(invoice.PricingSnapshot.DisplayName) &&
+                    !string.IsNullOrWhiteSpace(userIdentity?.FullName))
+                {
+                    invoice.PricingSnapshot.DisplayName = userIdentity.FullName;
+                }
                 invoice.PricingSnapshot.Status = "PAID";
                 invoice.PricingSnapshot.IsSettled = true;
                 invoice.PricingSnapshot.PaidAt = parseResult.TransactionTime;
@@ -205,6 +217,7 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
                 ReferenceId = order.ReferenceId,
                 PlateNumber = invoice?.PricingSnapshot.PlateNumber ?? order.PlateNumber,
                 AccountId = order.AccountId,
+                UserId = userIdentity?.UserId,
                 Amount = parseResult.AmountVnd,
                 ParkingFee = invoice?.BaseParkingFee ?? order.FinalAmount,
                 PenaltyFee = invoice?.OverstayPenaltyFee,

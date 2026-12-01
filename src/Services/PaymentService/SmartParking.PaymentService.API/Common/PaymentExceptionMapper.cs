@@ -142,6 +142,7 @@ public sealed class PaymentExceptionMapper
             "QUOTE_NOT_FOUND" or
             "COLLECTION_NOT_FOUND" or
             "SITE_NOT_FOUND" or
+            "REFUND_NOT_FOUND" or
             "FINANCIAL_TERMS_NOT_FOUND" => StatusCodes.Status404NotFound,
 
             PaymentDomainException.Unauthorized or
@@ -174,6 +175,7 @@ public sealed class PaymentExceptionMapper
             "QUOTE_STATUS_INVALID" or
             "TRANSACTION_NOT_SETTLED" or
             "FINANCIAL_TERMS_CHANGED" or
+            "INVALID_REFUND_TRANSITION" or
             "PLAN_VERSION_CONFLICT" => StatusCodes.Status409Conflict,
 
             PaymentDomainException.UnsettledPaymentOrder or
@@ -183,6 +185,7 @@ public sealed class PaymentExceptionMapper
             "YEARLY_POLICY_BLOCKED_Q05" or
             "FINANCIAL_TERMS_MISSING" or
             "CLOSURE_COMPENSATION_EXCEEDS_ORDER" or
+            "REFUND_BALANCE_EXCEEDED" or
             "ORDER_NOT_PAID" or
             "ORDER_SCOPE_MISMATCH" or
             "PASS_ORDER_MISMATCH" => StatusCodes.Status422UnprocessableEntity,

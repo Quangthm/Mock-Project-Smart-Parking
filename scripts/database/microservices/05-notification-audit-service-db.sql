@@ -75,16 +75,19 @@ CREATE TABLE support_tickets (
     subject VARCHAR(255) NOT NULL,
     description TEXT NOT NULL,
     priority VARCHAR(20) NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH', 'URGENT')),
-    status VARCHAR(50) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'WAITING_USER', 'RESOLVED', 'CLOSED')),
+    status VARCHAR(50) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'WAITING_FOR_CUSTOMER', 'RESOLVED', 'CLOSED')),
     assigned_to UUID NULL, -- Operator hoặc Admin ID
     resolution_notes TEXT NULL,
     resolved_at TIMESTAMPTZ NULL,
+    idempotency_key VARCHAR(128) NULL,
+    idempotency_payload_hash VARCHAR(128) NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_support_tickets_requester ON support_tickets(requester_id, status);
 CREATE INDEX idx_support_tickets_site ON support_tickets(site_id, status);
 CREATE INDEX idx_support_tickets_category ON support_tickets(category, status);
+CREATE UNIQUE INDEX uq_support_tickets_requester_idempotency ON support_tickets(requester_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 -- 5. BẢNG TIN NHẮN TRAO ĐỔI HỖ TRỢ (SUPPORT TICKET MESSAGES)
 CREATE TABLE support_ticket_messages (

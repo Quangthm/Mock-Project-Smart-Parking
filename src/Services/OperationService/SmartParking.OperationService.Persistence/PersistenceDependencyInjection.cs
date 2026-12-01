@@ -39,6 +39,9 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IOccupancyOutboxStore, OccupancyOutboxStore>();
         services.AddScoped<Application.Policies.Ports.ILotPolicyRepository, LotPolicyRepository>();
         services.AddScoped<Application.PassPlans.Ports.IPassPlanRepository, PassPlanRepository>();
+        services.AddScoped<ISessionFineRepository, SessionFineRepository>();
+        services.AddScoped<ISessionCheckoutPreparationRepository, SessionCheckoutPreparationRepository>();
+        services.AddScoped<IFinancialAppealRepository, FinancialAppealRepository>();
         return services;
     }
 }

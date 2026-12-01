@@ -18,11 +18,13 @@ public record ProcessPaymentNotificationCommand : IRequest<NotificationDeliveryR
     public Guid ReferenceId { get; init; }
     public string? PlateNumber { get; init; }
     public Guid? AccountId { get; init; }
+    public Guid? UserId { get; init; }
     public decimal Amount { get; init; }
     public decimal ParkingFee { get; init; }
     public decimal? PenaltyFee { get; init; }
     public string? PenaltyReason { get; init; }
     public string Currency { get; init; } = "VND";
+    public string? SettlementClassification { get; init; }
 
     // Backward-compatibility aliases
     public Guid DriverId
