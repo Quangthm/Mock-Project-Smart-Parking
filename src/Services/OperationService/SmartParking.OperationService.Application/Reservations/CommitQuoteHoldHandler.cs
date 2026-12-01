@@ -130,7 +130,7 @@ public sealed class CommitQuoteHoldHandler(IReservationRequestRepository request
             binding.Coverage.Version, row.HoldExpiresAt), ct);
         if (confirmed)
         {
-            await facts.ConfirmedAsync(new(row.ConfirmationEffectId!.Value, row.Id, row.AccountId, row.TenantId, row.SiteId, checkpoint), ct);
+            await facts.ConfirmedAsync(new(row.ConfirmationEffectId!.Value, row.Id, row.AccountId, row.TenantId, row.SiteId, checkpoint, request.UserId), ct);
             await facts.AvailabilityChangedAsync(new(Guid.NewGuid(), checkpoint, row.TenantId, row.SiteId,
                 binding.RequestedSlotId, binding.Start, row.ClaimEndTime!.Value, row.Status), ct);
             return;
