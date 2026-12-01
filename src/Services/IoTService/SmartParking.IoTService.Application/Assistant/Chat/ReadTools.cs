@@ -25,17 +25,18 @@ public sealed partial class ReadTools(ICurrentActor current, IOwnerReadTools own
     private static bool IsTomorrow(string text) => text is "ngay mai toi co lich dat khong" or "lich dat ngay mai"
         or "my reservations tomorrow" or "my bookings tomorrow" or "do i have any bookings tomorrow";
     private static bool IsMoreReservations(string text) => text is "more reservations" or "lich dat tiep theo";
-    private static bool IsSearch(string text) => ParkingSearch.IsRequest(text) || text is "more parking" or "tim bai tiep theo";
+    private static bool IsSearch(string text) => ParkingSearchParser.IsRequest(text) || text is "more parking" or "tim bai tiep theo";
 
     internal static bool IsReservationRead(string text) => IsOwnList(text) || IsTomorrow(text) ||
         IsMoreReservations(text) || Regex.IsMatch(text, DetailPattern) || Regex.IsMatch(text, DatePattern);
 
     internal static bool CanRead(string text) => IsVehicles(text) || IsReservationRead(text) || IsSearch(text);
 
-    internal async Task<GuestReply> Answer(Guid account, Conversation conversation, Guid messageId, string text, Func<CancellationToken, Task> dispatch, CancellationToken ct)
+    internal async Task<GuestReply> Answer(Guid account, Conversation conversation, Guid messageId, string text, Func<CancellationToken, Task> dispatch, CancellationToken ct,
+        SearchOrigin? origin = null, string? searchText = null)
     {
         if (IsSearch(text))
-            return await Search(account, conversation, messageId, text, dispatch, ct);
+            return await Search(account, conversation, searchText ?? text, origin, dispatch, ct);
         var vehicles = IsVehicles(text);
         var detail = Regex.Match(text, DetailPattern);
         Require(account);

@@ -51,9 +51,12 @@ internal static class KnowledgeChatPipeline
         IGuestAnswerFactory factory, ManagedDemoGenerator generator, ManagedFailoverOptions failover,
         Func<CancellationToken, Task<GuestReply>> legacyFallback,
         AssistantStageMetrics? metrics, CancellationToken ct, Func<CancellationToken, Task>? dispatch = null,
-        FaqRequestTrace? trace = null, TimeSpan? surfaceDeadline = null)
+        FaqRequestTrace? trace = null, TimeSpan? surfaceDeadline = null, DemoKnowledgeContainmentOptions? containment = null)
     {
         trace ??= new(requestId, "llm", role);
+        if (ProviderPrivacy.Unsafe(question)) return SensitiveReply(requestId, locale == "en");
+        if (DemoKnowledgeContainment.Reply(requestId, question, locale == "en", knowledge, containment) is { } contained) return contained;
+        knowledge = DemoKnowledgeContainment.Apply(knowledge, containment);
         if (!hasCandidates)
         {
             trace.FallbackReason = FaqRequestTrace.NoCandidates;
@@ -63,9 +66,10 @@ internal static class KnowledgeChatPipeline
 
         var articles = knowledge.Articles.Select(article => ToSource(article, knowledge.Version, locale)).ToArray();
         var published = articles.ToDictionary(article => article.ArticleId, StringComparer.Ordinal);
-        var history = History(role, turns);
+        // Q1 demo simplification: no application conversation history crosses the provider boundary.
+        KnowledgeTurn[] history = [];
         // The refund tier for each stated cancellation lead time, read from the published tier table.
-        var facts = KnowledgeChatPolicyFacts.Compute(question, history.LastOrDefault()?.Question, locale, knowledge);
+        var facts = KnowledgeChatPolicyFacts.Compute(question, null, locale, knowledge);
         // SPARK-273 TJ: "exactly at the deadline" rules beyond the refund tiers, when the published article states them.
         var boundaries = KnowledgeChatBoundaryFacts.Compute(question, locale, knowledge);
         var request = new KnowledgeChatRequest(question, locale, role, AssistantPromptResources.Instructions,
@@ -116,7 +120,7 @@ internal static class KnowledgeChatPipeline
                 answer.Sources.Any(source => source.Version != knowledge.Version || !published.ContainsKey(source.ArticleId)))
                 return (null, FaqRequestTrace.InvalidOutput, null);
 
-            if (ClaimsAction(ReadTools.Normalize(answer.Reply)))
+            if (ProviderPrivacy.Unsafe(answer.Reply) || ClaimsAction(ReadTools.Normalize(answer.Reply)))
             {
                 using var measurement = metrics?.Start("faq_llm_unsafe_reply");
                 return (answer, FaqRequestTrace.UnsafeReply, null);
@@ -321,26 +325,6 @@ internal static class KnowledgeChatPipeline
     private static GroundedSource ToSource(PublicArticle article, string version, string locale) => UsesEnglish(article, locale)
         ? new(article.Id, version, string.IsNullOrWhiteSpace(article.TitleEn) ? article.TitleVi : article.TitleEn, article.En)
         : new(article.Id, version, article.TitleVi, article.Vi);
-
-    private static KnowledgeTurn[] History(string role, IReadOnlyList<ContextTurn> turns)
-    {
-        if (!ChatScope.Supports(role)) return [];
-
-        // The store provides completed turns, newest first.
-        var history = new List<KnowledgeTurn>(6);
-        var remaining = 12000;
-        foreach (var turn in turns.Take(6))
-        {
-            if (KnowledgeChatGuard.ContainsSensitive(turn.Question) || KnowledgeChatGuard.ContainsSensitive(turn.Answer.Content))
-                continue;
-
-            remaining -= turn.Question.Length + turn.Answer.Content.Length;
-            if (remaining < 0) break;
-            history.Add(new(turn.Question, turn.Answer.Content));
-        }
-        history.Reverse();
-        return history.ToArray();
-    }
 
     private static bool ClaimsAction(string normalizedReply)
     {

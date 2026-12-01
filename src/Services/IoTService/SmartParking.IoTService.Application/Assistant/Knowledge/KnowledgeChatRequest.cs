@@ -6,7 +6,7 @@ public sealed record KnowledgeChatRequest(
     string Role,                                  // "guest" | "driver" | "owner" | "admin" | "operator"
     string Instructions,                          // nội dung faq-llm-instructions.md
     string Navigation,                            // mục [common] + mục của role trong role-navigation.md
-    IReadOnlyList<GroundedSource> Articles,       // toàn bộ bài đã publish; Excerpt = nội dung theo ngôn ngữ, có bản Việt nếu thiếu bản Anh
-    IReadOnlyList<KnowledgeTurn> History,         // ≤6 lượt hoàn tất, ≤12.000 ký tự, cũ → mới
+    IReadOnlyList<GroundedSource> Articles,       // safe published selection after containment; Excerpt follows the selected language
+    IReadOnlyList<KnowledgeTurn> History,         // Demo Q1: always empty at the provider boundary
     KnowledgeChatRevision? Revision = null,       // SPARK-273 TH: một lần viết lại sau khi kiểm màn hình/nguồn chặn câu trước
     IReadOnlyList<string>? ComputedFacts = null); // SPARK-273 TI: bậc hoàn tiền tính sẵn từ Knowledge cho từng mốc hủy; null khi không có

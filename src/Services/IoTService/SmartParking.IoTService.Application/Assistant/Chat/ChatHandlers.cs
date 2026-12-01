@@ -14,7 +14,7 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
     ChatReadiness readiness, IChatExecution execution, ChatOptions options, TimeProvider clock,
     IPublicKnowledge knowledge, IAssistantManagementStore settings, IGuestAnswerFactory answers, ManagedDemoGenerator generator,
     ChatBudget budget, ReadTools reads, AssistantStageMetrics? metrics = null, FaqPipelineOptions? faqPipeline = null,
-    FaqLlmOptions? faqLlm = null, ILogger<FaqRequestTrace>? faqLog = null)
+    FaqLlmOptions? faqLlm = null, ILogger<FaqRequestTrace>? faqLog = null, DemoKnowledgeContainmentOptions? containment = null)
     : IRequestHandler<CreateConversation, CreatedConversation>, IRequestHandler<SendChat, RequestResult>,
       IRequestHandler<ReadChat, object>, IRequestHandler<ListChat, object>, IRequestHandler<ResetConversation, bool>
 {
@@ -47,8 +47,14 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
         var scope = ChatScope.From(actor);
         if (request.ConversationId == Guid.Empty || request.ClientMessageId == Guid.Empty || request.ExpectedRevision is null or < 0 or > ChatLifecycle.MaxRevision ||
             string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 4000) throw new ChatFailure(400, "VALIDATION_FAILED");
+        if (request.Origin is not null && !request.Origin.Valid) throw new ChatFailure(400, "VALIDATION_FAILED");
         request = request with { Message = request.Message.Trim() };
-        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { request.Message, request.ExpectedRevision }))));
+        // Preserve pre-origin fingerprints so older admitted requests remain replayable.
+        var payload = request.Origin is null
+            ? JsonSerializer.Serialize(new { request.Message, request.ExpectedRevision })
+            : JsonSerializer.Serialize(new { request.Message, request.ExpectedRevision,
+                Origin = new { request.Origin.Latitude, request.Origin.Longitude, request.Origin.Source } });
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
         var replay = await store.Lookup(scope, request.ConversationId, request.ClientMessageId, fingerprint, ct);
         if (replay is not null) return await DeliverSaved(scope, replay, ct);
         var snapshot = await readiness.Require(ct);
@@ -118,8 +124,11 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
         var questionText = AnswerLanguage.Question(input.Message!);
         var readText = ReadTools.Normalize(input.Message!);
         var locale = AnswerLanguage.Detect(input.Message!,
-            ParkingSearch.IsVietnameseRequest(readText) ? "vi" : conversation.Locale);
+            ParkingSearchParser.IsVietnameseRequest(readText) ? "vi" : conversation.Locale);
         var corpus = await knowledge.ReadAsync(ct).WaitAsync(ct) ?? throw new ChatFailure(503, "RETRIEVAL_UNAVAILABLE");
+        if (DemoKnowledgeContainment.Reply(Guid.Empty, input.Message!, locale == "en", corpus, containment) is { } contained)
+            return contained;
+        corpus = DemoKnowledgeContainment.Apply(corpus, containment);
         return faqPipeline?.Pipeline == "llm"
             ? await KnowledgeAnswer(scope, conversation, input, snapshot, corpus, readText, locale, trace, ct)
             : await LegacyAnswer(scope, conversation, input, snapshot, corpus, questionText, readText, locale, ct, trace: trace);
@@ -132,7 +141,7 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
         // that falls back to the conversation locale only when that cannot be told.
         locale = AnswerLanguage.Requested(input.Message!) ??
             AnswerLanguage.DetectWritten(AnswerLanguage.Question(input.Message!)) ??
-            (ParkingSearch.IsVietnameseRequest(readText) ? "vi" : conversation.Locale);
+            (ParkingSearchParser.IsVietnameseRequest(readText) ? "vi" : conversation.Locale);
         switch (KnowledgeChatGuard.Classify(input.Message!, scope.Role))
         {
             case "sensitive":
@@ -145,13 +154,13 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
 
         var state = await settings.ReadAsync(ct).WaitAsync(ct);
         var hasCandidates = ManagementRules.Candidates(state).Count > 0;
-        var history = hasCandidates ? await store.Context(scope, conversation.Id, ct).WaitAsync(ct) : [];
+        ContextTurn[] history = [];
         return await KnowledgeChatPipeline.AnswerAsync(Guid.Empty, input.Message!, locale, scope.Role, corpus, history,
             hasCandidates, answers, generator, (faqLlm ?? new()).Failover(options.DeadlineMilliseconds),
             token => LegacyAnswer(scope, conversation, input, snapshot, corpus, AnswerLanguage.Question(input.Message!),
                 readText, locale, token, knowledgeOnly: true), metrics, ct,
             token => CheckDispatch(scope, conversation, input, snapshot, corpus, token), trace,
-            trace.SurfaceDeadline - trace.Elapsed);
+            trace.SurfaceDeadline - trace.Elapsed, containment: containment);
     }
 
     private async Task<GuestReply> LegacyAnswer(ChatScope scope, Conversation conversation, SendChat input,
@@ -172,6 +181,8 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
             return BusinessDataHandoff.PersonalReservations(en);
         if (scope.Role == "driver" && intent != "discovery-navigation" && ReadTools.CanRead(readText))
             return await ReadOwn(scope, conversation, input, snapshot, readText, locale, ct);
+        if (ProviderPrivacy.Unsafe(input.Message!) && !ReadTools.CanRead(readText))
+            return KnowledgeChatPipeline.SensitiveReply(Guid.Empty, en);
         if (intent == "dynamic")
             return new(Guid.Empty, "system", "clarification", en
                 ? "I cannot confirm live availability or prices for this request. Use Search Parking to search from your location and check the latest information."
@@ -238,7 +249,7 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
                 if (!freshSettings.Enabled) throw new ChatFailure(503, "ASSISTANT_DISABLED");
                 if (freshSettings.Revision != snapshot.SettingsRevision) throw new ChatFailure(503, "RETRIEVAL_UNAVAILABLE");
                 token.ThrowIfCancellationRequested();
-            }, ct);
+            }, ct, input.Origin, input.Message);
 
     private async Task CheckDispatch(ChatScope scope, Conversation conversation, SendChat input, ChatSnapshot snapshot,
         PublicKnowledge corpus, CancellationToken token)

@@ -8,7 +8,7 @@ namespace SmartParking.IoTService.Application.Assistant.Guest;
 
 public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowledge corpus,
     ManagedDemoGenerator generator, IGuestAnswerFactory answers, GuestOptions options, AssistantStageMetrics? metrics = null,
-    FaqPipelineOptions? faqPipeline = null, FaqLlmOptions? faqLlm = null, ILogger<FaqRequestTrace>? faqLog = null)
+    FaqPipelineOptions? faqPipeline = null, FaqLlmOptions? faqLlm = null, ILogger<FaqRequestTrace>? faqLog = null, DemoKnowledgeContainmentOptions? containment = null)
     : IRequestHandler<GetGuestStatus, GuestStatus>, IRequestHandler<GuestMessage, GuestReply>
 {
     private string Pipeline => faqPipeline?.Pipeline == "llm" ? "llm" : "legacy";
@@ -45,7 +45,8 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
     private async Task<GuestReply> Reply(GuestMessage request, FaqRequestTrace trace, CancellationToken ct)
     {
         if (request.RequestId == Guid.Empty || request.Locale is not ("vi" or "en" or "auto") ||
-            string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 4000)
+            string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 4000 ||
+            request.Origin is not null && !request.Origin.Valid)
             throw new GuestFailure(400, "VALIDATION_FAILED");
         if (!options.ReleaseEnabled) throw new GuestFailure(503, "ASSISTANT_DISABLED");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -56,9 +57,16 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
             var state = await State(token);
             if (!state.Enabled) throw new GuestFailure(503, "ASSISTANT_DISABLED");
             var knowledge = await corpus.ReadAsync(token).WaitAsync(token) ?? throw new GuestFailure(503, "DEPENDENCY_UNAVAILABLE");
-            var reply = faqPipeline?.Pipeline == "llm"
-                ? await KnowledgeAnswer(request, knowledge, state, trace, token)
-                : await LegacyAnswer(request, knowledge, state, token, trace: trace);
+            var answerLocale = AnswerLanguage.Requested(request.Message!) ??
+                (faqPipeline?.Pipeline == "llm" ? AnswerLanguage.DetectWritten(AnswerLanguage.Question(request.Message!)) : null) ??
+                (request.Locale == "auto" ? AnswerLanguage.Detect(request.Message!) : request.Locale!);
+            var contained = DemoKnowledgeContainment.Reply(request.RequestId, request.Message!, answerLocale == "en", knowledge, containment);
+            knowledge = DemoKnowledgeContainment.Apply(knowledge, containment);
+            var reply = contained is not null
+                ? contained with { ReplyLocale = request.Locale == "auto" ? answerLocale : null }
+                : faqPipeline?.Pipeline == "llm"
+                    ? await KnowledgeAnswer(request, knowledge, state, trace, token)
+                    : await LegacyAnswer(request, knowledge, state, token, trace: trace);
             var current = await State(token);
             if (!current.Enabled) throw new GuestFailure(503, "ASSISTANT_DISABLED");
             if (current.Revision != state.Revision || (await corpus.ReadAsync(token).WaitAsync(token))?.Fingerprint != knowledge.Fingerprint)
@@ -99,7 +107,7 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
                 (faqLlm ?? new()).Failover(options.TimeoutMilliseconds),
                 token => LegacyAnswer(request, knowledge, state, token, knowledgeOnly: true, localeOverride: locale), metrics, ct,
                 trace: trace,
-                surfaceDeadline: trace.SurfaceDeadline - trace.Elapsed)
+                surfaceDeadline: trace.SurfaceDeadline - trace.Elapsed, containment: containment)
         };
         return request.Locale == "auto" && reply.ReplyLocale is null ? reply with { ReplyLocale = locale } : reply;
     }
@@ -113,6 +121,7 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
         CancellationToken token, bool knowledgeOnly = false, FaqRequestTrace? trace = null, string? localeOverride = null)
     {
         var message = request.Message!;
+        if (ProviderPrivacy.Unsafe(message) && !ReadTools.CanRead(ReadTools.Normalize(message))) return KnowledgeChatPipeline.SensitiveReply(request.RequestId, AnswerLanguage.Detect(message) == "en");
         GuestFaqPresentation? presentation;
         string intent;
         using (metrics?.Start("faq_retrieval"))

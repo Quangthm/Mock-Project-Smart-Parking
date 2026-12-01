@@ -55,6 +55,12 @@ internal sealed class KnowledgeChatGenerator(IHttpClientFactory? clients, Histog
     public async Task<GroundedReply> GenerateAsync(KnowledgeChatRequest request, string provider, string model,
         string secret, CancellationToken ct)
     {
+        // Final transport boundary, including direct adapters, retry and repair.
+        if (ProviderPrivacy.Unsafe(request.Question) ||
+            request.Revision is not null && (ProviderPrivacy.Unsafe(request.Revision.PreviousReply) || ProviderPrivacy.Unsafe(request.Revision.Problem)) ||
+            request.ComputedFacts?.Any(ProviderPrivacy.Unsafe) == true)
+            throw new DemoGroundedUnavailableException(DemoGroundedFailure.InvalidResponse);
+        request = request with { History = [] };
         var started = duration?.Enabled == true ? Stopwatch.GetTimestamp() : 0L;
         var outcome = "failed";
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);

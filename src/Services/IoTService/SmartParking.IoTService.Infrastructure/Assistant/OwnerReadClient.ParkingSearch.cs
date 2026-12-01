@@ -24,6 +24,8 @@ public sealed partial class OwnerReadClient
             new("limit", "19")
         };
         if (query.LotType is not null) parameters.Add(new("lotType", query.LotType));
+        if (query.Keyword is not null) parameters.Add(new("keyword", query.Keyword));
+        if (query.Sort is not null) parameters.Add(new("sort", query.Sort));
         if (query.StartAt.HasValue)
         {
             parameters.Add(new("startAt", query.StartAt.Value.ToString("O")));
@@ -39,8 +41,7 @@ public sealed partial class OwnerReadClient
             var page = data.Deserialize<ParkingSearchPage>(SearchJson);
             if (page is null || !Fresh(page.AsOf) || page.Items is null || page.Items.Length > 19 ||
                 page.NextCursor is { Length: 0 or > 2048 } || page.Items.Any(s => !ValidSite(s, query)) ||
-                page.Items.Select(s => s.SiteId).Distinct().Count() != page.Items.Length ||
-                !page.Items.Select(s => s.SiteId).SequenceEqual(page.Items.OrderBy(s => s.DistanceMeters).ThenBy(s => s.SiteId).Select(s => s.SiteId)))
+                page.Items.Select(s => s.SiteId).Distinct().Count() != page.Items.Length)
                 throw new JsonException();
             return page;
         }
@@ -66,7 +67,7 @@ public sealed partial class OwnerReadClient
             !(query.MaxTotalVnd is long max && !(price?.AmountVnd <= max)) &&
             Consistent(site.FieldStatus.Price, price is not null) &&
             (price is null || price.Kind == (query.StartAt.HasValue ? "estimate" : "tariff") &&
-                price.AmountVnd >= 0 && !string.IsNullOrWhiteSpace(price.BillingUnit) &&
+                price.AmountVnd >= 0 && price.BillingUnit == (query.StartAt.HasValue ? "total" : "hour") &&
                 price.PolicyVersion > 0 && Fresh(price.AsOf) && site.SourceAsOf.Payment == price.AsOf);
     }
 
