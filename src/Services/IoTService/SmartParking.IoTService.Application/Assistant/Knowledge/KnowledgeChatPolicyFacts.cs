@@ -20,7 +20,7 @@ internal static partial class KnowledgeChatPolicyFacts
     {
         var found = corpus.Articles.SelectMany(article => new[] { article.Vi, article.En })
             .Where(body => !string.IsNullOrWhiteSpace(body))
-            .Select(body => PublishedFaqPassages.ReadRefundBands(body.Replace("\r\n", "\n"), prose: true))
+            .Select(body => PublishedFaqPassages.ReadRefundBands(body, prose: true))
             .OfType<RefundBandTable>().Distinct().Take(2).ToArray();
         return new RefundBandTableCacheEntry(found.Length == 1 ? found[0] : null);
     }).Table;

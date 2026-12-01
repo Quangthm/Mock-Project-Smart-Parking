@@ -74,6 +74,7 @@ internal static partial class PublishedFaqPassages
     // with prose, the sentence form of publication 0.4.1 is read too and exactly one distinct table must be found.
     internal static RefundBandTable? ReadRefundBands(string passage, bool prose = false)
     {
+        passage = passage.ReplaceLineEndings("\n");
         var tables = RefundBands().Matches(passage).Concat(prose ? ProseRefundBands().Matches(passage) : [])
             .Select(match => new RefundBandTable(int.Parse(match.Groups["full"].Value),
                 int.Parse(match.Groups["partial"].Value), int.Parse(match.Groups["fullRate"].Value),
