@@ -66,6 +66,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             staticSigningKeys.Add(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(defaultDevKey)));
         }
 
+        options.MapInboundClaims = false;
         options.RequireHttpsMetadata = false;
         options.SaveToken = true;
         options.TokenValidationParameters = new TokenValidationParameters

@@ -10,14 +10,13 @@ import { SiteManagement } from '../parking-lots/SiteManagement';
 import { LotManagement } from '../parking-lots/LotManagement';
 import { RevenueDashboard } from '../revenue/RevenueDashboard';
 import { ParkingStructure } from '../structure/ParkingStructure';
-import { SiteAppealsReviewPanel } from '../../operator/tickets/SiteAppealsReviewPanel';
 import { ErrorBoundary } from '../../../components/feedback/ErrorBoundary';
 import { DashboardSidebar } from '../../../components/layout/DashboardSidebar';
 import { reconcileOwnerLotSetups } from '../../../lib/ownerLotSetup';
 import { watchOperators } from '../../../lib/operatorLive';
 import { AuthApiError, getSessionGeneration } from '../../../lib/authApi';
 
-type Tab = 'dashboard' | 'sites' | 'lots' | 'structure' | 'operators' | 'finance' | 'policy' | 'passes' | 'appeals';
+type Tab = 'dashboard' | 'sites' | 'lots' | 'structure' | 'operators' | 'finance' | 'policy' | 'passes';
 
 // A background site-list reload can return an equal list with a brand-new array
 // identity. Keeping the previous array in that case stops every child that depends
@@ -147,7 +146,6 @@ export function OwnerDashboard() {
         { id: 'finance', label: 'Financial', icon: 'banknote', active: tab === 'finance', onClick: () => setTab('finance') },
         { id: 'policy', label: 'Policies', icon: '⚖', active: tab === 'policy', onClick: () => setTab('policy') },
         { id: 'passes', label: 'Parking passes', icon: 'ticket', active: tab === 'passes', onClick: () => setTab('passes') },
-        { id: 'appeals', label: 'Appeals & Support', icon: 'message', active: tab === 'appeals', onClick: () => setTab('appeals') },
       ] },
     ]}>
       <main className={`owner-workspace-main min-w-0 overflow-y-auto${showOnboarding ? '' : ' p-4 sm:p-7'}`}>
@@ -180,12 +178,6 @@ export function OwnerDashboard() {
           {tab === 'finance' && <RevenueDashboard selectedSiteId={selectedSiteId} sites={sites} />}
           {tab === 'policy' && <PolicySettings />}
           {tab === 'passes' && !loading && <OwnerPassPlans sites={sites} />}
-          {tab === 'appeals' && (
-            <SiteAppealsReviewPanel
-              siteId={selectedSiteId !== 'all' ? selectedSiteId : (sites[0]?.id ?? '')}
-              isOwner={true}
-            />
-          )}
         </div>
           </>
         )}
