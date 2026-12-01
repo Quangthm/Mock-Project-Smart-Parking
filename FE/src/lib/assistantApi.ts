@@ -6,6 +6,7 @@ export interface ChatMessage { id: string; sequence: number; role: string; conte
 export interface RequestResult { requestId: string; clientMessageId: string; conversationId: string; state: "running" | "completed" | "failed" | "cancelled"; revision: number; answer: ChatMessage | null; requestError: { code: string; message: string; retryable: boolean } | null }
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface History extends Page<ChatMessage> { conversation: Conversation; activeRequestClientMessageId: string | null }
+export interface AssistantOrigin { latitude: number; longitude: number; source: "gps" | "history" | "manual" }
 const configured = (import.meta.env.VITE_ASSISTANT_API_BASE_URL ?? "").trim()
 let server = ""
 try {
@@ -43,13 +44,19 @@ async function publicCall<T>(path: string, body?: unknown, signal?: AbortSignal,
   if (!response.ok) throw Object.assign(new Error("ASSISTANT_REQUEST_FAILED"), { status: response.status })
   return data(await response.json())
 }
+function validateOrigin(origin?: AssistantOrigin) {
+  if (origin !== undefined && (!origin || !Number.isFinite(origin.latitude) || !Number.isFinite(origin.longitude) ||
+      origin.latitude < -90 || origin.latitude > 90 || origin.longitude < -180 || origin.longitude > 180 ||
+      !["gps", "history", "manual"].includes(origin.source))) throw new Error("INVALID_ASSISTANT_ORIGIN")
+}
 function paging(cursor?: string | null) { return cursor ? "?cursor=" + encodeURIComponent(cursor) : "" }
 export const assistantApi = {
   status: (signal?: AbortSignal) => publicCall<AssistantStatus>("/status", undefined, signal),
-  guest: (message: string, locale: "vi" | "en" | "auto", signal?: AbortSignal, operator = false) => {
+  guest: (message: string, locale: "vi" | "en" | "auto", signal?: AbortSignal, operator = false, origin?: AssistantOrigin) => {
     const text = message.trim()
     if (!text || text.length > 4000) throw new Error("INVALID_ASSISTANT_MESSAGE")
-    const body = { requestId: crypto.randomUUID(), message: text, locale }
+    validateOrigin(origin)
+    const body = { requestId: crypto.randomUUID(), message: text, locale, ...(origin ? { origin } : {}) }
     if (!operator) return publicCall<Record<string, unknown>>("/guest/messages", body, signal)
     return (async () => {
       // Without a usable session the question is still answered as an anonymous guest.
@@ -69,8 +76,9 @@ export const assistantApi = {
     if (result.reset !== true) throw new Error("INVALID_ASSISTANT_RESPONSE")
   },
   history: (conversationId: string, cursor?: string | null, signal?: AbortSignal) => privateCall<History>(`/conversations/${id(conversationId)}/messages` + paging(cursor), undefined, signal),
-  send: (conversationId: string, body: { clientMessageId: string; expectedRevision: number; message: string }, signal?: AbortSignal) => {
+  send: (conversationId: string, body: { clientMessageId: string; expectedRevision: number; message: string; origin?: AssistantOrigin }, signal?: AbortSignal) => {
     id(body.clientMessageId)
+    validateOrigin(body.origin)
     if (!Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0 || !body.message.trim() || body.message.trim().length > 4000) throw new Error("INVALID_ASSISTANT_MESSAGE")
     return privateCall<RequestResult>(`/conversations/${id(conversationId)}/messages`, body, signal)
   },
