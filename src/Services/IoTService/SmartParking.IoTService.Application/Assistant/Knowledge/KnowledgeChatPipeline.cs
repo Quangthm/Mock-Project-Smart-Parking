@@ -245,7 +245,18 @@ internal static class KnowledgeChatPipeline
             // The provider could not answer: no legacy retrieval (its multi-intent or passage replies misled users).
             if (reason is FaqRequestTrace.ProviderError or FaqRequestTrace.Timeout || providerFellBack)
                 return Unavailable(requestId, question, role, locale);
-            return await legacyFallback(ct).WaitAsync(ct);
+            var fallback = await legacyFallback(ct).WaitAsync(ct);
+            // Guest legacy articles can be Vietnamese-only. Do not append that article to an
+            // English answer after a rejected model reply; keep the same screen safety checks.
+            if (role == "guest" && locale == "en" && fallback.Mode == "knowledge" &&
+                fallback.Sources.Any(source => source.Locale != "en"))
+                return new(requestId, "system", "handoff",
+                    "The assistant could not answer this question in English. " +
+                    (AssistantPromptResources.FallbackRoute(role, "cancel", true) is { } route &&
+                        Regex.IsMatch(ReadTools.Normalize(question), @"\b(?:cancel|huy)\b")
+                        ? route : "Sign in with your Driver account to review the relevant information in SmartPark."),
+                    [], [], [new("login")]);
+            return fallback;
         }
 
         var answer = delivered;
