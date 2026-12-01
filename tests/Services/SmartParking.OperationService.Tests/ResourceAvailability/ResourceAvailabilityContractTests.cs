@@ -150,10 +150,54 @@ public sealed class ResourceAvailabilityContractTests(ITestOutputHelper output)
         Assert.True(JsonNode.DeepEquals(body["binding"], data["binding"]));
         Assert.Equal("evaluated", (string?)data["outcome"]);
         Measure(data["g"], "exact", 5, 5);
-        if (mode == "current") Measure(data["w"], "exact", 5, 5);
-        else Measure(data["w"], mode == "interval" ? "inapplicable" : "unknown");
+        if (mode == "interval") Measure(data["w"], "inapplicable");
+        else Measure(data["w"], "exact", 5, 5);
         if (mode == "interval") Measure(data["b"], "exact", 5, 5);
         else Measure(data["b"], "inapplicable");
+    }
+
+
+    [Theory]
+    [InlineData("negative", null)]
+    [InlineData("minimum", "PARTIAL_EVIDENCE")]
+    [InlineData("unknown", "PARTIAL_EVIDENCE")]
+    [InlineData("registered", "REGISTERED_INCOMPLETE")]
+    [InlineData("visible", "VISIBLE_INCOMPLETE")]
+    [InlineData("invalid", null)]
+    public async Task AvE2dPrivatePointQualitiesAndVisibility(string scenario, string? reason)
+    {
+        await using var host = await Start();
+        var body = Request();
+        body["binding"]!["evaluation"] = new JsonObject { ["mode"] = "futurePoint", ["targetAt"] = At.AddHours(1).UtcDateTime };
+        var rows = Rows(body, "visible");
+        var motorcycle = rows.Last()!.DeepClone();
+        rows.Clear();
+        rows.Add(motorcycle);
+        if (scenario == "registered") body["registered"]!["pointComplete"] = false;
+        if (scenario == "visible") body["visible"]!["complete"] = false;
+        var w = scenario switch
+        {
+            "minimum" => AvailabilityMeasure.AtLeast(-1),
+            "unknown" => AvailabilityMeasure.Unknown,
+            "invalid" => AvailabilityMeasure.Inapplicable,
+            _ => AvailabilityMeasure.Known(-1)
+        };
+        host.ChangeResult = r => r with { Calculation = r.Calculation! with { W = w } };
+        using var response = await host.Send(body);
+        Assert.Equal(1, host.Calls);
+        if (scenario == "invalid")
+        {
+            await Error(response, 503, "DEPENDENCY_UNAVAILABLE");
+            return;
+        }
+        var data = await Data(response);
+        Assert.Equal(reason, (string?)data["reason"]);
+        Assert.Equal(reason is null ? "evaluated" : "degraded", (string?)data["outcome"]);
+        Measure(data["w"], scenario switch { "minimum" => "lowerBound", "unknown" => "unknown", _ => "exact" }, w.Exact, w.Minimum);
+        var only = Assert.Single(data["resources"]!.AsArray())!;
+        Assert.Equal(Slot(6), only["slotId"]!.GetValue<Guid>());
+        Assert.Null(only["calculation"]);
+        Assert.DoesNotContain(Slot(1).ToString(), data.ToJsonString());
     }
 
     [Fact]

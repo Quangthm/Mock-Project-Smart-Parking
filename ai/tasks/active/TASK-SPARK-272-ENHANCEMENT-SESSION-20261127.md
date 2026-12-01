@@ -1,5 +1,96 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 1 December 2026 — AV-E2d.1 projected CAR point headroom
+
+**A12 controlled implementation complete. Independent architecture review and Technical Lead acceptance are pending.** A11 accepted AV-E2b.3c. Independent post-push review of the qualification source and assertions closed at `1b16fd9a9cb8ab7bb4b4611feff9e4a612f18706`, parent `9b309ef7ea33065b4715df0cb0a337ba000d3291`. The earlier A10 status below records the original handoff. Its 13 PostgreSQL passes over 16 executions, six current-mode SELECTs, 96 successful measurements, 282.66 ms maximum latency and 701,045-byte maximum remain evidence for .3c. The 704,701-byte controlled maximum belongs to .3b. No historical qualification suite was repeated.
+
+The worktree was clean at entry in `C:/Github/smart-parking-system` on `feature/SPARK-272-driver-view-parking-information-and-availability`. Local HEAD and its origin tracking ref matched the published baseline, 0 ahead and 0 behind. The working changes are entirely unstaged. The Facility handoff is part of the baseline. Before and after the v0.11 checkpoint update, its historical v0.7 annex was 147,560 bytes with SHA-256 `7ef30ae8afa698589b5889926164f3b817757191318460573db745008a1d8dcf`.
+
+### Canonical and private behavior
+
+The existing point calculation computes signed `Wp(t) = G(t) - Rp(t) - Up(t)`. Actual visits remain available for occupation and assignment identity. One recovery unit can be owed per effective ordinary bay with an independent projected occupant and another owner's applicable protection. A corroborated occupied assignment can sustain that obligation through its finite tail. An empty reserved allocation supplies no physical witness. An unlocated entrant consumes one projected unit unless a distinct applicable ordinary entitlement already represents it. Temporal claims and allocation tails have their own half-open lifetimes.
+
+Current CAR always includes ordinary demand. For a future CAR point, Domain and the scoped reader both use the resolved, saturating `ProjectionHorizon()` and strict `target < cutoff`. Valid zero expires at equality. Missing or negative duration permits possible demand. Reevaluation rolls the horizon. After known expiry only admission-specific incompleteness becomes immaterial. The operational-family coverage checks remain in force. The new selector binds a requested-site UUID array to `scope.site = ANY(@admission_owner_sites)`. SQL still correlates the tenant, site and reservation ID of an open unlocated CAR or applicable allocation. The temporal, allocation-owner and admission-owner branches share one reservation SELECT with one 2,049-row sentinel per requested pair.
+
+Private point W supports signed exact/minimum and unknown. Either point mode degrades for missing exact W. Interval W is inapplicable. Inconsistent applicability fails closed. The precedence is TARGET_ELAPSED, CALCULATION_UNKNOWN, REGISTERED_INCOMPLETE, VISIBLE_INCOMPLETE, PARTIAL_EVIDENCE. Public future selection, public activation and Facility integration retain separate gates.
+
+### A12 inventory and proposed manual staging
+
+All 14 paths are modifications to existing files. Five production files own the canonical point accounting, scope selection and private writer. Seven test files cover Domain, provider binding, controlled HTTP and compiled PostgreSQL fixtures. The remaining two are checkpoint records.
+
+```text
+ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md
+docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.11.md
+src/Services/OperationService/SmartParking.OperationService.API/ResourceAvailability/ResourceAvailabilityResponseWriter.cs
+src/Services/OperationService/SmartParking.OperationService.Domain/Reservations/ReservationAvailability.cs
+src/Services/OperationService/SmartParking.OperationService.Domain/Reservations/WalkInProtectionHeadroom.cs
+src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs
+src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryFactBatchQuery.cs
+tests/Services/SmartParking.OperationService.Tests/CertifiedAvailabilityProofTests.cs
+tests/Services/SmartParking.OperationService.Tests/DiscoveryAvailabilityTests.cs
+tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacityBatchTests.cs
+tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacityVerificationTests.cs
+tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityContractTests.cs
+tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityPostgresTests.cs
+tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityTestHost.cs
+```
+
+### Controlled acceptance
+
+The following expected results matched the final controlled executions. PostgreSQL provider command text and parameters were inspected without opening a database connection.
+
+| Requirement | Controlled fixture and independently expected result | Method |
+|---|---|---|
+| V01 | Five empty bays give exact G=W=5 and inapplicable B, including with missing immaterial V. | AvE2dProjectedAdmissionsAndProtection, AvE2dBoundsAcrossLegalCompletions |
+| V02 | One open unlocated CAR gives G=5 throughout and W=4/5/5 before/at/after expiry. | AvE2dProjectedAdmissionsAndProtection |
+| V03 | A CAR or motorcycle physically on a CAR bay gives G=W=4 before expiry and 5 afterwards. Actual remains true. | AvE2dProjectedAdmissionsAndProtection |
+| V04 | Independent occupant plus protection gives W=3 then 4. An empty reserved bay creates no recovery. A corroborated occupied tail can still displace a different protected owner. | AvE2dProjectedAdmissionsAndProtection, AvE2dLinkedOwnersAndFiniteAssignments |
+| V05 | Represented entrant G=W=4. Out-of-window or released owner G=5/W=4. Missing material owner yields unknown. | AvE2dLinkedOwnersAndFiniteAssignments, AvE2dProjectionBoundaryAndRollingEvaluation |
+| V06 | Before protection, at its start and at booking start W=4/3/4. Successive protection consumes one recovery unit. Accepted claim end, allocation end and hold expiry are exclusive. Matching and mismatched scans distinguish effective and disputed tails. | AvE2dLinkedOwnersAndFiniteAssignments, OccupiedAllocationTailMustAgreeWithItsOpenSessionIdentity, PositiveHoldAtDecisionTimeBlocksOnlyCommercialOverlapUntilExactDeadline |
+| V07 | One occupied protected bay and four more independent admissions give exact W and minimum −1. Private JSON retains the sign. | AvE2dProjectedAdmissionsAndProtection, AvE2dPrivatePointQualitiesAndVisibility |
+| V08 | Missing/negative duration gives minimum 4 for one unlocated entrant and exact 5 with empty facts. Uncertified material families yield unknown. Named commercial and actual physical facts survive independent evidence loss. | AvE2dBoundsAcrossLegalCompletions, AvE2dProjectionBoundaryAndRollingEvaluation |
+| V09 | Missing eligibility gives minima −1 or 0. Missing protection on an occupied bay gives minimum 3. Missing V with independent admission gives minimum 4. Known correlation yields exact 4. Duplicate identity gives unknown. Incomplete stock preserves the certified minimum. | AvE2dBoundsAcrossLegalCompletions |
+| V10 | V=0 gives current G=W=0 and explicit future G=W=1 at the same instant. Rolling evaluation can restore projected occupation. Elapsed selection retains unknown applicable measures. | PurposeSurvivesEqualityAndElapsedSelection, AvE2dProjectionBoundaryAndRollingEvaluation |
+| V11 | Fixed registered stock across absent, complete, partial, empty and motorcycle-only views. Restricted/backup facts survive, actual true/projected false after expiry. Private serialization returns only authorized rows and visible-only calculation null. | AvE2dExpiredOccupationAcrossVisiblePopulations, VisibleOccupationFollowsAuthorizedViewAcrossModes, VisibleCarModelPreservesOrdinaryRowsAndSiteTotals, AvE2dPrivatePointQualitiesAndVisibility |
+| V12 | Signed current W, interval B, original-stay maintenance, commercial buffer, hold deadline, real-location guard, claimant exclusion, category quota, cross-category conflict and public nonnegative projection. | Guarded and public filters below, CurrentWalkInHeadroomTracksActualVisitAndAcceptedEntitlement, ModeBindingAndMeasuresUseOneReaderCall |
+| R01 | Orphan admission before cutoff yields unknown. At expiry W=5 absent surviving obligations. A disputed active pin still prevents exact W. Incomplete visits/reservations/allocations retain their operational coverage requirements. | AvE2dProjectionBoundaryAndRollingEvaluation, AvE2dBoundsAcrossLegalCompletions |
+| R02 | Shared selector includes current, possibly surviving or pre-cutoff future CAR sites. It excludes expired, interval and non-CAR sites. Tests cover zero, negative, null, strict equality, saturation and mixed-site UUID array binding. | AvE2dProjectionBoundaryAndRollingEvaluation, ProviderBindsExactPairsAndBoundedFactFamiliesWithoutOpeningConnection |
+| R03 | Missing V with an unlocated entrant yields exact G=5 and minimum W=4. Empty facts yield exact 5 and a represented entrant yields exact 4. Signed exact/minimum, zero minimum and unknown remain distinct. | AvE2dBoundsAcrossLegalCompletions, AvE2dLinkedOwnersAndFiniteAssignments, AvE2dProjectedAdmissionsAndProtection |
+| R04 | Exact negative W yields evaluated. Minimum or unknown W yields degraded/PARTIAL_EVIDENCE. Registered/visible reasons retain priority. Inapplicable W on a CAR point fails closed with 503. | AvE2dPrivatePointQualitiesAndVisibility, ModeBindingAndMeasuresUseOneReaderCall |
+
+For a certified minimum the trusted resource rows establish G ≥ g. Distinct affected bays, bounded disputed entitlements and possibly independent admissions supply upper bounds r and u on recovery and admission deductions. Thus W ≥ g − r − u. In the missing-duration unlocated fixture the only completions are 4 and 5. Missing protection on the independently occupied bay gives 3 or 4. An uncertain ordinary bay with one admission gives −1 or 0, and without an admission gives 0 or 1. Extra unobserved stock can increase the certified stock minimum. An uncertified material operational family, including sentinel overflow, supplies no exhaustive owner prefix.
+
+### Executed verification
+
+```powershell
+dotnet build tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-restore --nologo -m:1 -p:UseSharedCompilation=false
+dotnet test tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-build --no-restore --nologo --filter 'FullyQualifiedName~AvE2d|FullyQualifiedName~PurposeSurvivesEqualityAndElapsedSelection|FullyQualifiedName~CurrentWalkInHeadroomTracksActualVisitAndAcceptedEntitlement|FullyQualifiedName~VisibleOccupationFollowsAuthorizedViewAcrossModes|FullyQualifiedName~VisibleCarModelPreservesOrdinaryRowsAndSiteTotals|FullyQualifiedName~ProviderBindsExactPairsAndBoundedFactFamiliesWithoutOpeningConnection|FullyQualifiedName~ModeBindingAndMeasuresUseOneReaderCall' --logger 'console;verbosity=normal'
+dotnet test tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-build --no-restore --nologo --filter 'FullyQualifiedName~UnlocatedLinkedEntrantUsesItsEffectiveEntitlementOnce|FullyQualifiedName~SuccessiveEntitlementsOnOccupiedBayUseOneRecoveryUnit|FullyQualifiedName~MaintenanceUsesOriginalStayAndCommercialBufferEndsExclusively|FullyQualifiedName~PositiveHoldAtDecisionTimeBlocksOnlyCommercialOverlapUntilExactDeadline|FullyQualifiedName~OccupiedAllocationTailMustAgreeWithItsOpenSessionIdentity|FullyQualifiedName~VisibleOccupationForecastLeavesPhysicalGuardOnTheRecordedLocation|FullyQualifiedName~AdmissionKeepsClaimantExclusionAndRejectionOrder|FullyQualifiedName~CategoryQuotaIgnoresOtherCategoriesButPhysicalResourceConflictStillApplies' --logger 'console;verbosity=normal'
+dotnet test tests/Services/SmartParking.UserService.Tests/SmartParking.UserService.Tests.csproj --no-restore --nologo -m:1 -p:UseSharedCompilation=false --filter 'FullyQualifiedName~SignedDeficitRemainsKnownZeroForPublicDiscovery|FullyQualifiedName~ProjectsCanonicalMeasureAndFiltersConfirmedCapacity' --logger 'console;verbosity=normal'
+git diff --check
+```
+
+Three bounded Operations builds succeeded as the fixtures and final allocation-tail control were incorporated. The final build reported zero errors, nine NU1900 warnings about unavailable NuGet audit metadata and two existing CS9107 warnings. The first sandboxed launch of each of the three test filters timed out connecting VSTest to its local testhost before case discovery. The scoped retries used the same commands with local testhost access.
+
+| Filter | Final selected/executed/passed | New / existing | Earlier case executions |
+|---|---:|---:|---:|
+| Projected W, reader, private and affected comparisons | 30/30/30 | 13 / 17 | 30 passed |
+| Guarded and shared current/interval decisions | 14/14/14 | 0 / 14 | 14 passed |
+| UserService current/interval projection | 12/12/12 | 0 / 12 | 0 |
+| A12 total | 56/56/56 | 13 / 43 | 44 passed |
+
+All 100 case executions passed. Zero failed assertions, skipped cases or unresolved testhost failures. The 44 repeated Operations executions verified the final occupied-assignment change and its cross-owner and empty-reservation controls. The three sandbox launch failures executed zero cases. The historical case counts above use their original scopes.
+
+### Prepared AV-E2d.2 qualification
+
+After fresh Lead authorization only, use the .3c isolation conventions below, a new nonce-named loopback-only disposable PostgreSQL 16 instance on tmpfs, the Operations schema and explicit policy seed, and verified process-local database name and cluster identifier. The existing fixture checks `SMARTPARK_QUOTE_TEST_DB` and `SMARTPARK_3C_SYSTEM_ID`.
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-build --no-restore --nologo --filter 'FullyQualifiedName~PG_E2d_|FullyQualifiedName~PG04_DatabaseClockForecastAndBufferedHalfOpenStay|FullyQualifiedName~PG04_ExclusiveForecastBoundaryOnOneDatabaseInstant' --logger 'console;verbosity=normal'
+```
+
+The two new methods prepare real selection of out-of-lookahead, released and foreign owners, named representation, an occupied tail, view independence, the conditional history read, and mixed 4-hour/1-hour sites with 2,048 versus 2,049 reservation rows and an independent healthy site. The two PG04 methods now assert complete future W=5 and 0/1/1 at the exclusive forecast boundary. Seven future SELECTs (eight when the fixture needs revision recovery), actual owner selection, site-local overflow and those revised PG04 results await isolated execution. A12 ran no PostgreSQL cases or infrastructure. Public future-point selection, actual Facility use, installed-service qualification and activation await separate approvals. The December 4 demo remains on PR #122 at the exact-only/v2 baseline.
+
 ## 1 December 2026 — AV-E2b.3c isolated PostgreSQL qualification
 
 **Complete within A10. Independent review and Technical Lead acceptance of .3c are pending.** A09 accepted the controlled .3b transport. The Lead committed and published `9b309ef7ea33065b4715df0cb0a337ba000d3291`. Independent post-push source and assertion review satisfied the A10 review condition. These decisions supersede the earlier .3b status below. The December 4 demo stays at PR #122 exact-only/v2.

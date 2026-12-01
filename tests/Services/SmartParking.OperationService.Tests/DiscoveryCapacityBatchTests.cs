@@ -29,7 +29,12 @@ public sealed class DiscoveryCapacityBatchTests
         var other = Scope() with { TenantId = Guid.NewGuid(), SiteId = Guid.NewGuid() };
         DiscoveryCapacityScope[] scopes = [Scope(), other];
         var query = new DiscoveryFactBatchQuery(db, scopes, At, [At.AddHours(1), At.AddHours(2)]);
-        using var bookings = query.Bookings(At, currentCar: true).CreateDbCommand();
+        var future = new AvailabilityTarget(AvailabilityEvaluationPurpose.FuturePoint, "CAR", At, At.AddHours(1), TimeSpan.FromHours(2));
+        var expires = future with { OccupancyValidity = TimeSpan.FromHours(1) };
+        var selected = DiscoveryCapacityBatchReader.AdmissionOwnerSites([(scopes[0], future), (other, expires)]);
+        using var bookings = query.Bookings(At, selected).CreateDbCommand();
+        Assert.Equal(new[] { other.SiteId }, DiscoveryCapacityBatchReader.AdmissionOwnerSites(
+            [(scopes[0], expires), (other, future with { OccupancyValidity = null })]));
         using var sessions = query.Sessions().CreateDbCommand();
         using var pins = query.Allocations().CreateDbCommand();
         using var quotas = query.Quotas("MOTORCYCLE").CreateDbCommand();
@@ -51,7 +56,8 @@ public sealed class DiscoveryCapacityBatchTests
         Assert.Contains("f.active_claim_slot_id IS NULL AND NOT EXISTS", bookings.CommandText);
         Assert.DoesNotContain("@owner_ids", bookings.CommandText);
         Assert.Equal(2, bookings.CommandText.Split("LIMIT @limit").Length);
-        Assert.True((bool)bookings.Parameters["current_car"].Value!);
+        Assert.Equal(new[] { site }, bookings.Parameters["admission_owner_sites"].Value);
+        Assert.Contains("scope.site = ANY(@admission_owner_sites)", bookings.CommandText);
         Assert.Contains("jsonb_typeof", bookings.CommandText);
         Assert.Contains("ELSE true END", bookings.CommandText);
         Assert.DoesNotContain("f.vehicle_type =", sessions.CommandText);
@@ -107,7 +113,7 @@ public sealed class DiscoveryCapacityBatchTests
         Assert.Equal(purpose switch
         {
             AvailabilityEvaluationPurpose.Current => AvailabilityMeasure.Known(5),
-            AvailabilityEvaluationPurpose.FuturePoint => AvailabilityMeasure.Unknown,
+            AvailabilityEvaluationPurpose.FuturePoint => AvailabilityMeasure.Known(5),
             _ => AvailabilityMeasure.Inapplicable
         }, baseline.W);
         Assert.Equal(stay is null ? AvailabilityMeasure.Inapplicable : AvailabilityMeasure.Known(4), baseline.B);
@@ -132,6 +138,38 @@ public sealed class DiscoveryCapacityBatchTests
         CheckView(true, motorcycle);
         CheckView(true);
         CheckView(false, all[1], motorcycle);
+    }
+
+    [Fact]
+    public void AvE2dExpiredOccupationAcrossVisiblePopulations()
+    {
+        var restricted = new NamedCapacityResource(Guid.NewGuid(), ["CAR"], false, false);
+        var backup = new NamedCapacityResource(Guid.NewGuid(), ["CAR"], true, true, FixedBackup: true);
+        var scope = Scope() with { Resources = [Scope().Resources.Single(), restricted, backup] };
+        var bike = new DiscoveryVisibleResource(Guid.NewGuid(), "MOTORCYCLE", true, false);
+        DiscoveryVisibleResource[] full = [.. scope.Resources.Select(r =>
+            new DiscoveryVisibleResource(r.SlotId, "CAR", r.EligibleAtPoint, r.FixedBackup)), bike];
+        var visits = full.Select(r => new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
+            EntryTime = At, SessionStatus = "ACTIVE", CurrentSlotId = r.SlotId, VehicleType = r.VehicleType! }).ToArray();
+        var point = At.AddHours(2);
+        var target = new AvailabilityTarget(AvailabilityEvaluationPurpose.FuturePoint, "CAR", At, point, TimeSpan.FromHours(1));
+        using var db = Context();
+        var baseline = EvaluateScope(scope, target, visits).Calculation!;
+        Assert.Equal((1, 1), (baseline.G.Exact, baseline.W.Exact));
+        Assert.Empty(baseline.OccupationObservations);
+        var query = new DiscoveryFactBatchQuery(db, [scope], point, [point]);
+        using var original = query.Bookings(At, []).CreateDbCommand();
+        foreach (DiscoveryVisibleResource[] visible in new DiscoveryVisibleResource[][] { [], full, [full[0], full[1]], [bike] })
+        {
+            var selected = scope with { VisibleInventory = Manifest(scope, visible) with { TargetAt = point } };
+            var calc = EvaluateScope(selected, target, visits).Calculation!;
+            Assert.Equal((baseline.G, baseline.W), (calc.G, calc.W));
+            Assert.Equal(baseline.Resources.ToArray(), calc.Resources.ToArray());
+            Assert.Equal(visible.Select(r => new ResourceOccupationObservation(r.SlotId, true, false)), calc.OccupationObservations);
+            using var cmd = new DiscoveryFactBatchQuery(db, [selected], point, [point]).Bookings(At, []).CreateDbCommand();
+            Assert.Equal(original.CommandText, cmd.CommandText);
+            Assert.Equal(original.Parameters.Count, cmd.Parameters.Count);
+        }
     }
 
     [Fact]
@@ -213,7 +251,7 @@ public sealed class DiscoveryCapacityBatchTests
             Assert.False(s1.OccupiedAtTarget);
             Assert.Equal(mode == "interval" ? (int?)null : 5, calculation.GenerallyAvailableCount);
             Assert.Equal(5, calculation.G.Minimum);
-            Assert.Null(calculation.WalkInAdmissibleCount);
+            Assert.Equal(mode == "interval" ? AvailabilityMeasure.Inapplicable : AvailabilityMeasure.Known(5), calculation.W);
         }
         Assert.Equal(mode == "interval" ? 5 : (int?)null, calculation.BookableCount);
         Assert.All(calculation.Resources, row => Assert.Equal(mode == "interval" ? true : (bool?)null, row.IntervalCompatible));
@@ -647,21 +685,21 @@ public sealed class DiscoveryCapacityBatchTests
         var query = new DiscoveryFactBatchQuery(db, [Scope()], at, [at]);
         var pin = Assert.Single(await query.Allocations().ToArrayAsync());
         Assert.Equal(tail.Id, pin.ReservationId);
-        var bookings = await query.Bookings(at, true).ToArrayAsync();
+        var bookings = await query.Bookings(at, [site]).ToArrayAsync();
         Assert.True(new HashSet<Guid> { live.Id, missingH.Id, uncertain.Id, tail.Id }.SetEquals(bookings.Select(r => r.Id)));
         var admission = new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
             VehicleType = "CAR", SessionStatus = "ACTIVE", ReservationId = cancelled.Id, EntryTime = at.AddMinutes(-1) };
         db.Add(admission);
         await db.SaveChangesAsync();
-        Assert.Contains(await query.Bookings(at, true).ToArrayAsync(), r => r.Id == cancelled.Id);
-        Assert.DoesNotContain(await query.Bookings(at, false).ToArrayAsync(), r => r.Id == cancelled.Id);
+        Assert.Contains(await query.Bookings(at, [site]).ToArrayAsync(), r => r.Id == cancelled.Id);
+        Assert.DoesNotContain(await query.Bookings(at, []).ToArrayAsync(), r => r.Id == cancelled.Id);
         allocation.ReservationId = cancelled.Id;
         db.Update(allocation);
         await db.SaveChangesAsync();
-        Assert.DoesNotContain(await query.Bookings(at, true).ToArrayAsync(), r => r.Id == cancelled.Id);
+        Assert.DoesNotContain(await query.Bookings(at, [site]).ToArrayAsync(), r => r.Id == cancelled.Id);
         var after = new DiscoveryFactBatchQuery(db, [Scope()], allocation.AllocatedEndTime, [allocation.AllocatedEndTime]);
         Assert.Empty(await after.Allocations().ToArrayAsync());
-        Assert.Contains(await after.Bookings(at, true).ToArrayAsync(), r => r.Id == cancelled.Id);
+        Assert.Contains(await after.Bookings(at, [site]).ToArrayAsync(), r => r.Id == cancelled.Id);
         db.ChangeTracker.Clear();
         Assert.Empty(db.ChangeTracker.Entries());
     }

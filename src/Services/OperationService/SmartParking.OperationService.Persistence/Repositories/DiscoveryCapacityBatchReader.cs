@@ -69,8 +69,7 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
 
         var visits = ByScope(await query.Sessions().ToArrayAsync(ct), v => (v.TenantId, v.SiteId));
         var allocations = ByScope(await query.Allocations().ToArrayAsync(ct), a => (a.TenantId, a.SiteId));
-        var currentCar = category == "CAR" && purpose == AvailabilityEvaluationPurpose.Current;
-        var bookings = ByScope(await query.Bookings(at, currentCar).ToArrayAsync(ct), r => (r.TenantId, r.SiteId));
+        var bookings = ByScope(await query.Bookings(at, AdmissionOwnerSites(plans)).ToArrayAsync(ct), r => (r.TenantId, r.SiteId));
         var populations = plans.Select(plan =>
         {
             ct.ThrowIfCancellationRequested();
@@ -109,6 +108,10 @@ internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : ID
         }
         return results;
     }
+
+    internal static Guid[] AdmissionOwnerSites(IEnumerable<(DiscoveryCapacityScope Scope, AvailabilityTarget Target)> plans) =>
+        plans.Where(p => ReservationAvailability.ProjectsOrdinaryCarDemand(p.Target) != false)
+            .Select(p => p.Scope.SiteId).ToArray();
 
     internal static void ValidateScopes(IReadOnlyList<DiscoveryCapacityScope> sites, string category,
         DateTimeOffset? targetAt, ReservationInterval? requestedStay, CancellationToken ct)

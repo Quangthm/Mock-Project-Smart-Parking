@@ -158,8 +158,125 @@ public sealed class DiscoveryAvailabilityTests
         booking.Status = "CONFIRMED";
         Assert.Equal(general, At(Time(7)).WalkInAdmissibleCount);
         Assert.True(At(Time(7)).Resources[0].AdvanceProtection);
-        Assert.Null(Read(facts, Time(7), point: Time(8), bays: resources).WalkInAdmissibleCount);
+        Assert.Equal(general, Read(facts, Time(7), point: Time(8), bays: resources).WalkInAdmissibleCount);
         Assert.Null(Read(facts, Time(7), stay: new(Time(8), Time(9)), bays: resources).WalkInAdmissibleCount);
+    }
+
+
+    [Theory]
+    [InlineData(-1, 4, 3)]
+    [InlineData(0, 5, 4)]
+    [InlineData(1, 5, 4)]
+    public void AvE2dProjectedAdmissionsAndProtection(int cutoffOffset, int occupiedHeadroom, int protectedHeadroom)
+    {
+        var stock = FiveCarBays();
+        var point = Time(9).AddTicks(cutoffOffset);
+        AvailabilityCalculation Forecast(ReservationRow[] claims, params ParkingSessionRow[] visits) =>
+            Read(new(claims, visits, [], null), Time(8), point: point, bays: stock, projectionMinutes: 60);
+        Assert.Equal(AvailabilityMeasure.Known(5), Forecast([]).W);
+        Assert.Equal(AvailabilityMeasure.Inapplicable, Forecast([]).B);
+        var unlocated = Admitted();
+        var admission = Forecast([], unlocated);
+        Assert.Equal(5, admission.G.Exact);
+        Assert.Equal(occupiedHeadroom, admission.W.Exact);
+        Assert.Null(unlocated.ExitTime);
+        var car = Admitted(A01);
+        var bike = Admitted(A01);
+        bike.VehicleType = "MOTORCYCLE";
+        foreach (var visit in new[] { car, bike })
+        {
+            var occupied = Forecast([], visit);
+            Assert.Equal(occupiedHeadroom, occupied.G.Exact);
+            Assert.Equal(occupiedHeadroom, occupied.W.Exact);
+            Assert.True(occupied.Resources[0].ActuallyOccupied);
+            Assert.Equal(cutoffOffset < 0, occupied.Resources[0].OccupiedAtTarget);
+            var protectedBay = Forecast([Booking()], visit);
+            Assert.Equal(4, protectedBay.G.Exact);
+            Assert.Equal(protectedHeadroom, protectedBay.W.Exact);
+        }
+        var deficit = Forecast([Booking()], car, Admitted(), Admitted(), Admitted(), Admitted());
+        Assert.Equal(AvailabilityMeasure.Known(cutoffOffset < 0 ? -1 : 4), deficit.W);
+        Assert.Equal(AvailabilityMeasure.Inapplicable,
+            Read(new([], [], [], null), Time(8), point, category: "MOTORCYCLE").W);
+    }
+
+    [Fact]
+    public void AvE2dLinkedOwnersAndFiniteAssignments()
+    {
+        var stock = FiveCarBays();
+        var owner = Booking();
+        var entrant = Admitted(reservation: owner.Id);
+        var facts = new ReservationAvailabilityFacts([owner], [entrant], [], null);
+        AvailabilityCalculation Point(DateTimeOffset target, int? minutes = 240) =>
+            Read(facts, Time(6), point: target, bays: stock, projectionMinutes: minutes);
+        Assert.Equal(AvailabilityMeasure.Known(4), Point(Time(7), null).W);
+        Assert.Equal(5, Point(Time(6, 14)).G.Exact);
+        Assert.Equal(4, Point(Time(6, 14)).W.Exact);
+        Assert.Equal(4, Point(Time(7)).W.Exact);
+        entrant.CurrentSlotId = A01;
+        Assert.Equal(4, Point(Time(7)).W.Exact);
+        entrant.CurrentSlotId = null;
+        owner.Status = "CANCELLED";
+        owner.ActiveClaimSlotId = null;
+        Assert.Equal(5, Point(Time(7)).G.Exact);
+        Assert.Equal(4, Point(Time(7)).W.Exact);
+
+        owner = Booking("PARKING", start: Time(7), end: Time(8), claimEnd: Time(8, 15));
+        entrant.ReservationId = owner.Id;
+        entrant.CurrentSlotId = A02;
+        entrant.LocationScannedAt = Time(6);
+        var tail = new SlotAllocationRow { Id = Guid.NewGuid(), SlotId = A02, AllocationStatus = "OCCUPIED",
+            ReservationId = owner.Id, ParkingSessionId = entrant.Id, AllocatedStartTime = Time(6), AllocatedEndTime = Time(9) };
+        facts = new([owner], [entrant], [tail], null);
+        foreach (var target in new[] { Time(8), Time(8, 15), Time(8, 59) })
+        {
+            var calc = Point(target, 0);
+            Assert.Equal(4, calc.W.Exact);
+            Assert.True(calc.Resources[0].GenerallyAvailable);
+            Assert.True(calc.Resources[1].ActuallyOccupied);
+            Assert.False(calc.Resources[1].OccupiedAtTarget);
+            Assert.True(calc.Resources[1].EffectiveAllocation);
+        }
+        Assert.Equal(5, Point(Time(9), 0).W.Exact);
+        var protectedNext = Booking(start: Time(10), end: Time(11));
+        protectedNext.TargetSlotId = protectedNext.ActiveClaimSlotId = A02;
+        foreach (var duration in new int?[] { 0, null })
+        {
+            facts = new([protectedNext, owner], [entrant], [tail], null);
+            Assert.Equal(AvailabilityMeasure.Known(3), Point(Time(8, 30), duration).W);
+        }
+        // A reserved bay without a physical assignment witness contributes no recovery.
+        tail.AllocationStatus = "RESERVED";
+        tail.ParkingSessionId = null;
+        facts = new([protectedNext, owner], [], [tail], null);
+        Assert.Equal(AvailabilityMeasure.Known(4), Point(Time(8, 30), 0).W);
+        tail.AllocationStatus = "OCCUPIED";
+        tail.ParkingSessionId = Guid.NewGuid();
+        facts = new([owner], [entrant], [tail], null);
+        Assert.Null(Point(Time(8, 30), 0).W.Exact);
+
+        var reserved = new SlotAllocationRow { Id = Guid.NewGuid(), SlotId = A01, AllocationStatus = "RESERVED",
+            ReservationId = owner.Id, AllocatedStartTime = Time(6), AllocatedEndTime = Time(9) };
+        facts = new([owner], [], [reserved], null);
+        Assert.Equal(AvailabilityMeasure.Known(4), Point(Time(8, 30), 0).W);
+        Assert.False(Point(Time(8, 30), 0).Resources[0].ActuallyOccupied);
+
+        var independent = Admitted(A01);
+        owner = Booking(claimEnd: Time(12, 30));
+        facts = new([owner], [independent], [], null);
+        Assert.Equal(4, Point(Time(6, 15).AddTicks(-1)).W.Exact);
+        Assert.Equal(3, Point(Time(6, 15)).W.Exact);
+        Assert.Equal(4, Point(Time(10, 15), 600).W.Exact);
+        Assert.Equal(4, Point(Time(12, 29), 0).W.Exact);
+        Assert.Equal(5, Point(Time(12, 30), 0).W.Exact);
+        var later = Booking(start: Time(12, 30), end: Time(13));
+        facts = new([owner, later], [independent], [], null);
+        Assert.Equal(3, Point(Time(9)).W.Exact);
+        facts = new([Booking("PENDING_PAYMENT")], [], [], null);
+        Assert.True(Point(Time(6, 34)).Resources[0].UnpaidCommitment);
+        Assert.False(Point(Time(6, 35)).Resources[0].UnpaidCommitment);
+        Assert.Equal(5, Point(Time(6, 34)).W.Exact);
+        Assert.Equal(5, Point(Time(11)).W.Exact);
     }
 
     [Fact]

@@ -266,7 +266,7 @@ public sealed class ResourceAvailabilityPostgresTests(ITestOutputHelper output) 
             Booking(2, end, end.AddHours(1)), Booking(3, end.AddMinutes(15), end.AddHours(1)));
         await writer.SaveChangesAsync();
 
-        async Task Check(JsonObject body, int? bookable, bool current, bool projected)
+        async Task Check(JsonObject body, int? bookable, bool projected)
         {
             foreach (var narrowed in new[] { false, true })
             {
@@ -274,7 +274,7 @@ public sealed class ResourceAvailabilityPostgresTests(ITestOutputHelper output) 
                 var data = await Data(body);
                 Assert.Equal(narrowed ? 1 : 6, data["resources"]!.AsArray().Count);
                 Measure(data, "g", "exact", 5);
-                Measure(data, "w", current ? "exact" : bookable.HasValue ? "inapplicable" : "unknown", current ? 5 : null);
+                Measure(data, "w", bookable.HasValue ? "inapplicable" : "exact", bookable.HasValue ? null : 5);
                 Measure(data, "b", bookable.HasValue ? "exact" : "inapplicable", bookable);
                 Assert.True((bool?)Row(data, 6)["actuallyOccupied"]);
                 Assert.Equal(projected, (bool?)Row(data, 6)["occupiedAtTarget"]);
@@ -297,10 +297,10 @@ public sealed class ResourceAvailabilityPostgresTests(ITestOutputHelper output) 
             return b;
         }
 
-        await Check(Body(5, true), null, true, true);
-        await Check(Future(at.AddHours(4).AddMinutes(-1)), null, false, true);
-        await Check(Future(at.AddHours(4).AddMinutes(1)), null, false, false);
-        await Check(Stay(), 4, false, true);
+        await Check(Body(5, true), null, true);
+        await Check(Future(at.AddHours(4).AddMinutes(-1)), null, true);
+        await Check(Future(at.AddHours(4).AddMinutes(1)), null, false);
+        await Check(Stay(), 4, true);
         var platform = await writer.Set<OperationalPolicyRow>().SingleAsync(p => p.SiteId == null);
         var previous = platform.InterBookingBufferMinutes;
         Assert.Equal(0, previous);
@@ -308,7 +308,7 @@ public sealed class ResourceAvailabilityPostgresTests(ITestOutputHelper output) 
         {
             platform.InterBookingBufferMinutes = 15;
             await writer.SaveChangesAsync();
-            await Check(Stay(), 3, false, true);
+            await Check(Stay(), 3, true);
         }
         finally
         {
@@ -343,7 +343,7 @@ public sealed class ResourceAvailabilityPostgresTests(ITestOutputHelper output) 
             var query = new DiscoveryFactBatchQuery(writer, [scope], point, [point]);
             var visits = await query.Sessions().ToArrayAsync();
             Assert.Single(visits);
-            var bookings = await query.Bookings(instant, false).ToArrayAsync();
+            var bookings = await query.Bookings(instant, offset < 0 ? [site] : []).ToArrayAsync();
             var pins = await query.Allocations().ToArrayAsync();
             Assert.Empty(bookings);
             Assert.Empty(pins);
@@ -354,9 +354,162 @@ public sealed class ResourceAvailabilityPostgresTests(ITestOutputHelper output) 
             Assert.True(observed.ActuallyOccupied);
             Assert.Equal(offset < 0, observed.OccupiedAtTarget);
             Assert.Equal(AvailabilityMeasure.Known(offset < 0 ? 0 : 1), calc.G);
-            Assert.Equal(AvailabilityMeasure.Unknown, calc.W);
+            Assert.Equal(AvailabilityMeasure.Known(offset < 0 ? 0 : 1), calc.W);
         }
         await tx.CommitAsync();
+    }
+
+    [QuoteDatabaseFact]
+    public async Task PG_E2d_FutureAdmissionOwnersAndScope()
+    {
+        await writer.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO operational_policies (tenant_id, site_id, arrival_late_tolerance_enabled)
+            VALUES ({tenant}, {site}, false)
+            """);
+        var point = at.AddHours(1);
+        var owner = Booking(1, at.AddDays(2), at.AddDays(2).AddHours(1));
+        var foreign = Booking(1, owner.ExpectedStartTime, owner.ExpectedEndTime);
+        foreign.TenantId = Guid.NewGuid();
+        var entrant = Visit(null);
+        writer.AddRange(owner, foreign);
+        await writer.SaveChangesAsync();
+        entrant.ReservationId = owner.Id;
+        writer.Add(entrant);
+        await writer.SaveChangesAsync();
+
+        async Task<JsonNode> Check(int general, int? headroom, int selects = 7)
+        {
+            var body = Body(5, true);
+            body["binding"]!["evaluation"] = new JsonObject { ["mode"] = "futurePoint", ["targetAt"] = point.UtcDateTime };
+            var full = await Data(body);
+            Assert.Equal(selects, observers.Last().Selects);
+            Only(body, 6);
+            var narrow = await Data(body);
+            Assert.Equal(selects, observers.Last().Selects);
+            Assert.Single(narrow["resources"]!.AsArray());
+            Assert.Null(Row(narrow, 6)["calculation"]);
+            foreach (var data in new[] { full, narrow })
+            {
+                Measure(data, "g", "exact", general);
+                Measure(data, "w", headroom.HasValue ? "exact" : "unknown", headroom);
+            }
+            return full;
+        }
+        var scope = new DiscoveryCapacityScope(tenant, site, ResourceAvailabilityTestHost.Version, at, [], true, false);
+        var query = new DiscoveryFactBatchQuery(writer, [scope], point, [point]);
+        async Task AdmissionOnly()
+        {
+            Assert.Empty(await query.Bookings(at, []).ToArrayAsync());
+            Assert.Equal(owner.Id, Assert.Single(await query.Bookings(at, [site]).ToArrayAsync()).Id);
+            await Check(5, 4);
+        }
+        await AdmissionOnly();
+        owner.Status = "CANCELLED";
+        await writer.SaveChangesAsync();
+        await AdmissionOnly();
+        entrant.ReservationId = foreign.Id;
+        await writer.SaveChangesAsync();
+        Assert.Empty(await query.Bookings(at, [site]).ToArrayAsync());
+        await Check(5, null);
+
+        entrant.ReservationId = owner.Id;
+        owner.Status = "CONFIRMED";
+        owner.ExpectedStartTime = point.AddMinutes(-5);
+        owner.ExpectedEndTime = point.AddHours(1);
+        await writer.SaveChangesAsync();
+        await Check(4, 4);
+
+        var revisions = await writer.Set<OperationalPolicyRow>().Where(p => p.SiteId == null || p.SiteId == site)
+            .Select(p => new { p.SiteId, p.Id, p.Version }).ToArrayAsync();
+        owner.CreatedAt = await DbTime();
+        owner.ExpectedStartTime = point.AddMinutes(10);
+        owner.AcceptedOperationalPolicySnapshot = System.Text.Json.JsonSerializer.Serialize(new {
+            Platform = revisions.Single(p => p.SiteId == null), Site = revisions.Single(p => p.SiteId == site) });
+        await writer.SaveChangesAsync();
+        await Check(4, 4, selects: 8);
+
+        point = at.AddHours(5);
+        owner.Status = "PARKING";
+        owner.ExpectedStartTime = at.AddHours(-2);
+        owner.ExpectedEndTime = at.AddMinutes(-30);
+        owner.AcceptedOperationalPolicySnapshot = """{"Values":{"RESERVATION_PROTECTION_WINDOW":0}}""";
+        entrant.CurrentSlotId = Slot(2);
+        entrant.LocationScannedAt = at.AddMinutes(-5);
+        writer.Add(new SlotAllocationRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
+            ReservationId = owner.Id, ParkingSessionId = entrant.Id, SlotId = Slot(2), AllocationStatus = "OCCUPIED",
+            AllocatedStartTime = at.AddMinutes(-10), AllocatedEndTime = at.AddHours(6), CreatedAt = at.AddMinutes(-10) });
+        await writer.SaveChangesAsync();
+        var tail = await Check(4, 4);
+        Assert.True((bool?)Row(tail, 1)["calculation"]!["generallyAvailable"]);
+        Assert.True((bool?)Row(tail, 2)["actuallyOccupied"]);
+        Assert.False((bool?)Row(tail, 2)["occupiedAtTarget"]);
+    }
+
+    [QuoteDatabaseFact]
+    public async Task PG_E2d_FutureOwnerUnionSentinel()
+    {
+        var expired = Guid.NewGuid();
+        var healthy = Guid.NewGuid();
+        var point = at.AddHours(2);
+        var scopes = new[] { site, expired, healthy }.Select((id, i) => new DiscoveryCapacityScope(
+            tenant, id, ResourceAvailabilityTestHost.Version, at, [new(Slot(i + 1), ["CAR"], true, true)], true, false)).ToArray();
+        var accepted = """{"Values":{"RESERVATION_PROTECTION_WINDOW":240}}""";
+        var owners = new Dictionary<Guid, Guid>();
+        foreach (var scope in scopes)
+        {
+            await writer.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO operational_policies (tenant_id, site_id, arrival_late_tolerance_enabled)
+                VALUES ({tenant}, {scope.SiteId}, false)
+                """);
+            if (scope.SiteId == healthy) continue;
+            var start = point.AddHours(1);
+            Assert.Equal(2048, await writer.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO reservations(tenant_id,site_id,account_id,target_slot_id,expected_start_time,expected_end_time,
+                    status,accepted_operational_policy_snapshot)
+                SELECT {tenant},{scope.SiteId},gen_random_uuid(),{scope.Resources.Single().SlotId},
+                    {start} + n * interval '1 second',{start} + (n+1) * interval '1 second','CONFIRMED',CAST({accepted} AS jsonb)
+                FROM generate_series(0,2047) n
+                """));
+            var owner = Booking(4, at.AddDays(2), at.AddDays(2).AddHours(1));
+            owner.SiteId = scope.SiteId;
+            owners.Add(scope.SiteId, owner.Id);
+            writer.Add(owner);
+            await writer.SaveChangesAsync();
+            var entrant = Visit(null);
+            entrant.SiteId = scope.SiteId;
+            entrant.ReservationId = owner.Id;
+            writer.Add(entrant);
+            await writer.SaveChangesAsync();
+        }
+
+        using var request = app.Services.CreateScope();
+        var db = request.ServiceProvider.GetRequiredService<ReservationDbContext>();
+        await db.Database.OpenConnectionAsync();
+        // Exercise different resolved horizons within one snapshot without changing the shared platform revision.
+        await db.Database.ExecuteSqlRawAsync("CREATE TEMP TABLE operational_policies AS SELECT * FROM public.operational_policies");
+        var bounds = """{"OCCUPANCY_VALIDITY_TIMESPAN":{"minimum":60,"maximum":240}}""";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE pg_temp.operational_policies SET override_bounds = override_bounds || CAST({bounds} AS jsonb) WHERE site_id IS NULL
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE pg_temp.operational_policies SET occupancy_validity_timespan_hours = 1 WHERE site_id = {expired}
+            """);
+        var reader = request.ServiceProvider.GetRequiredService<IDiscoveryCapacityBatchReader>();
+        var result = await reader.ReadAsync(scopes, "CAR", point, null, default);
+        Assert.Equal(7, observers.Last().Selects);
+        var overflow = result[0].Calculation!;
+        Assert.Equal(TimeSpan.FromHours(4), overflow.Target.OccupancyValidity);
+        Assert.Equal((AvailabilityMeasure.Unknown, AvailabilityMeasure.Unknown), (overflow.G, overflow.W));
+        var complete = result[1].Calculation!;
+        Assert.Equal(TimeSpan.FromHours(1), complete.Target.OccupancyValidity);
+        Assert.Equal((AvailabilityMeasure.Known(0), AvailabilityMeasure.Known(0)), (complete.G, complete.W));
+        Assert.Equal((1, 1), (result[2].Calculation!.G.Exact, result[2].Calculation!.W.Exact));
+        var query = new DiscoveryFactBatchQuery(db, scopes, point, [point, point, point]);
+        var rows = await query.Bookings(at, [site, healthy]).ToArrayAsync();
+        Assert.Equal(2049, rows.Count(r => r.SiteId == site));
+        Assert.Equal(2048, rows.Count(r => r.SiteId == expired));
+        Assert.Contains(rows, r => r.Id == owners[site]);
+        Assert.DoesNotContain(rows, r => r.Id == owners[expired]);
     }
 
     [QuoteDatabaseFact]
@@ -482,7 +635,7 @@ public sealed class ResourceAvailabilityPostgresTests(ITestOutputHelper output) 
         var materialized = family switch
         {
             "visits" => (await query.Sessions().ToArrayAsync()).Length,
-            "bookings" => (await query.Bookings(now, true).ToArrayAsync()).Length,
+            "bookings" => (await query.Bookings(now, [site]).ToArrayAsync()).Length,
             _ => (await query.Allocations().ToArrayAsync()).Length
         };
         Assert.Equal(2049, materialized);

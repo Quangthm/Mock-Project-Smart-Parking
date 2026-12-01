@@ -148,7 +148,7 @@ internal sealed class ResourceAvailabilityTestHost : IDiscoveryCapacityBatchRead
             false, false, r.FixedBackup, r.EligibleAtPoint, false, "UNRESERVED", !FullRows, requestedStay is null ? null : false)).ToArray();
         var count = AvailabilityMeasure.Known(rows.Length);
         var calc = new AvailabilityCalculation(target, rows, true, count,
-            requestedStay is not null ? AvailabilityMeasure.Inapplicable : targetAt.HasValue ? AvailabilityMeasure.Unknown : count,
+            requestedStay is not null ? AvailabilityMeasure.Inapplicable : count,
             requestedStay is null ? AvailabilityMeasure.Inapplicable : count)
         {
             OccupationObservations = scope.VisibleInventory!.Resources.Select(r =>

@@ -14,14 +14,12 @@ internal static class ResourceAvailabilityResponseWriter
         var visible = scope.VisibleInventory!;
         var calc = result.Calculation;
         var interval = query.Stay is not null;
-        var current = query.Purpose == AvailabilityEvaluationPurpose.Current;
         var g = calc?.G ?? AvailabilityMeasure.Unknown;
         var w = calc?.W ?? (interval ? AvailabilityMeasure.Inapplicable : AvailabilityMeasure.Unknown);
         var b = calc?.B ?? (interval ? AvailabilityMeasure.Unknown : AvailabilityMeasure.Inapplicable);
         if (g.Quality == AvailabilityQuality.Inapplicable || g.Minimum < 0 || b.Minimum < 0 ||
             (b.Quality == AvailabilityQuality.Inapplicable) == interval ||
-            (w.Quality == AvailabilityQuality.Inapplicable) != interval ||
-            !current && !interval && w.Quality != AvailabilityQuality.Unknown)
+            (w.Quality == AvailabilityQuality.Inapplicable) != interval)
             throw DiscoveryFailure.Unavailable();
 
         var members = scope.Resources.Select(r => r.SlotId).ToHashSet();
@@ -69,7 +67,7 @@ internal static class ResourceAvailabilityResponseWriter
             Measure(json, "g", g);
             Measure(json, "w", w);
             Measure(json, "b", b);
-            bool partial = g.Exact is null || current && w.Exact is null || interval && b.Exact is null;
+            bool partial = g.Exact is null || !interval && w.Exact is null || interval && b.Exact is null;
             json.WriteStartArray("resources");
             if (calc is not null)
             {

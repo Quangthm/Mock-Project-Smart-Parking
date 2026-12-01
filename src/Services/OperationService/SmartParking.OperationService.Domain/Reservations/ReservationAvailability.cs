@@ -5,6 +5,15 @@ public static class ReservationAvailability
     // The read-side family limit is also checked by the bounded SQL reader before mapping.
     public const int AdvisoryFactLimit = 2048;
 
+    // Null means that an ordinary admission may still need headroom at this point.
+    // The reader uses the same decision when selecting linked reservation owners.
+    public static bool? ProjectsOrdinaryCarDemand(AvailabilityTarget target)
+    {
+        if (target.VehicleType != "CAR" || target.IsInterval) return false;
+        if (target.Purpose == AvailabilityEvaluationPurpose.Current) return true;
+        return target.ProjectionHorizon() is { } cutoff ? target.TargetAt < cutoff : null;
+    }
+
     public static AvailabilityDecision Evaluate(CapacityDemand proposed, IReadOnlyList<CapacityDemand> claims,
         IReadOnlyList<CapacityVisit> visits, int? maxReservationQuota,
         DateTimeOffset evaluatedAt, TimeSpan occupancyProjection,
@@ -41,8 +50,6 @@ public static class ReservationAvailability
     {
         ct.ThrowIfCancellationRequested();
         bool interval = target.IsInterval;
-        bool current = target.Purpose == AvailabilityEvaluationPurpose.Current;
-        bool currentCar = current && target.VehicleType == "CAR";
         var stay = target.EffectiveStay;
         target.Validate();
         if (target.TargetAt < target.EvaluatedAt)
@@ -81,7 +88,9 @@ public static class ReservationAvailability
         var actual = visits.Where(v => v.Slot.HasValue).Select(v => v.Slot!.Value).ToHashSet();
         var horizon = target.ProjectionHorizon();
         var point = target.TargetAt;
-        var headroom = currentCar ? new WalkInProtectionHeadroom(candidates, visits, bookings, point) : null;
+        var headroom = !interval && target.VehicleType == "CAR"
+            ? new WalkInProtectionHeadroom(candidates, visits, bookings, target)
+            : null;
         SlotAvailabilityAtInstant State(DateTimeOffset at, DateTimeOffset holdDecisionAt) =>
             ObserveAt(null, holdDecisionAt, at,
                 at == target.EvaluatedAt && target.Purpose != AvailabilityEvaluationPurpose.FuturePoint ? null : horizon,
@@ -103,8 +112,7 @@ public static class ReservationAvailability
 
         var general = Count(rows.Select(r => r.GenerallyAvailable), coverage.HasFlag(AvailabilityCoverage.PointStock),
             coverage.HasFlag(AvailabilityCoverage.Operational));
-        var walkIn = currentCar ? headroom!.Count(general, first.Uncertain, coverage, unresolved, point) :
-            interval || target.VehicleType != "CAR" ? AvailabilityMeasure.Inapplicable : AvailabilityMeasure.Unknown;
+        var walkIn = headroom?.Count(general, first.Uncertain, coverage, unresolved, point) ?? AvailabilityMeasure.Inapplicable;
         var bookable = AvailabilityMeasure.Inapplicable;
         if (interval)
         {
@@ -324,13 +332,15 @@ public static class ReservationAvailability
                 if (slot is Guid protectedSlot)
                 {
                     var occupants = occupantsBySlot[protectedSlot];
-                    var independent = occupants.Any(o => o.Visit.ReservationId != booking.Id);
+                    var independent = headroom.OrdinaryDemand != false && occupants.Any(o => o.Visit.ReservationId != booking.Id);
                     var conflictingAdmission = attached.Length == 1 && observed.Visit.Slot is null &&
                         effective.Any(a => a.SessionId.HasValue && a.SessionId != observed.Visit.Id);
                     var identityUncertain = inconsistent || conflictingAdmission || state.Uncertain.Contains(protectedSlot) ||
                         (booking.Status == "PARKING" && independent && attached.Length == 0);
+                    if (observedReplacement && !identityUncertain)
+                        headroom.ObserveOccupiedAssignment(protectedSlot, booking.Id);
                     headroom.ObserveClaim(protectedSlot, booking, attached.Length == 1 ? observed.Visit : null,
-                        identityUncertain, independent, protection);
+                        identityUncertain, independent, protection, live || effective.Length > 0 || protection == true);
                 }
                 else if (countsQuota || unknownCategory) headroom.MissingLocation(booking.Id);
             }
