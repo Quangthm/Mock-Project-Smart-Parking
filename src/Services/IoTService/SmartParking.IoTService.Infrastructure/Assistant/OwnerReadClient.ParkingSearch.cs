@@ -4,7 +4,7 @@ using SmartParking.IoTService.Application.Assistant.Chat;
 
 namespace SmartParking.IoTService.Infrastructure.Assistant;
 
-public sealed partial class OwnerReadClient
+public sealed partial class OwnerReadClient : IPublicParkingSearch
 {
     private const string SearchClient = "assistant-parking-search";
     private static readonly JsonSerializerOptions SearchJson = new(JsonSerializerDefaults.Web)
@@ -12,7 +12,11 @@ public sealed partial class OwnerReadClient
         RespectRequiredConstructorParameters = true
     };
 
-    public async Task<ParkingSearchPage> Search(ParkingSearch query, string? cursor, CancellationToken ct)
+    public Task<ParkingSearchPage> Search(ParkingSearch query, string? cursor, CancellationToken ct) => SearchCore(query, cursor, ct, false);
+
+    Task<ParkingSearchPage> IPublicParkingSearch.Search(ParkingSearch query, CancellationToken ct) => SearchCore(query, null, ct, true);
+
+    private async Task<ParkingSearchPage> SearchCore(ParkingSearch query, string? cursor, CancellationToken ct, bool publicSearch)
     {
         var parameters = new List<KeyValuePair<string, string>>
         {
@@ -35,7 +39,7 @@ public sealed partial class OwnerReadClient
         if (query.MaxTotalVnd.HasValue) parameters.Add(new("maxTotalVnd", query.MaxTotalVnd.Value.ToString(CultureInfo.InvariantCulture)));
         if (cursor is not null) parameters.Add(new("cursor", cursor));
         var path = "/api/parking-search?" + string.Join("&", parameters.Select(p => p.Key + "=" + Uri.EscapeDataString(p.Value)));
-        var data = await Read(SearchClient, path, ct);
+        var data = await Read(SearchClient, path, ct, publicSearch);
         try
         {
             var page = data.Deserialize<ParkingSearchPage>(SearchJson);

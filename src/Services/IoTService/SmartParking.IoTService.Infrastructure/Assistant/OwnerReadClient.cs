@@ -92,10 +92,11 @@ public sealed partial class OwnerReadClient(IHttpClientFactory clients, IHttpCon
     private static bool Valid(ReservationSummary? r) => r is not null && r.Id != Guid.Empty && r.SiteId != Guid.Empty && r.EndAt > r.StartAt && r.AsOf != default &&
         !string.IsNullOrWhiteSpace(r.Status) && r.Status.Length <= 100 && (r.Vehicle is null || (r.Vehicle.VehicleType is "CAR" or "MOTORCYCLE") &&
         (r.Vehicle.DisplayLabel is null || !string.IsNullOrWhiteSpace(r.Vehicle.DisplayLabel) && r.Vehicle.DisplayLabel.Length <= 100));
-    private async Task<JsonElement> Read(string client, string path, CancellationToken ct)
+    private async Task<JsonElement> Read(string client, string path, CancellationToken ct, bool publicSearch = false)
     {
         var actor = current.Actor;
-        if (actor is null || actor.Role != "driver" || actor.ExpiresAt <= clock.GetUtcNow()) throw new OwnerReadFailure("login_required");
+        if (publicSearch && client != SearchClient) throw new OwnerReadFailure("forbidden");
+        if (!publicSearch && (actor is null || actor.Role != "driver" || actor.ExpiresAt <= clock.GetUtcNow())) throw new OwnerReadFailure("login_required");
         AuthenticationHeaderValue? auth = null;
         if (client != SearchClient)
         {
@@ -117,7 +118,7 @@ public sealed partial class OwnerReadClient(IHttpClientFactory clients, IHttpCon
             if (!response.IsSuccessStatusCode) throw new OwnerReadFailure(SearchError((int)response.StatusCode, bytes.ToArray()));
             using var document = JsonDocument.Parse(bytes.ToArray());
             if (!document.RootElement.GetProperty("success").GetBoolean()) throw new OwnerReadFailure("dependency_unavailable");
-            if (current.Actor?.AccountId != actor.AccountId || actor.ExpiresAt <= clock.GetUtcNow()) throw new OwnerReadFailure("login_required");
+            if (!publicSearch && (current.Actor?.AccountId != actor!.AccountId || actor.ExpiresAt <= clock.GetUtcNow())) throw new OwnerReadFailure("login_required");
             return document.RootElement.GetProperty("data").Clone();
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new OwnerReadFailure("timeout"); }

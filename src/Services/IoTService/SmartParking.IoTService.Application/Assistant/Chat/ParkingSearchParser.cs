@@ -5,8 +5,17 @@ namespace SmartParking.IoTService.Application.Assistant.Chat;
 
 public static class ParkingSearchParser
 {
+    internal const string PlaceMarker = @"\b(?:gần|gan|quanh|ở|o(?!\s+(?:to|do)\b)|near|around|at)\s+";
     private const string Vehicle = @"\b(?:car|motorcycle|o to|xe hoi|xe may)\b";
     private const string Amount = @"(\d{1,3}(?:\.\d{3})+|[+-]?\d+)\s*(k|nghin|ngan|vnd|dong|d|₫)(?!\w)";
+
+    // Conservative provider-boundary detection, independent of FAQ/unsupported-filter exclusions.
+    public static bool HasPlaceSearchIntent(string text)
+    {
+        var normalized = ReadTools.Normalize(text);
+        return Regex.IsMatch(normalized, @"^(?:(?:please |help me )?(?:find|search) (?:car |motorcycle )?parking\b|(?:cheapest|nearest|most available) (?:car |motorcycle )?parking\b|(?:giup toi |toi muon )?tim bai\b|parking\b|(?:chi )?bai\b)") &&
+            Regex.IsMatch(text, PlaceMarker, RegexOptions.IgnoreCase);
+    }
 
     // "How do I search?" is FAQ guidance, not a live search request.
     public static bool IsRequest(string text)
@@ -14,13 +23,18 @@ public static class ParkingSearchParser
         var normalized = ReadTools.Normalize(text);
         // Explicit names are literal filters, even when a name contains a policy word such as Huy.
         if (Regex.IsMatch(normalized, @"^(?:(?:giup toi |toi muon )?tim bai ten|(?:please )?(?:find|search) (?:car |motorcycle )?parking named)\s+")) return true;
-        return !Regex.IsMatch(normalized, @"\b(?:nhu the nao|the nao|lam sao|lam the nao|cach nao|thi sao|xu ly sao|co duoc khong|la gi|tai sao|huong dan|goi (?:thang|nam)|monthly|yearly|annual|hoan tien|huy|dong cua|refund\w*|cancel\w*|clos(?:ed|ure)|what happens|how (?:do|can|to|does))\b") &&
-            Regex.IsMatch(normalized,
-                @"^(?:(?:please |help me )?(?:find|search) (?:car |motorcycle )?parking\b|(?:cheapest|nearest|most available) (?:car |motorcycle )?parking\b|(?:giup toi |toi muon )?tim bai|parking (?:nearby|near me)\b|(?:chi )?bai\b|(?:hom nay|mai|ngay mai|ngay kia)\b.*\bcon cho\b)");
+        const string faq = @"\b(?:bien so|dang truc|duoc giao|de nghi|hieu luc|chinh sach|polic\w*|nhu the nao|the nao|lam sao|lam the nao|cach nao|thi sao|xu ly sao|co duoc khong|la gi|tai sao|huong dan|goi (?:thang|nam)|monthly|yearly|annual|hoan tien|huy|dong cua|refund\w*|cancel\w*|clos(?:ed|ure)|what happens|how (?:do|can|to|does))\b";
+        const string prefix = @"^(?:(?:please |help me )?(?:find|search) (?:car |motorcycle )?parking\b|(?:cheapest|nearest|most available) (?:car |motorcycle )?parking\b|(?:giup toi |toi muon )?tim bai|parking (?:nearby|near|around|at)\b|(?:chi )?bai\b|(?:hom nay|mai|ngay mai|ngay kia)\b.*\bcon cho\b)";
+        var location = Regex.Match(text, PlaceMarker, RegexOptions.IgnoreCase);
+        // Policy words can be part of a place name. Never send those live-search turns to FAQ.
+        if (location.Success && Regex.IsMatch(normalized, prefix) &&
+            !Regex.IsMatch(ReadTools.Normalize(text[..location.Index]), faq) &&
+            !Regex.IsMatch(ReadTools.Normalize(text[(location.Index + location.Length)..]), @"^(?:toi|minh|day|me|here)(?: now)?$")) return true;
+        return !Regex.IsMatch(normalized, faq) && Regex.IsMatch(normalized, prefix);
     }
 
     internal static bool IsVietnameseRequest(string text) => IsRequest(text) &&
-        !Regex.IsMatch(text, @"^(?:(?:please |help me )?(?:find|search) (?:car |motorcycle )?parking|(?:cheapest|nearest|most available) (?:car |motorcycle )?parking|parking (?:nearby|near me))\b");
+        !Regex.IsMatch(text, @"^(?:(?:please |help me )?(?:find|search) (?:car |motorcycle )?parking|(?:cheapest|nearest|most available) (?:car |motorcycle )?parking|parking (?:nearby|near|around|at))\b");
 
     public static ParkingSearchIntent Parse(string message, SearchOrigin? origin, DateTimeOffset now)
     {
@@ -84,7 +98,18 @@ public static class ParkingSearchParser
         if (!match.Success) return null;
         var name = (match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value).Trim(' ', '"', '\'', '?', '.', '!');
         var folded = ReadTools.Normalize(name);
-        if (!explicitName && Regex.IsMatch(folded, @"^(?:do |dau |xe |o to\b|car\b|motorcycle\b|gan\b|near\b|re nhat\b|con\b|nhieu\b|hom nay\b|mai\b|tu \d|ngay\b|now\b|radius=)")) return null;
+        if (!explicitName && Regex.IsMatch(folded, @"^(?:khong\b|not\b|do |dau |xe |o to\b|car\b|motorcycle\b|gan\b|near\b|re nhat\b|con\b|nhieu\b|hom nay\b|mai\b|tu \d|ngay\b|now\b|radius=)")) return null;
+        if (explicitName)
+        {
+            // Internal words such as Car or Mai belong to a literal name, not vehicle/date evidence.
+            // Preserve the existing vehicle/date/time suffix, e.g. "Minh Huy ô tô mai từ 8h".
+            name = Regex.Split(name, @"\s+(?=(?:(?:ô tô|o to|xe hơi|xe hoi|xe máy|xe may|car|motorcycle)\s+)?(?:hôm nay|hom nay|ngày mai|ngay mai|mai|today|tomorrow)\s+(?:từ\b|tu\b|from\b|lúc\b|luc\b|at\b|\d))", RegexOptions.IgnoreCase)[0];
+            name = Regex.Split(name, @"\s+(?:cho\b|for\b|cheapest\b|lowest price\b|nearest\b|closest\b|most spaces\b|most available\b|available only\b|only available\b|from\b|gần\b|gan\b|near\b|trong\b|within\b|bán kính\b|ban kinh\b|rẻ nhất\b|re nhat\b|nhiều chỗ\b|nhieu cho\b|còn chỗ\b|con cho\b|từ\s+\d|tu\s+\d|(?:sort|radius|available|from|to|min|max|lot)=)", RegexOptions.IgnoreCase)[0].Trim(' ', '"', '\'', '?', '.', '!');
+            name = Regex.Replace(name, @"\s+(?:hôm nay|hom nay|ngày mai|ngay mai|mai|today|tomorrow)$", "", RegexOptions.IgnoreCase).Trim();
+            // Preserve the existing unquoted "site name car" shorthand at the end of a name.
+            name = Regex.Replace(name, @"\s+(?:ô tô|o to|xe hơi|xe hoi|xe máy|xe may|car|motorcycle)$", "", RegexOptions.IgnoreCase).Trim();
+            return name.Length > 0 ? name : null;
+        }
         name = Regex.Split(name, @"\s+(?:cho\b|for\b|cheapest\b|lowest price\b|nearest\b|closest\b|most spaces\b|most available\b|available only\b|only available\b|today\b|tomorrow\b|from\b|ô tô\b|o to\b|xe hơi\b|xe hoi\b|xe máy\b|xe may\b|car\b|motorcycle\b|gần\b|gan\b|near\b|trong\b|within\b|bán kính\b|ban kinh\b|rẻ nhất\b|re nhat\b|nhiều chỗ\b|nhieu cho\b|còn chỗ\b|con cho\b|từ\b|tu\b|hôm nay\b|hom nay\b|mai\b|ngày\b|ngay\b|(?:sort|radius|available|from|to|min|max|lot)=)", RegexOptions.IgnoreCase)[0].Trim(' ', '"', '\'', '?', '.', '!');
         return name.Length > 0 ? name : null;
     }

@@ -174,6 +174,7 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
         var en = locale == "en";
         if (ProviderPrivacy.Unsafe(input.Message!) && !(scope.Role == "driver" && ReadTools.CanRead(readText)))
             return KnowledgeChatPipeline.SensitiveReply(Guid.Empty, en);
+        if (KnowledgeChatPipeline.UnsupportedPlaceReply(Guid.Empty, input.Message!, en) is { } place) return place;
         string intent;
         using (metrics?.Start("faq_retrieval"))
             // knowledgeOnly is the llm fallback, reached only after KnowledgeChatGuard returned null.

@@ -16,6 +16,7 @@ public static class ReadToolHosting
         var search = searchConfigured && age is > 0 and <= 3600 && skew is >= 0 and <= 60;
         builder.Services.TryAddSingleton(new ReadToolOptions(vehicles, reservations, search, age, skew ?? 0));
         builder.Services.TryAddScoped<IOwnerReadTools, OwnerReadClient>();
+        builder.Services.TryAddScoped<IPublicParkingSearch, OwnerReadClient>();
         builder.Services.AddScoped<ReadTools>();
         bool Register(string name, string owner)
         {

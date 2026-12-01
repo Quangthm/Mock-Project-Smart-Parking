@@ -8,7 +8,8 @@ namespace SmartParking.IoTService.Application.Assistant.Guest;
 
 public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowledge corpus,
     ManagedDemoGenerator generator, IGuestAnswerFactory answers, GuestOptions options, AssistantStageMetrics? metrics = null,
-    FaqPipelineOptions? faqPipeline = null, FaqLlmOptions? faqLlm = null, ILogger<FaqRequestTrace>? faqLog = null, DemoKnowledgeContainmentOptions? containment = null)
+    FaqPipelineOptions? faqPipeline = null, FaqLlmOptions? faqLlm = null, ILogger<FaqRequestTrace>? faqLog = null, DemoKnowledgeContainmentOptions? containment = null,
+    IPublicParkingSearch? parkingSearch = null, ReadToolOptions? reads = null, TimeProvider? clock = null)
     : IRequestHandler<GetGuestStatus, GuestStatus>, IRequestHandler<GuestMessage, GuestReply>
 {
     private string Pipeline => faqPipeline?.Pipeline == "llm" ? "llm" : "legacy";
@@ -60,6 +61,13 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
             var answerLocale = AnswerLanguage.Requested(request.Message!) ??
                 (faqPipeline?.Pipeline == "llm" ? AnswerLanguage.DetectWritten(AnswerLanguage.Question(request.Message!)) : null) ??
                 (request.Locale == "auto" ? AnswerLanguage.Detect(request.Message!) : request.Locale!);
+            if (request.Role != "operator" && ParkingSearchParser.IsRequest(request.Message!))
+            {
+                var searchReply = await GuestParkingSearch.Answer(request, parkingSearch, reads, clock ?? TimeProvider.System, answerLocale == "en", token);
+                var searchState = await State(token);
+                if (!searchState.Enabled || searchState.Revision != state.Revision) throw new GuestFailure(503, "DEPENDENCY_UNAVAILABLE");
+                return searchReply with { ReplyLocale = request.Locale == "auto" ? answerLocale : null };
+            }
             var contained = DemoKnowledgeContainment.Reply(request.RequestId, request.Message!, answerLocale == "en", knowledge, containment);
             knowledge = DemoKnowledgeContainment.Apply(knowledge, containment);
             var reply = contained is not null
@@ -124,6 +132,7 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
         var answerLocale = localeOverride ?? AnswerLanguage.Requested(message) ??
             (request.Locale == "auto" ? AnswerLanguage.Detect(message) : request.Locale!);
         if (ProviderPrivacy.Unsafe(message)) return KnowledgeChatPipeline.SensitiveReply(request.RequestId, answerLocale == "en");
+        if (KnowledgeChatPipeline.UnsupportedPlaceReply(request.RequestId, message, answerLocale == "en") is { } place) return place;
         GuestFaqPresentation? presentation;
         string intent;
         using (metrics?.Start("faq_retrieval"))

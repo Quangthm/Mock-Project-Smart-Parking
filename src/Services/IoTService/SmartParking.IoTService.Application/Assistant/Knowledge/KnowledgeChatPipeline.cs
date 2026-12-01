@@ -44,6 +44,13 @@ internal static class KnowledgeChatPipeline
     // A rewrite is attempted only when this much of AiTimeout is left after the first reply.
     private static readonly TimeSpan MinimumRepairBudget = TimeSpan.FromSeconds(2);
     // Time kept for the settings check, the dispatch check and the legacy fallback after a rewrite.
+    internal static GuestReply? UnsupportedPlaceReply(Guid requestId, string question, bool english) =>
+        ParkingSearchParser.HasPlaceSearchIntent(question) && !ParkingSearchParser.IsRequest(question)
+            ? new(requestId, "system", "clarification", english
+                ? "For a live search, choose Enter a place and use the message box for your starting place. Specify car or motorcycle. Use a general question without a place name for FAQ guidance."
+                : "Để tìm bãi trực tiếp, hãy chọn Nhập địa điểm rồi nhập điểm xuất phát vào ô chat. Cho biết loại xe ô tô hoặc xe máy. Nếu hỏi hướng dẫn chung, hãy hỏi lại không kèm tên địa điểm.", [], [], [])
+            : null;
+
     private static readonly TimeSpan LegacyMargin = TimeSpan.FromSeconds(2);
 
     internal static async Task<GuestReply> AnswerAsync(Guid requestId, string question, string locale, string role,
@@ -55,6 +62,7 @@ internal static class KnowledgeChatPipeline
     {
         trace ??= new(requestId, "llm", role);
         if (ProviderPrivacy.Unsafe(question)) return SensitiveReply(requestId, locale == "en");
+        if (UnsupportedPlaceReply(requestId, question, locale == "en") is { } place) return place;
         question = SafeFaqFollowUp.Question(question, turns, locale == "en");
         if (KnowledgeChatLocalGuidance.Reply(requestId, question, role, locale == "en") is { } guidance) return guidance;
         if (ReadRequestHandoff.Reply(requestId, question, role, locale == "en", knowledge) is { } handoff) return handoff;

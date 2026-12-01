@@ -14,7 +14,7 @@ public static class ProviderPrivacy
 
     // Read/search intent is routed locally; it is not itself sensitive content.
     // Keep this final question gate for direct adapters as well as the normal dispatcher.
-    public static bool CanSendQuestion(string text) => !Unsafe(text) && !ReadTools.CanRead(ReadTools.Normalize(text));
+    public static bool CanSendQuestion(string text) => !Unsafe(text) && !ParkingSearchParser.HasPlaceSearchIntent(text) && !ReadTools.CanRead(ReadTools.Normalize(text));
 
     public static bool Unsafe(string text)
     {
