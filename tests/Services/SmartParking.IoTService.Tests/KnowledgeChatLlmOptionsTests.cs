@@ -165,6 +165,15 @@ public sealed class KnowledgeChatLlmOptionsTests
             Assert.Empty(calls);
             return;
         }
+        if (question == "hủy trước 30 phút được hoàn bao nhiêu")
+        {
+            // P0-2: a single published refund tier is now answered without provider dispatch.
+            Assert.Empty(calls);
+            Assert.Equal("knowledge", answer.GetProperty("mode").GetString());
+            Assert.Contains("30 phút", answer.GetProperty("content").GetString());
+            Assert.Contains("100%", answer.GetProperty("content").GetString());
+            return;
+        }
         // SPARK-273 TJ: a 503 is retried once on the same candidate before the fallback.
         Assert.Equal(2, calls.Count);
         var content = answer.GetProperty("content").GetString()!;

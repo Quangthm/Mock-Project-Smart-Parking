@@ -33,6 +33,8 @@ public sealed class KnowledgeChatOtherRoleScreenTests
     [InlineData("owner", "Bạn xem hóa đơn của lượt gửi xe ở Booking → Payment history.", "Payment history")]
     [InlineData("operator", "Open Booking → Booking history to see that invoice.", "Booking history")]
     [InlineData("admin", "Check Booking → Current booking for the terms.", "Current booking")]
+    [InlineData("owner", "Bạn đặt chỗ ở Search Parking.", "Search Parking")]
+    [InlineData("admin", "Open Search Parking to book a spot.", "Search Parking")]
     // A role word that is only part of a label does not name the Driver account.
     [InlineData("operator", "Xử lý ở Driver Support Tickets, rồi kiểm Booking → Payment history.", "Payment history")]
     public void AnotherRolesScreenPresentedAsTheUsersOwnIsFlagged(string role, string reply, string label) =>

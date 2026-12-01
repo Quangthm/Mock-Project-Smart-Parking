@@ -168,6 +168,8 @@ public sealed class KnowledgeChatPolicyFactsTests
     [InlineData(15, "Mặc định: từ 30 phút trở lên hoàn 100%; từ 15 phút đến dưới 30 phút hoàn 50%; dưới 15 phút hoàn 0%.", false)]
     [InlineData(20, "Mặc định: từ 30 phút trở lên hoàn 100%; từ 15 đến dưới 30 phút hoàn 50%; dưới 15 phút hoàn 0%.", false)]
     [InlineData(20, "Hủy trước 20 phút được hoàn 100%.", true)]
+    [InlineData(10, "Hủy trước 15 phút được hoàn 0%.", true)]
+    [InlineData(20, "Hủy trước 10 phút được hoàn 50%.", true)]
     [InlineData(20, "Hủy trước 20 phút thuộc bậc giữa của bảng mặc định.", false)]
     [InlineData(29, "Cancelling 29 minutes before the start refunds 100%.", true)]
     [InlineData(29, "Cancelling 29 minutes before the start refunds 50% of the eligible amount collected.", false)]
@@ -261,7 +263,8 @@ public sealed class KnowledgeChatPolicyFactsTests
         await using var host = await Start("driver", transport);
         var conversation = await host.OpenConversation();
 
-        var first = await Data(await host.PostChat(conversation, "Hủy trước 20 phút được hoàn bao nhiêu?", 0));
+        // Mixed facility/voluntary scopes deliberately remain LLM; a single tier now answers locally.
+        var first = await Data(await host.PostChat(conversation, "Tôi tự hủy trước 20 phút, còn nếu bãi không phục vụ được thì sao?", 0));
         var second = await Data(await host.PostChat(conversation, "Còn 40 phút thì sao?", first.GetProperty("revision").GetInt64()));
 
         Assert.Equal("ai", second.GetProperty("answer").GetProperty("mode").GetString());
