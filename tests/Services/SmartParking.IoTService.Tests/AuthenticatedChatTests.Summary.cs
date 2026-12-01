@@ -47,7 +47,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Hãy tóm tắt nội dung hội thoại này.", "đặt chỗ", "loại xe")]
     public async Task SummaryDescribesScopedTopicsWithoutCallingProvider(string message, string booking, string vehicle)
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         f.Corpus.Value = PartAFaqTests.Corpus();
         f.EnableProvider();
         var id = await f.Conversation();
@@ -73,7 +73,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task SummaryOmitsSecretsAndForeignAccountAndResetHistory()
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         var id = await f.Conversation();
         var route = $"/api/assistant/conversations/{id}/messages";
         await f.Data(await f.Post(route, new { clientMessageId = Guid.NewGuid(), expectedRevision = 0,

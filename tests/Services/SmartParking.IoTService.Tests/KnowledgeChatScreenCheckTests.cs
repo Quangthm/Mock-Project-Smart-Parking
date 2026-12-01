@@ -12,7 +12,7 @@ namespace SmartParking.IoTService.Tests;
 public sealed class KnowledgeChatScreenCheckTests
 {
     private const string VehicleQuestion = "Which vehicle types does SmartPark support?";
-    private static readonly string[] SourceIds = ["vehicle-guide", "booking-guide", "discovery-guide"];
+    private static readonly string[] SourceIds = ["vehicle-guide", "discovery-guide", "support-guide"];
     private static readonly Type Resources = typeof(GuestHandlers).Assembly
         .GetType("SmartParking.IoTService.Application.Assistant.Navigation.AssistantPromptResources", throwOnError: true)!;
     private static readonly Func<string, string, string?> WrongScreen = Resources
@@ -201,7 +201,7 @@ public sealed class KnowledgeChatScreenCheckTests
         var instructions = (string)Resources.GetProperty("Instructions", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         Assert.Contains("pick the single tier whose range contains that value", instructions);
         Assert.Contains("“under X” excludes X", instructions);
-        Assert.Contains("facts given in a follow-up add to the earlier question", instructions);
+        Assert.Contains("Do not infer earlier questions, answers or facts from conversation history", instructions);
     }
 
     // SPARK-273 TH item 5: multi-part answers, amount and default qualifiers, a self-service screen on refusal.

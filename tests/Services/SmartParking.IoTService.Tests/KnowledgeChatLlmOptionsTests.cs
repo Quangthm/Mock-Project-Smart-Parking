@@ -19,7 +19,7 @@ public sealed class KnowledgeChatLlmOptionsTests
     private const string VehicleQuestion = "Which vehicle types does SmartPark support?";
     private const string ProviderReply = "Synthetic guidance based on the published articles.";
     private const string SensitiveVi = "Vui lòng không gửi thông tin cá nhân hoặc mã bí mật. Hãy hỏi về SmartPark mà không kèm thông tin đó.";
-    private static readonly string[] SourceIds = ["vehicle-guide", "booking-guide", "discovery-guide"];
+    private static readonly string[] SourceIds = ["vehicle-guide", "discovery-guide", "support-guide"];
     private static readonly Func<string, string?, bool, string?> RestrictedIntent = typeof(GuestHandlers).Assembly
         .GetType("SmartParking.IoTService.Application.Assistant.Guest.GuestIntents", throwOnError: true)!
         .GetMethod("RestrictedIntent", BindingFlags.Static | BindingFlags.NonPublic)!
@@ -119,7 +119,7 @@ public sealed class KnowledgeChatLlmOptionsTests
             ? new GuestAnswerFactory(transport)
             : new GuestAnswerFactory(transport, faqLlm: new FaqLlmOptions { ThinkingLevel = configured });
         var request = new KnowledgeChatRequest("Q", "en", "guest", "Use Knowledge.", "## [common]",
-            [new("vehicle-guide", "v", "Vehicles", "Cars."), new("booking-guide", "v", "Booking", "Book."),
+            [new("vehicle-guide", "v", "Vehicles", "Cars."), new("support-guide", "v", "Support", "Help."),
                 new("discovery-guide", "v", "Discovery", "Find.")], []);
 
         await factory.CreateKnowledgeChat(request, new("v", "f", []), _ => throw new InvalidOperationException())
@@ -159,6 +159,12 @@ public sealed class KnowledgeChatLlmOptionsTests
 
         var answer = await Ask(host, role, question);
 
+        if (question == "đặt trước tối đa 7 ngày")
+        {
+            AssistantContainmentAssertions.Check(answer, "vi");
+            Assert.Empty(calls);
+            return;
+        }
         // SPARK-273 TJ: a 503 is retried once on the same candidate before the fallback.
         Assert.Equal(2, calls.Count);
         var content = answer.GetProperty("content").GetString()!;

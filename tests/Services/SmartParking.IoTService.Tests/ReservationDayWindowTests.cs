@@ -10,7 +10,7 @@ public sealed class ReservationDayWindowTests
     [InlineData("2032-02-28T12:00:00Z", "2032-02-29", "2032-02-28T17:00:00Z", "2032-02-29T17:00:00Z")]
     public void TomorrowUsesInjectedClockAndExplicitVietnamZone(string now, string date, string from, string to)
     {
-        var clock = new AuthenticatedChatTests.Clock { Now = DateTimeOffset.Parse(now) };
+        var clock = new AuthenticatedChatClock { Now = DateTimeOffset.Parse(now) };
         var window = ReservationDayWindow.Tomorrow(clock, TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh"));
         Assert.Equal(DateOnly.Parse(date), window.LocalDate);
         Assert.Equal(DateTimeOffset.Parse(from), window.From);

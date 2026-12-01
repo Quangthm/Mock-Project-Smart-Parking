@@ -10,7 +10,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("D03", "Sao chưa thấy mail xác nhận sau khi book chỗ gửi xe?", "notification-guide", "kiểm tra trạng thái", "answered", 0)]
     [InlineData("D04", "Coi giá tiền bãi này ngay với hướng dẫn hủy lịch đặt đi", "", "yêu cầu nào trước", "clarification", 0)]
     [InlineData("D05", "Cho mình coi danh sách xe đã đăng ký ở mô?", "", "My Vehicles", "answered", 0)]
-    [InlineData("D06", "Bãi gần tôi còn chỗ không?", "", "chưa xác nhận", "clarification", 0)]
+    [InlineData("D06", "Bãi gần tôi còn chỗ không?", "", "Dùng vị trí hiện tại", "clarification", 0)]
     [InlineData("D07", "đến bãi trễ", "", "điều khoản", "clarification", 0)]
     [InlineData("D08", "Gửi xe muộn thì sao?", "", "hay đỗ xe quá giờ", "clarification", 0)]
     [InlineData("D09", "đỗ xe quá giờ", "payment-guide", "có thể phát sinh phí", "answered", 0)]
@@ -63,7 +63,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("G28", "Tôi có thể tạo một lượt đặt chỗ ngay trong chatbot không?", "", "Chat không tạo đặt chỗ", "answered", 0)]
     public async Task BrowserSmokeReplyRetest(string caseId, string message, string article, string marker, string outcome, int points)
     {
-        await using var f = await Fixture.Create(measure: true, publicFaq: true);
+        await using var f = await AuthenticatedChatFixture.Create(measure: true, publicFaq: true);
         f.Corpus.Value = await RoutingPublication();
         var reply = caseId.StartsWith('G')
             ? await f.Data(await f.Post("/api/assistant/guest/messages",
@@ -71,6 +71,7 @@ public sealed partial class AuthenticatedChatTests
             : (await f.Data(await f.Post($"/api/assistant/conversations/{await f.Conversation()}/messages",
                 new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message }))).GetProperty("answer");
 
+        if (article == "booking-guide") { AssistantContainmentAssertions.Check(reply, Application.Assistant.Guest.AnswerLanguage.Detect(message)); Assert.Empty(f.Answers.Inputs); return; }
         var content = reply.GetProperty("content").GetString()!;
         Assert.Equal(outcome, reply.GetProperty("outcome").GetString());
         Assert.Contains(marker, content, StringComparison.OrdinalIgnoreCase);

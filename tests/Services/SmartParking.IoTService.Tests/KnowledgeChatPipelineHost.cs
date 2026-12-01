@@ -29,7 +29,7 @@ internal sealed class KnowledgeChatPipelineHost : IAsyncDisposable
     private const string Issuer = "synthetic-user";
     private const string Audience = "synthetic-assistant";
     private readonly RSA key = RSA.Create(2048);
-    private readonly AuthenticatedChatTests.Clock clock = new();
+    private readonly AuthenticatedChatClock clock = new();
     private WebApplication? app;
     private HttpClient? client;
 
@@ -97,7 +97,11 @@ internal sealed class KnowledgeChatPipelineHost : IAsyncDisposable
                     services.AddSingleton(llm ?? new FaqLlmOptions { AttemptTimeout = attemptTimeout!.Value });
                 UseTransport(services, "assistant-generation", provider);
                 if (ownerRead is not null)
+                {
                     UseTransport(services, "assistant-user-read", ownerRead);
+                    UseTransport(services, "assistant-operations-read", ownerRead);
+                    UseTransport(services, "assistant-parking-search", ownerRead);
+                }
             });
             await host.app.StartAsync();
             host.client = host.app.GetTestClient();
@@ -142,9 +146,9 @@ internal sealed class KnowledgeChatPipelineHost : IAsyncDisposable
         return client!.SendAsync(request);
     }
 
-    internal Task<HttpResponseMessage> PostChat(Guid conversation, string message, long revision, Guid? request = null) =>
+    internal Task<HttpResponseMessage> PostChat(Guid conversation, string message, long revision, Guid? request = null, SearchOrigin? origin = null) =>
         client!.PostAsJsonAsync($"{Conversations}/{conversation}/messages",
-            new { clientMessageId = request ?? Guid.NewGuid(), expectedRevision = revision, message });
+            new { clientMessageId = request ?? Guid.NewGuid(), expectedRevision = revision, message, origin });
 
     internal Task<HttpResponseMessage> Get(string route) => client!.GetAsync(route);
 

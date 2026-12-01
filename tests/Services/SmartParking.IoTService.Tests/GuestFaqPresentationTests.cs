@@ -102,7 +102,7 @@ public sealed class GuestFaqPresentationTests
     [InlineData("gemini", "unavailable", "knowledge")]
     [InlineData("gemini", "missing-example", "knowledge")]
     [InlineData("gemini", "formatted", "ai")]
-    public async Task QaBookingQuestionRetainsThreeReasonsAndAHypotheticalExample(string? provider, string? fixture, string expectedMode)
+    public async Task OutdatedBookingPresentationIsContainedForEveryProviderOutcome(string? provider, string? fixture, string expectedMode)
     {
         const string formattedReply = "1. Loại xe: Ví dụ, nếu đi ô tô thì bãi chỉ hỗ trợ xe máy không phù hợp.\n2. Thời gian: Chọn giờ bao trọn lượt đỗ.\n3. Bãi đỗ: Chế độ đặt quyết định phạm vi giữ chỗ.";
         var providerReply = fixture switch
@@ -117,59 +117,26 @@ public sealed class GuestFaqPresentationTests
 
         var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), QaBookingQuestion, "auto"), default);
 
-        Assert.Equal(expectedMode, reply.Mode);
-        Assert.Equal("answered", reply.Outcome);
+        AssistantContainmentAssertions.Check(reply, "vi");
+        Assert.NotEqual(expectedMode, reply.Mode);
         Assert.Equal("vi", reply.ReplyLocale);
-        var source = Assert.Single(reply.Sources);
-        Assert.Equal("booking-guide", source.ArticleId);
-        Assert.Equal("0.4.1", source.Version);
-        Assert.Empty(reply.Cards);
-        Assert.Empty(reply.Actions);
-        Assert.Collection(reply.Content.Split('\n'),
-            line => { Assert.StartsWith("1. Loại xe:", line); Assert.Contains("Ví dụ, nếu", line); },
-            line => Assert.StartsWith("2. Thời gian:", line),
-            line => Assert.StartsWith("3. Bãi đỗ:", line));
-        if (provider is null || fixture == "unavailable")
-        {
-            Assert.Empty(transport.Inputs);
-        }
-        else
-        {
-            var input = Assert.Single(transport.Inputs);
-            var question = input.GetProperty("question").GetString()!;
-            Assert.Equal("Vì sao tài xế cần kiểm tra loại xe, thời gian và thông tin bãi trước khi đặt chỗ?", question);
-            var instructions = Assert.Single(transport.Instructions);
-            Assert.Contains("đúng 3 ý ngắn", instructions);
-            Assert.Contains("ví dụ giả định", instructions);
-            Assert.DoesNotContain(QaBookingQuestion, question);
-        }
-
-        if (expectedMode == "knowledge")
-        {
-            Assert.Contains("được tính riêng", reply.Content);
-            Assert.Contains("bao trọn khoảng", reply.Content);
-            Assert.Contains("quyết định phạm vi", reply.Content);
-        }
+        Assert.Empty(transport.Inputs);
     }
 
     [Fact]
-    public async Task ApprovedNumericPolicyComposesWithPresentationRequest()
+    public async Task OutdatedBookingPolicyPresentationIsContained()
     {
         using var transport = new PartAProviderTransport();
         var handler = CreateHandler(transport, "gemini");
         var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(),
             "Đặt chỗ tối thiểu 15 phút đúng không? Tóm tắt thành 3 ý ngắn.", "auto"), default);
 
-        Assert.Equal("answered", reply.Outcome);
-        Assert.Equal("booking-guide", Assert.Single(reply.Sources).ArticleId);
-        var question = Assert.Single(transport.Inputs).GetProperty("question").GetString()!;
-        Assert.StartsWith("Thời lượng đặt chỗ tối thiểu mặc định", question);
-        Assert.Contains("3 ý ngắn", Assert.Single(transport.Instructions));
-        Assert.DoesNotContain("15 phút", question);
+        AssistantContainmentAssertions.Check(reply, "vi");
+        Assert.Empty(transport.Inputs);
     }
 
     [Fact]
-    public async Task BookingFallbackLabelsVietnameseOnlyPublication()
+    public async Task OutdatedVietnameseBookingPublicationIsContainedInEnglish()
     {
         using var transport = new PartAProviderTransport();
         var publication = PartAFaqTests.Corpus();
@@ -179,9 +146,7 @@ public sealed class GuestFaqPresentationTests
         var handler = CreateHandler(transport, publication: publication with { Articles = articles });
         var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), QaBookingQuestion, "en"), default);
 
-        Assert.Equal("knowledge", reply.Mode);
-        Assert.StartsWith("The answer is currently available in Vietnamese only.\n\n1. Loại xe:", reply.Content);
-        Assert.Equal("vi", Assert.Single(reply.Sources).Locale);
+        AssistantContainmentAssertions.Check(reply, "en");
         Assert.Empty(transport.Inputs);
     }
 

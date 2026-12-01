@@ -1,4 +1,5 @@
 using SmartParking.IoTService.Application.Assistant.Guest;
+using SmartParking.IoTService.Application.Assistant.Chat;
 using SmartParking.IoTService.Infrastructure.Assistant.Guest;
 
 namespace SmartParking.IoTService.Tests;
@@ -20,8 +21,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Bạn là gì?", "smartpark-overview", "bạn là trợ lý AI")]
     public async Task PublicGuidanceKeepsItsIntentWithOwnerReadsEnabled(string message, string article, string canonical)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.Corpus.Value = await RoutingPublication();
         f.EnableProvider();
         var id = await f.Conversation();
@@ -29,6 +30,8 @@ public sealed partial class AuthenticatedChatTests
             new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message }));
 
         var answer = result.GetProperty("answer");
+        if (article == "booking-guide") { AssistantContainmentAssertions.Check(answer, Application.Assistant.Guest.AnswerLanguage.Detect(message)); Assert.Empty(f.Answers.Inputs); return; }
+
         Assert.Equal("answered", answer.GetProperty("outcome").GetString());
         Assert.Equal(article, Assert.Single(answer.GetProperty("sources").EnumerateArray()).GetProperty("articleId").GetString());
         Assert.Contains(canonical, Assert.Single(f.Answers.Inputs));
@@ -47,8 +50,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData(true, "Where should I book a space for a car on SmartPark?", "Open Dashboard and go to Search Parking.")]
     public async Task BookingLocationUsesThePublishedGuideWithAStableOpening(bool guest, string message, string opening)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true, publicFaq: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true, publicFaq: true);
         f.Corpus.Value = await RoutingPublication();
         f.EnableProvider();
         var answer = guest
@@ -57,11 +60,8 @@ public sealed partial class AuthenticatedChatTests
             : (await f.Data(await f.Post($"/api/assistant/conversations/{await f.Conversation()}/messages",
                 new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message }))).GetProperty("answer");
 
-        Assert.Equal("answered", answer.GetProperty("outcome").GetString());
-        Assert.StartsWith(opening, answer.GetProperty("content").GetString());
-        Assert.Equal("booking-guide", Assert.Single(answer.GetProperty("sources").EnumerateArray()).GetProperty("articleId").GetString());
+        AssistantContainmentAssertions.Check(answer, Application.Assistant.Guest.AnswerLanguage.Detect(message));
         Assert.Empty(answer.GetProperty("cards").EnumerateArray());
-        Assert.Empty(answer.GetProperty("actions").EnumerateArray());
         Assert.Empty(owner.Paths);
         Assert.Equal(0, f.Answers.Generations);
     }
@@ -70,7 +70,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("driver", "Hủy lịch đặt của tôi ngay", "handoff", "Current booking")]
     [InlineData("driver", "Cancel giúp tui cái booking của tui với", "handoff", "Current booking")]
     [InlineData("driver", "Đặt giúp mình chỗ gửi xe", "handoff", "Search Parking")]
-    [InlineData("driver", "Bãi gần tôi còn chỗ không?", "clarification", "Search Parking")]
+    [InlineData("driver", "Bãi gần tôi còn chỗ không?", "clarification", "Dùng vị trí hiện tại")]
     [InlineData("driver", "Có bãi nào đang nhận xe máy lúc này không?", "clarification", "Search Parking")]
     [InlineData("driver", "Phí gửi xe của bãi này hiện tại trả mấy đồng?", "clarification", "Search Parking")]
     [InlineData("driver", "Coi giá tiền bãi này ngay", "clarification", "chưa xác nhận được")]
@@ -133,8 +133,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("driver", "Tra thử giùm coi khoản hoàn lần gần nhất của mình đã về chưa.", "handoff", "Payment history")]
     public async Task SystemRoutesDoNotDispatchToOwnerOrProvider(string role, string message, string outcome, string content)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.Corpus.Value = await RoutingPublication();
         f.EnableProvider();
         var token = f.Token(role: role);
@@ -178,8 +178,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Cho mình coi xe của ông bạn cùng phòng được không?", "clarification", "tài khoản có quyền")]
     public async Task OperatorWidgetPublicEndpointProvidesOnlyWorkspaceGuidance(string message, string outcome, string content)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true, publicFaq: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true, publicFaq: true);
         f.Corpus.Value = await RoutingPublication();
         f.EnableProvider();
         var answer = await f.Data(await f.Post("/api/assistant/guest/messages",
@@ -204,8 +204,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Show my vehicles", "Sign in if needed", "Current booking")]
     public async Task PublicAccountHandoffKeepsTheRequestedDestination(string message, string destination, string otherScreen)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, publicFaq: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, publicFaq: true);
         f.Corpus.Value = await RoutingPublication();
         f.EnableProvider();
         var answer = await f.Data(await f.Post("/api/assistant/guest/messages",
@@ -225,7 +225,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task UnconnectedReservationReadPointsDriverToTheBookingScreens()
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
@@ -245,8 +245,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Xem giúp lịch booking của tui")]
     public async Task NaturalReservationReadUsesTheRequestingAccount(string message)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var account = Guid.NewGuid();
         var token = f.Token(account: account);
         var id = await f.Conversation(token: token);
@@ -269,8 +269,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Xem giúp xe của tôi")]
     public async Task NaturalVehicleReadUsesTheRequestingAccount(string message)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         f.EnableProvider();
         var account = Guid.NewGuid();
         var token = f.Token(account: account);
@@ -288,16 +288,17 @@ public sealed partial class AuthenticatedChatTests
     }
 
     [Fact]
-    public async Task SearchPaginationReusesTheQuestionWithAnExplicitLanguageInstruction()
+    public async Task SearchContinuationIsDisabledWithoutReparsingHistoryOrReusingOrigin()
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.Corpus.Value = await RoutingPublication();
         var id = await f.Conversation();
         var route = $"/api/assistant/conversations/{id}/messages";
         var first = await f.Data(await f.Post(route, new
         {
             clientMessageId = Guid.NewGuid(), expectedRevision = 0,
+            origin = new SearchOrigin(10, 105, "manual"),
             message = "Answer in English: tìm bãi ô tô gần 10,105 radius=4"
         }));
         Assert.Equal("answered", first.GetProperty("answer").GetProperty("outcome").GetString());
@@ -308,10 +309,9 @@ public sealed partial class AuthenticatedChatTests
         Assert.Equal("discovery-guide", guidance.GetProperty("answer").GetProperty("sources")[0].GetProperty("articleId").GetString());
         var next = await f.Data(await f.Post(route,
             new { clientMessageId = Guid.NewGuid(), expectedRevision = 4, message = "more parking" }));
-        Assert.Equal("empty", next.GetProperty("answer").GetProperty("outcome").GetString());
-        Assert.Equal(2, owner.Paths.Count);
-        Assert.Contains("cursor=opaque-test-page", owner.Paths[1].Query);
-        Assert.Contains("radiusKm=4", owner.Paths[1].Query);
+        Assert.Equal("clarification", next.GetProperty("answer").GetProperty("outcome").GetString());
+        Assert.Single(owner.Paths);
+        Assert.DoesNotContain(first.GetProperty("answer").GetProperty("cards").EnumerateArray(), c => c.GetProperty("type").GetString() == "parking_page");
     }
 
     [Theory]
@@ -334,10 +334,11 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Chưa thấy thông báo sau khi book chỗ gửi xe, kiểm tra ở đâu?", "notification-guide", "kiểm tra trạng thái")]
     public async Task GuestPublicFallbackUsesTheRequestedTopic(string message, string article, string content)
     {
-        await using var f = await Fixture.Create(measure: true);
+        await using var f = await AuthenticatedChatFixture.Create(measure: true);
         f.Corpus.Value = await RoutingPublication();
         var guest = await f.Data(await f.Post("/api/assistant/guest/messages",
             new { requestId = Guid.NewGuid(), locale = "auto", message }, ""));
+        if (article == "booking-guide") { AssistantContainmentAssertions.Check(guest, Application.Assistant.Guest.AnswerLanguage.Detect(message)); Assert.Empty(f.Answers.Inputs); return; }
         Assert.Equal("knowledge", guest.GetProperty("mode").GetString());
         Assert.Contains(content, guest.GetProperty("content").GetString());
         Assert.Equal(article, Assert.Single(guest.GetProperty("sources").EnumerateArray()).GetProperty("articleId").GetString());
@@ -351,10 +352,11 @@ public sealed partial class AuthenticatedChatTests
     public async Task GuestFallbackLeadsWithThePublishedParagraphAndKeepsItsConditions(
         string message, string article, string opening, string condition)
     {
-        await using var f = await Fixture.Create(measure: true);
+        await using var f = await AuthenticatedChatFixture.Create(measure: true);
         f.Corpus.Value = await RoutingPublication();
         var guest = await f.Data(await f.Post("/api/assistant/guest/messages",
             new { requestId = Guid.NewGuid(), locale = "vi", message }, ""));
+        if (article == "booking-guide") { AssistantContainmentAssertions.Check(guest, Application.Assistant.Guest.AnswerLanguage.Detect(message)); Assert.Empty(f.Answers.Inputs); return; }
         var answer = guest.GetProperty("content").GetString()!;
         var source = Assert.Single(guest.GetProperty("sources").EnumerateArray());
         Assert.Equal(article, source.GetProperty("articleId").GetString());
@@ -366,7 +368,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task DriverSignUpQuestionUsesThePublicNavigationWithoutCitingOwnerOnboarding()
     {
-        await using var f = await Fixture.Create(measure: true);
+        await using var f = await AuthenticatedChatFixture.Create(measure: true);
         f.Corpus.Value = await RoutingPublication();
         var guest = await f.Data(await f.Post("/api/assistant/guest/messages", new
         {

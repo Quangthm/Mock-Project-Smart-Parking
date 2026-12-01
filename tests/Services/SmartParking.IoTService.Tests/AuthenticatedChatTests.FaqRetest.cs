@@ -19,8 +19,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Đến bãi rồi nhưng mã QR không quét được thì làm gì?", "walk-in-and-entry-guide", "nhờ Operator kiểm tra")]
     public async Task FocusedFaqReturnsTheSamePublishedGuidanceForGuestAndDriver(string message, string article, string condition)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, measure: true, publicFaq: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, measure: true, publicFaq: true);
         f.Corpus.Value = await RoutingPublication();
 
         var guest = await f.Data(await f.Post("/api/assistant/guest/messages",
@@ -30,6 +30,7 @@ public sealed partial class AuthenticatedChatTests
 
         foreach (var reply in new[] { guest, chat.GetProperty("answer") })
         {
+            if (article == "booking-guide") { AssistantContainmentAssertions.Check(reply, Application.Assistant.Guest.AnswerLanguage.Detect(message)); continue; }
             Assert.Equal("knowledge", reply.GetProperty("mode").GetString());
             Assert.Equal("answered", reply.GetProperty("outcome").GetString());
             Assert.Contains(condition, reply.GetProperty("content").GetString());
@@ -44,8 +45,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("How can I see my upcoming reservations?")]
     public async Task UpcomingReservationNavigationDoesNotReadOrDispatch(string message)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         f.Corpus.Value = await RoutingPublication();
         f.EnableProvider();
         var response = await f.Data(await f.Post($"/api/assistant/conversations/{await f.Conversation()}/messages",
@@ -67,7 +68,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("My concert spot differs from the one I chose. What now?")]
     public async Task FocusedFaqDoesNotDispatchUnrelatedTopics(string message)
     {
-        await using var f = await Fixture.Create(publicFaq: true);
+        await using var f = await AuthenticatedChatFixture.Create(publicFaq: true);
         f.Corpus.Value = await RoutingPublication();
         f.EnableProvider();
 

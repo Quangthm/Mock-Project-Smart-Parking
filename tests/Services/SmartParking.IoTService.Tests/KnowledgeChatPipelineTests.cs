@@ -13,7 +13,7 @@ public sealed class KnowledgeChatPipelineTests
 {
     private const string VehicleQuestion = "Which vehicle types does SmartPark support?";
     private const string ProviderReply = "Synthetic guidance based on the published articles.";
-    private static readonly string[] SourceIds = ["vehicle-guide", "booking-guide", "discovery-guide"];
+    private static readonly string[] SourceIds = ["vehicle-guide", "discovery-guide", "support-guide"];
     private static readonly TimeSpan TestDeadline = TimeSpan.FromSeconds(10);
 
     [Theory]
@@ -39,7 +39,7 @@ public sealed class KnowledgeChatPipelineTests
         Assert.Contains("Chat không thực hiện thao tác ghi", navigation);
         Assert.Contains(screen, navigation);
         Assert.Empty(payload.GetProperty("history").EnumerateArray());
-        Assert.Equal(host.Knowledge.Articles.Select(article => article.Id),
+        Assert.Equal(host.Knowledge.Articles.Where(article => article.Id != "booking-guide").Select(article => article.Id),
             payload.GetProperty("sources").EnumerateArray().Select(source => source.GetProperty("id").GetString()));
 
         Assert.Equal("ai", answer.GetProperty("mode").GetString());
@@ -78,7 +78,7 @@ public sealed class KnowledgeChatPipelineTests
     }
 
     [Fact]
-    public async Task DriverFollowupSendsLatestSixCompletedTurnsInChronologicalOrder()
+    public async Task DriverFollowupKeepsAllCompletedTurnsLocal()
     {
         var calls = new ConcurrentQueue<JsonElement>();
         using var transport = Provider(calls);
@@ -101,8 +101,9 @@ public sealed class KnowledgeChatPipelineTests
         var last = calls.Last();
         Assert.Equal(followup, last.GetProperty("question").GetString());
         var history = last.GetProperty("history").EnumerateArray().ToArray();
-        Assert.Equal(questions[^6..], history.Select(turn => turn.GetProperty("question").GetString()));
-        Assert.All(history, turn => Assert.Equal(ProviderReply, turn.GetProperty("answer").GetString()));
+        Assert.Empty(history);
+        Assert.All(questions, question => Assert.DoesNotContain(question, last.GetRawText()));
+        Assert.DoesNotContain(ProviderReply, last.GetRawText());
     }
 
     [Fact]
@@ -126,10 +127,8 @@ public sealed class KnowledgeChatPipelineTests
 
         var payload = Assert.Single(calls);
         var history = payload.GetProperty("history").EnumerateArray().ToArray();
-        Assert.Equal(new[] { turns[4].Question, turns[3].Question, turns[0].Question },
-            history.Select(turn => turn.GetProperty("question").GetString()));
-        Assert.InRange(history.Sum(turn =>
-            turn.GetProperty("question").GetString()!.Length + turn.GetProperty("answer").GetString()!.Length), 1, 12000);
+        Assert.Empty(history);
+        Assert.All(turns, turn => Assert.DoesNotContain(turn.Question, payload.GetRawText()));
         Assert.DoesNotContain("synthetic-legacy-secret", payload.GetRawText());
         Assert.DoesNotContain("482913", payload.GetRawText());
     }

@@ -13,7 +13,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Nếu khách tự hủy đặt chỗ đỗ xe trước giờ bắt đầu 1560 giây thì được hoàn bao nhiêu phần trăm?", 96)]
     public async Task VoluntaryCancellationUsesTheThresholdsFromTheActivePublication(string question, int expectedRate)
     {
-        await using var fixture = await Fixture.Create(publicFaq: true);
+        await using var fixture = await AuthenticatedChatFixture.Create(publicFaq: true);
         const string basis = "Mức hoàn tính trên số tiền đủ điều kiện đã thực thu. Điều khoản của từng đơn quyết định khoản hoàn cụ thể.";
         var body = """
             #### [booking-refund] Khung hoàn tiền
@@ -38,7 +38,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ParkingContextDoesNotTurnAUtilityBillIntoAParkingPayment()
     {
-        await using var fixture = await Fixture.Create(publicFaq: true);
+        await using var fixture = await AuthenticatedChatFixture.Create(publicFaq: true);
         fixture.Corpus.Value = await RoutingPublication();
         var result = await fixture.Data(await fixture.Post("/api/assistant/guest/messages", new
         {

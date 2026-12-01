@@ -46,6 +46,12 @@ public sealed class PartAFaqTests
 
         var reply = await fixture.Handler.Handle(new GuestMessage(Guid.NewGuid(), question, "auto"), default);
 
+        if (article == "booking-guide")
+        {
+            AssistantContainmentAssertions.Check(reply, AnswerLanguage.Detect(question));
+            Assert.Equal(0, fixture.Answers.Generations);
+            return;
+        }
         var source = Assert.Single(reply.Sources);
         Assert.Equal(article, source.ArticleId);
         Assert.Equal("0.4.1", source.Version);
@@ -111,6 +117,7 @@ public sealed class PartAFaqTests
 
         var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), question, "vi"), default);
 
+        if (article == "booking-guide") { AssistantContainmentAssertions.Check(reply, "vi"); return; }
         Assert.Equal("knowledge", reply.Mode);
         Assert.Equal(article, Assert.Single(reply.Sources).ArticleId);
         Assert.Contains(condition, reply.Content);
@@ -136,6 +143,12 @@ public sealed class PartAFaqTests
         var handler = new GuestHandlers(f.Store, f.Corpus, generator, factory, new(true));
         // An explicit instruction also overrides a conflicting client locale.
         var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), question, locale == "en" ? "vi" : "auto"), default);
+        if (source == "booking-guide")
+        {
+            AssistantContainmentAssertions.Check(reply, locale);
+            Assert.Empty(transport.Inputs);
+            return;
+        }
         var sent = Assert.Single(transport.Inputs);
         Assert.Equal(locale, sent.GetProperty("answerLanguage").GetString());
         Assert.Equal(source == "vehicle-guide" ? "vi" : locale, sent.GetProperty("sourceLanguage").GetString());
@@ -220,6 +233,12 @@ public sealed class PartAFaqTests
         f.Corpus.Value = Corpus();
         f.EnableProvider("gemini");
         var reply = await f.Handler.Handle(new GuestMessage(Guid.NewGuid(), question, "auto"), default);
+        if (articleId == "booking-guide")
+        {
+            AssistantContainmentAssertions.Check(reply, locale);
+            Assert.Equal(0, f.Answers.Generations);
+            return;
+        }
         Assert.Equal("answered", reply.Outcome);
         Assert.Equal(articleId, Assert.Single(reply.Sources).ArticleId);
         Assert.Equal(locale, reply.ReplyLocale);
@@ -302,7 +321,7 @@ public sealed class PartAFaqTests
     }
 
     [Fact]
-    public async Task NoModelBookingFallbackNumbersPublishedStepsAndPreservesAllConditions()
+    public async Task NoModelBookingFallbackContainsOutdatedGuidance()
     {
         var f = new GuestFaqTests.Fixture(); f.Corpus.Value = Corpus();
         var factory = new GuestAnswerFactory();
@@ -310,15 +329,8 @@ public sealed class PartAFaqTests
             TimeProvider.System, NullLogger<ManagedDemoGenerator>.Instance);
         var handler = new GuestHandlers(f.Store, f.Corpus, generator, factory, new(true));
         var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), "Hướng dẫn tôi các bước đặt chỗ trên SmartPark.", "auto"), default);
-        Assert.Equal("knowledge", reply.Mode);
-        Assert.Equal("booking-guide", Assert.Single(reply.Sources).ArticleId);
-        Assert.Contains("1. đăng nhập.", reply.Content);
-        Assert.Contains("2. chọn loại xe cần gửi.", reply.Content);
-        Assert.Contains("7. xác nhận trên form.", reply.Content);
-        var article = f.Corpus.Value!.Articles.Single(a => a.Id == "booking-guide");
-        Assert.EndsWith(article.Vi[article.Vi.IndexOf("\n\n", StringComparison.Ordinal)..], reply.Content);
-        Assert.Equal(article.Vi, reply.Sources[0].Excerpt);
-        Assert.Empty(reply.Actions);
+        AssistantContainmentAssertions.Check(reply, "vi");
+        Assert.Equal(0, f.Answers.Generations);
     }
 
     [Theory]

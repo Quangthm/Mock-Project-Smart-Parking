@@ -34,6 +34,12 @@ public sealed class BilingualFallbackTests
         var question = id == "vehicle-guide" ? "Which vehicle types does SmartPark support?" : "How do I book on SmartPark step by step?";
         var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(),
             (locale == "en" ? "Please answer in English: " : "Please answer in Vietnamese: ") + question, "auto"), default);
+        if (id == "booking-guide")
+        {
+            AssistantContainmentAssertions.Check(reply, locale);
+            Assert.Empty(transport.Inputs);
+            return;
+        }
         Assert.Equal("knowledge", reply.Mode);
         Assert.Equal("answered", reply.Outcome);
         Assert.Equal(locale, reply.ReplyLocale);

@@ -10,8 +10,8 @@ namespace SmartParking.IoTService.Tests;
 [Collection("Assistant PostgreSQL fixture")]
 public sealed partial class AuthenticatedChatTests
 {
-    private const string CrashDirectoryVariable = "SMARTPARK_TEST_ASSISTANT_CRASH_DIR";
-    private sealed record PendingChat(Guid Account, Guid User, Guid Conversation, Guid Message);
+    internal const string CrashDirectoryVariable = "SMARTPARK_TEST_ASSISTANT_CRASH_DIR";
+
 
     [AssistantPostgresFact]
     [Trait("Category", "AssistantPostgres")]
@@ -28,7 +28,7 @@ public sealed partial class AuthenticatedChatTests
             expireProbe.Parameters.AddWithValue(startupProbe);
             Assert.Equal(1, await expireProbe.ExecuteNonQueryAsync(ct));
         }
-        await using var host = await Fixture.Create(chatStore: store);
+        await using var host = await AuthenticatedChatFixture.Create(chatStore: store);
         // Ensure startup purge is finished before expiring the rows whose pre-purge state we assert.
         while ((await CountRows(startupProbe))[0] != 0)
             await Task.Delay(50, ct);
@@ -163,7 +163,7 @@ public sealed partial class AuthenticatedChatTests
             }
 
             // Wait for startup/periodic recovery rather than allowing GET request lookup to repair the row.
-            await using var restarted = await Fixture.Create(chatStore: store);
+            await using var restarted = await AuthenticatedChatFixture.Create(chatStore: store);
             restarted.EnableProvider();
             while ((await store.Get(new ChatScope(pending.Account, "driver"), pending.Conversation, ct)).Revision == 1)
                 await Task.Delay(200, ct);
@@ -197,7 +197,7 @@ public sealed partial class AuthenticatedChatTests
         Assert.True(Path.IsPathFullyQualified(directory) && Directory.Exists(directory));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await using var database = AssistantPostgresTests.OpenSource();
-        await using var child = await Fixture.Create(chatStore: new AssistantChatStore(database));
+        await using var child = await AuthenticatedChatFixture.Create(chatStore: new AssistantChatStore(database));
         child.EnableProvider();
         child.Answers.Block = true;
         var conversation = await child.Conversation();
@@ -213,12 +213,5 @@ public sealed partial class AuthenticatedChatTests
         Assert.Fail("The parent was expected to kill this process during generation.");
     }
 
-    private sealed class InterruptedChatWorkerFactAttribute : FactAttribute
-    {
-        public InterruptedChatWorkerFactAttribute()
-        {
-            if (Environment.GetEnvironmentVariable(CrashDirectoryVariable) is null)
-                Skip = "Child process for the disposable PostgreSQL crash test.";
-        }
-    }
+
 }

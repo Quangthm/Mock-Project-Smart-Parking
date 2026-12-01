@@ -40,7 +40,7 @@ public sealed partial class AuthenticatedChatTests(ITestOutputHelper output)
         for (var batch = 0; batch < batches; batch++)
         {
             // A fresh host per batch keeps warm-up + samples inside the guest limit of ten per socket IP.
-            await using var fixture = await Fixture.Create(measure: true);
+            await using var fixture = await AuthenticatedChatFixture.Create(measure: true);
             var meter = fixture.Meter;
             await Exercise(warmups, fixture);
             using var listener = new MeterListener();
@@ -67,7 +67,7 @@ public sealed partial class AuthenticatedChatTests(ITestOutputHelper output)
         Assert.DoesNotContain(measurements, value => value.Failed);
         Assert.Empty(invalidOutcomes);
 
-        async Task Exercise(int count, Fixture fixture)
+        async Task Exercise(int count, AuthenticatedChatFixture fixture)
         {
             var targets = new List<(Guid Conversation, Guid Request, string Token)>();
             for (var index = 0; index < count; index++)

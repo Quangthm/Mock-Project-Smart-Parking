@@ -252,7 +252,7 @@ public sealed class KnowledgeChatPolicyFactsTests
     }
 
     [Fact]
-    public async Task AChatFollowUpGetsTheTierOfItsNewLeadTime()
+    public async Task AChatFollowUpCannotBorrowPreviousQuestionForComputedFacts()
     {
         var bodies = new ConcurrentQueue<string>();
         using var transport = Provider(bodies,
@@ -268,7 +268,7 @@ public sealed class KnowledgeChatPolicyFactsTests
         var sent = bodies.ToArray();
         Assert.Equal(2, sent.Length);
         Assert.Contains("50%", Assert.Single(Facts(sent[0])));
-        Assert.Contains("100%", Assert.Single(Facts(sent[1])));
+        Assert.Empty(Facts(sent[1]));
     }
 
     private static object? Invoke(string method, params object?[] arguments) =>

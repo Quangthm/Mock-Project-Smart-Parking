@@ -10,6 +10,30 @@ namespace SmartParking.IoTService.Tests;
 
 public sealed class KnowledgeChatGeneratorTests
 {
+    [Theory]
+    [InlineData("question", "gemini")]
+    [InlineData("revision", "gemini")]
+    [InlineData("problem", "gemini")]
+    [InlineData("facts", "gemini")]
+    [InlineData("question", "openai")]
+    [InlineData("revision", "openai")]
+    public async Task ProviderBoundaryRejectsPrivateCurrentRepairAndComputedContext(string field, string provider)
+    {
+        const string privateValue = "11111111-1111-4111-8111-111111111113 51A-123.45 10.123456,105.654321";
+        using var transport = new KnowledgeChatProviderTransport((_, _) => throw new InvalidOperationException("Private context must never dispatch."));
+        var request = field switch
+        {
+            "revision" => Request with { Revision = new(privateValue, "Rewrite safely") },
+            "problem" => Request with { Revision = new("Safe reply", privateValue) },
+            "facts" => Request with { ComputedFacts = [privateValue] },
+            _ => Request with { Question = privateValue }
+        };
+        var adapter = new GuestAnswerFactory(transport).CreateKnowledgeChat(request, new("synthetic", "synthetic", []),
+            _ => throw new InvalidOperationException("Unexpected fallback."));
+        await Assert.ThrowsAsync<DemoGroundedUnavailableException>(() => adapter.GenerateAsync(provider, "synthetic-model", Secret, "ignored", default));
+        Assert.Null(transport.ClientName);
+    }
+
     private const string Secret = "synthetic-provider-key";
     private const string Jwt = "eyJ-synthetic.header.signature";
     private const string AccountId = "ea3680c2-1204-43fd-a5e7-5e6357bb4fb8";
@@ -83,11 +107,8 @@ public sealed class KnowledgeChatGeneratorTests
             Assert.Equal(Request.AnswerLanguage, payload.GetProperty("answerLanguage").GetString());
             Assert.Equal(Request.Role, payload.GetProperty("role").GetString());
             Assert.Equal(Request.Navigation, payload.GetProperty("navigation").GetString());
-            Assert.Equal(Request.History, payload.GetProperty("history").EnumerateArray().Select(turn =>
-            {
-                Assert.Equal(new[] { "question", "answer" }, Names(turn));
-                return new KnowledgeTurn(turn.GetProperty("question").GetString()!, turn.GetProperty("answer").GetString()!);
-            }).ToArray());
+            Assert.Empty(payload.GetProperty("history").EnumerateArray());
+            Assert.All(Request.History, turn => Assert.DoesNotContain(turn.Question, input));
             Assert.Equal(Request.Articles.Count, payload.GetProperty("sources").GetArrayLength());
             foreach (var (article, index) in Request.Articles.Select((article, index) => (article, index)))
             {

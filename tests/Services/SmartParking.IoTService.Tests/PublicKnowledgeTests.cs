@@ -114,7 +114,7 @@ public sealed class PublicKnowledgeTests(ITestOutputHelper output)
     {
         var directory = Directory.CreateTempSubdirectory("assistant-public-cache-");
         var now = DateTimeOffset.UtcNow;
-        var clock = new AuthenticatedChatTests.Clock { Now = now };
+        var clock = new AuthenticatedChatClock { Now = now };
         var document = Path.Combine(directory.FullName, "smartpark-knowledge.md");
         var manifest = Path.Combine(directory.FullName, "publication.json");
         var markdown = $"""
@@ -366,6 +366,7 @@ public sealed class PublicKnowledgeTests(ITestOutputHelper output)
             foreach (var (question, expected) in paraphrases)
             {
                 var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), question, "auto"), default);
+                if (expected == "booking-guide") { AssistantContainmentAssertions.Check(reply, AnswerLanguage.Detect(question)); continue; }
                 var intent = GuestIntents.Classify(question, knowledge.Articles);
                 var source = reply.Sources.SingleOrDefault()?.ArticleId;
                 var accepted = expected.Split('|');
@@ -400,6 +401,7 @@ public sealed class PublicKnowledgeTests(ITestOutputHelper output)
             })
             {
                 var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), question, "auto"), default);
+                if (articleId == "booking-guide") { AssistantContainmentAssertions.Check(reply, AnswerLanguage.Detect(question)); continue; }
                 var actual = reply.Sources.SingleOrDefault()?.ArticleId;
                 Assert.True(actual == articleId, $"{question}: expected {articleId ?? "no source"}, got {actual ?? "no source"}");
                 Assert.Equal(articleId is null ? "clarification" : "answered", reply.Outcome);
@@ -426,6 +428,7 @@ public sealed class PublicKnowledgeTests(ITestOutputHelper output)
             })
             {
                 var reply = await handler.Handle(new GuestMessage(Guid.NewGuid(), question, "auto"), default);
+                if (articleId == "booking-guide") { AssistantContainmentAssertions.Check(reply, locale); continue; }
                 Assert.True(outcome == reply.Outcome, $"{question}: expected {outcome}, got {reply.Outcome}");
                 Assert.True(locale == reply.ReplyLocale, $"{question}: expected {locale}, got {reply.ReplyLocale}");
                 Assert.False(string.IsNullOrWhiteSpace(reply.Content));

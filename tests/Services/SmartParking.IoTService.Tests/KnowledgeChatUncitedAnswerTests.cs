@@ -72,7 +72,7 @@ public sealed class KnowledgeChatUncitedAnswerTests
     [InlineData("owner", "handoff", OwnerRoute, "business-policies", 1)]
     [InlineData("driver", "answer", DriverRoute, "payment-guide,business-policies", 1)]
     // Uncited content that names no screen of the role is not route guidance.
-    [InlineData("guest", "answer", "SmartPark supports trucks up to 40 tonnes for 5,000 VND per hour.", null, 2)]
+    [InlineData("guest", "answer", "SmartPark supports trucks up to 40 tonnes for 5000 VND per hour.", null, 2)]
     [InlineData("owner", "answer", "Refunds are always 100% for any cancellation.", null, 2)]
     [InlineData("driver", "answer", "Use Menu tài khoản and Settings to change it.", null, 2)]
     // A claimed action is never rewritten.

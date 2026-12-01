@@ -167,7 +167,7 @@ public sealed class KnowledgeChatUnavailableTests
     {
         await using var host = await Start("guest", Provider(new(), "unavailable"), llm: Fast);
 
-        var content = (await Data(await host.PostGuestWith("Làm sao để đặt chỗ gửi xe?", bearer: null)))
+        var content = (await Data(await host.PostGuestWith("SmartPark hỗ trợ những loại xe nào?", bearer: null)))
             .GetProperty("content").GetString()!;
 
         Assert.Contains("Trợ lý đang tạm thời bận", content);
