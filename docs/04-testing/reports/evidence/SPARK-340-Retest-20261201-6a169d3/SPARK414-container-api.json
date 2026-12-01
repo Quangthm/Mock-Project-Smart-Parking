@@ -1,0 +1,66 @@
+{
+  "candidate": "6a169d3985bbd7494c7faf1e8de72ed215124a10",
+  "runtime": "Docker",
+  "paymentContainer": "02d9e837a866aa8ed3741287dfc7bfe6fbec566602f355b960aa951c82a77e1d",
+  "paymentImage": "sha256:ee2f8cbaf6b361b70c8521d8f430ed38f9df2c6e16ba6c09d92afd8d7d7c96f8",
+  "startedAt": "2026-12-01T06:31:40.726Z",
+  "auth": {
+    "login": 200,
+    "jwtSignature": "VALID",
+    "issuerAudienceExpiry": "VALID",
+    "adminCatalogue": 200
+  },
+  "requests": [
+    {
+      "name": "Payment Admin deferred - GET -> 404",
+      "method": "GET",
+      "url": "http://127.0.0.1:59565/api/v1/admin/integrations/payment",
+      "urlVerified": true,
+      "status": 404,
+      "bodyBytes": 0,
+      "contentTypePresent": false,
+      "contentLength": "0",
+      "realAdminAuthorization": true,
+      "assertions": [
+        {
+          "name": "Payment Admin route is unavailable",
+          "skipped": false,
+          "passed": true
+        }
+      ],
+      "result": "PASS"
+    },
+    {
+      "name": "Payment Admin deferred - PUT -> 404",
+      "method": "PUT",
+      "url": "http://127.0.0.1:59565/api/v1/admin/integrations/payment",
+      "urlVerified": true,
+      "status": 404,
+      "bodyBytes": 0,
+      "contentTypePresent": false,
+      "contentLength": "0",
+      "realAdminAuthorization": true,
+      "assertions": [
+        {
+          "name": "Payment Admin route is unavailable",
+          "skipped": false,
+          "passed": true
+        }
+      ],
+      "result": "PASS"
+    }
+  ],
+  "regression": {
+    "status": 404,
+    "contentType": "application/json; charset=utf-8",
+    "bodyBytes": 155,
+    "success": false,
+    "code": "NOT_FOUND",
+    "errorCode": "NOT_FOUND",
+    "result": "PASS"
+  },
+  "collectionSHA256": "97346b553c7032e6f5a794f3e7b3609330dfe653116cbe28cc1a64c477c20f87",
+  "newmanFailures": 0,
+  "result": "PASS",
+  "completedAt": "2026-12-01T06:31:48.167Z"
+}

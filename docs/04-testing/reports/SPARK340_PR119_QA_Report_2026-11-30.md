@@ -1,3 +1,25 @@
+## Retest update — 01/12/2026 (UTC+7)
+
+**Targeted retest PASS; SPARK-414 Fix Verified (proposed closure).** Candidate `6a169d3985bbd7494c7faf1e8de72ed215124a10`, feature PR #119. This update supersedes the historical F01 status for the retested candidate only; the 30/11 report and its outcomes below remain historical. Not a release approval.
+
+| Check | 01/12 result |
+|---|---|
+| Payment Deferred tests + new regression | 40/40 PASS |
+| Payment error-handling suite | 23/23 PASS |
+| Targeted FE Vitest | 9/9 PASS |
+| Rebuild Payment + Frontend containers | 2/2 verified, HTTP 200 |
+| Newman Folder 02 GET/PUT on Docker | 2/2 PASS: HTTP 404, zero bytes, no Content-Type |
+| Other Payment route | 404 JSON NOT_FOUND PASS |
+| Payment UI / Network | Deferred static card, 0/312 matching requests |
+| D05 Empty Tenant / valid site / reset | PASS; exact hint and disabled Evaluate, then SITE and PLATFORM results HTTP 200 |
+| D01–D06 | Verified against updated guide, design, source; D05 runtime PASS |
+
+Original run: 1186 backend PASS, 85 NotExecuted, 0 final FAIL; Newman 37 PASS / 2 FAIL / 10 BLOCKED / 1 NOT RUN. Retest is separate, not additive to historical totals. B01 stays BLOCKED (SPARK-273/U19); B02 Demo UI outside targeted scope (PR #117); 85 NotExecuted retained. D01–D04 and D06 are documentation dispositions, not fresh full runtime tests. Residual guide naming overrideBound vs bound; npm audit 10 vulnerabilities and DevTools errors/warning not investigated. Hybrid QA runtime limits apply; not full payment E2E.
+
+Current editable Word includes both runs; four service master workbooks have dated retest sheets. Existing PDF remains the 30/11 historical snapshot (no new PDF requested). [Sanitized retest evidence](evidence/SPARK-340-Retest-20261201-6a169d3/README.md) includes API JSON and 15 image derivatives with hash mapping; full originals and raw logs retained internally.
+
+---
+
 # Báo cáo kết quả kiểm thử SPARK 340
 
 **Ngày kiểm thử:** 30/11/2026, giờ UTC+7. **Người thực hiện UI:** Tạ Ngọc Hoàng Phan. **Đối tượng:** PR #119, candidate `051dd30b9ac9bc34790d1e79739a6455cb5ecf1c`.
