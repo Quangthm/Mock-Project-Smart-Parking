@@ -51,7 +51,7 @@ Checklist trước khi setup:
 3. Probe authentication từng DB và áp workflow migration đúng trạng thái schema.
 4. Đồng bộ user-secrets cho User/Facility/Operation/Payment theo `.env` ở `[5/7]`.
 5. Dựng SonarQube (mặc định) và restore solution ở `[7/7]`.
-6. Setup mặc định để các API và frontend khởi động riêng theo [mục 3](#3-run-application). Bật Assistant trong `.env` để đưa chatbot vào quy trình Docker của nhóm.
+6. Setup mặc định để các API và frontend khởi động riêng theo [mục 3](#3-run-application). Assistant local mặc định đã bật; đặt cờ `false` rõ ràng nếu không chạy chatbot trong Docker của nhóm.
 
 ### AI Chatbot bằng Docker
 
@@ -62,7 +62,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ./scripts/setup-assistant-docker.ps1 -Initialize
 ```
 
-Initializer tạo JWT/PFX/TLS riêng dưới `.cache/assistant-docker` và giữ cấu hình knowledge hiện có. Docker local/QA có sẵn cặp 0.4.1 trong repo. Bật Guest release và chat đăng nhập theo hướng dẫn bên dưới sau khi kiểm cặp đã duyệt. Máy đã có User signing key trong root `.env` nhưng chưa có Assistant/User TLS dùng `./scripts/setup-assistant-docker.ps1 -Initialize -UseExistingSigningKey` để giữ private key, xuất đúng public key và tạo PFX/keyring/TLS riêng. Nếu key chỉ ở user-secrets, chuyển đúng key sang file private và cấu hình root `.env` trước. Với máy đã có bộ Assistant/TLS, giữ bộ hiện có và cấu hình thủ công.
+Initializer tạo JWT/PFX/TLS riêng dưới `.cache/assistant-docker` và giữ cấu hình knowledge hiện có. Docker local/QA có sẵn cặp 0.4.1 trong repo. Bật Guest release và chat đăng nhập theo hướng dẫn bên dưới sau khi kiểm cặp đã duyệt. Máy đã có User signing key trong root `.env` nhưng chưa có Assistant/User TLS dùng `./scripts/setup-assistant-docker.ps1 -Initialize -UseExistingSigningKey` để giữ private key, xuất đúng public key và tạo PFX/keyring/TLS riêng. Nếu key chỉ ở user-secrets, chuyển đúng key sang file private và cấu hình root `.env` trước. Với máy đã có bộ Assistant/TLS, giữ bộ hiện có; runner tự thêm các biến Assistant còn thiếu sau preflight, không ghi đè cấu hình cũ.
 
 
 #### Tìm bãi qua Docker (Discovery local)
@@ -109,15 +109,49 @@ Trên máy mới, sao chép `.env.example` thành `.env`. Docker tự tạo bả
 
 | Cấu hình | Giá trị dùng ở máy dev |
 | --- | --- |
-| `SMARTPARK_ASSISTANT_DOCKER_ENABLED` | `true` để setup và `-Service All` chạy Assistant. Mặc định `false` cho máy chưa chuẩn bị đầu vào. |
+| `SMARTPARK_ASSISTANT_DOCKER_ENABLED` | Mặc định `true` để setup và `-Service All` chạy Assistant sau khi chuẩn bị JWT/TLS/keyring. Đặt `false` rõ ràng để không chạy Assistant. |
 | `SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64` | Cấu hình khóa RSA riêng của UserService theo mục 5.5. Giữ khóa đang dùng nếu môi trường đã có. |
 | `Assistant__Jwt__PublicKeyFile`, `Assistant__Jwt__Issuer`, `Assistant__Jwt__Audience` | Public PEM tương ứng và issuer/audience đang dùng của UserService. Docker mặc định dùng `SmartParking.UserService` và `SmartParking`. |
 | `Assistant__Management__KeyDirectory` | Thư mục keyring ghi được và giữ lâu dài. Với DB Assistant đã cấu hình, giữ đúng keyring và certificate của DB đó. |
 | `Assistant__Management__KeyEncryptionCertificatePath`, `Assistant__Management__KeyEncryptionCertificatePassword` | File PFX bảo vệ keyring, có private key và mật khẩu tương ứng. Dùng PFX riêng cho môi trường dev. |
 | `Assistant__Guest__KnowledgeDirectory` | Docker mặc định dùng cặp 0.4.1 dưới `docs/03-design/ai/smartparkdocker/knowledge/0.4.1/`. Đặt đường dẫn nếu cần dùng một bộ đã duyệt khác. [Cách lưu và xuất bản knowledge](docs/03-design/ai/chatbot-design.md#knowledge-and-faq) |
-| `Assistant__Guest__ReleaseEnabled`, `Assistant__Chat__ReleaseEnabled` | Đặt `true` để mở FAQ Guest và chat Driver trên môi trường dev đã chuẩn bị. Admin quản lý công tắc chung và provider tại **AI Chatbot** trên thanh điều hướng. |
+| `Assistant__Guest__ReleaseEnabled`, `Assistant__Chat__ReleaseEnabled` | Mặc định `true` cho Guest và chat có xác thực. Admin vẫn quản lý công tắc chung và từng cấu hình API. |
+| `Assistant__Reads__User__Enabled`, `Assistant__Reads__Operations__Enabled`, `Assistant__Reads__Search__Enabled` | Mặc định `true`. Các origin Docker tương ứng là `https://user-service:8443`, `https://operation-service:8443`, `https://operation-service:8443`; freshness tìm bãi mặc định 60 giây, clock skew 5 giây. TLS, trust và dịch vụ đích vẫn phải được chuẩn bị. |
 
 Ở Docker mode, `SMARTPARK_ASSISTANT_URL` và `ConnectionStrings__IoT` không bắt buộc: setup tự tạo connection string IoT từ `SMARTPARK_DEV_PASSWORD` và dùng cổng `SMARTPARK_ASSISTANT_DOCKER_PORT`. Hai khóa này chỉ cần khi chạy Assistant bằng host runner. UserService vẫn cần một nguồn private JWT hợp lệ (`SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64` hoặc `SMARTPARK_JWT_PRIVATE_KEY_FILE`) và Assistant cần public key tương ứng. Provider key không nằm trong `.env`. Sau khi container chạy, Admin nhập key tại **AI Chatbot** trên thanh điều hướng Admin.
+
+**Các bước cho máy mới:** chạy từ root repo. Không chép template đè lên `.env` đã có.
+
+```powershell
+./setup.ps1
+./setup.ps1 -AssistantCheck
+./scripts/run-app-service.ps1 -Service All
+```
+
+Setup local tự thêm các biến Assistant còn thiếu từ `.env.example`, mặc định `Assistant__Faq__Pipeline=llm`, và gọi initializer khi máy chưa có bộ bảo vệ. Initializer chuẩn bị JWT/TLS/keyring local và giữ các lựa chọn `false`/`legacy` đã khai báo; không tự bật lại một cấu hình bị tắt chủ động. Nếu máy đã chạy UserService, giữ nguyên khóa đang dùng: đọc nhánh **máy đã chạy hệ thống** trong hướng dẫn tester, hoặc dùng `-Initialize -UseExistingSigningKey` với nguồn khóa hiện có đã xác minh. Không tạo khóa thay thế để vượt lỗi mismatch. Checker chỉ đọc; `UNVERIFIED` không có nghĩa runtime đã sẵn sàng. Có thể dùng `./scripts/setup-assistant-docker.ps1 -ValidateOnly` để kiểm tra đầu vào Docker trước khi chạy.
+
+Setup hoàn tất index lịch sử cho DB Assistant còn nguyên trạng: revision 0, đang tắt, chưa có chat, credential, receipt, diagnostic hoặc tool run. Sau đó chạy lại setup không thay dữ liệu/settings. DB đã dùng nhưng thiếu migration history phải backup và áp dụng file `scripts/database/migrations/20261201_iot_assistant_history.sql` theo kế hoạch được duyệt; không reset volume. Kiểm inventory bằng `./scripts/apply-workflow-migrations.ps1 -Service Iot -SchemaRoot . -PlanAssistant`. Giữ certificate/keyring gốc và chỉ đặt `SMARTPARK_ASSISTANT_DOCKER_USE_EXISTING_KEYRING=true` sau khi xác minh khớp DB. Không khôi phục unique index một-chat cũ bằng cách xóa chat.
+
+Ví dụ nâng cấp local **sau khi đã duyệt SQL**, dùng đúng container mặc định bên dưới. Nếu tên project/container khác thì xác minh lại target trước; không chạy ví dụ trên DB khác. Giữ backup chỉ trong `.cache`, không đưa vào Git.
+
+```powershell
+$null = New-Item -ItemType Directory -Path .cache -Force
+$dumpName = 'iot-before-assistant-history-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.dump'
+docker exec smartpark-schema-iot-db-1 pg_dump -U smartpark_iot -d smartpark_iot -Fc -f "/tmp/$dumpName"
+if ($LASTEXITCODE -ne 0) { throw 'Backup failed; stop here.' }
+docker cp "smartpark-schema-iot-db-1:/tmp/$dumpName" ".cache/$dumpName"
+if ($LASTEXITCODE -ne 0) { throw 'Backup copy failed; stop here.' }
+docker stop smartpark-app-assistant-1
+if ($LASTEXITCODE -ne 0) { throw 'Could not stop Assistant; review before continuing.' }
+Get-Content -Raw -Encoding UTF8 scripts/database/migrations/20261201_iot_assistant_history.sql |
+    docker exec -i smartpark-schema-iot-db-1 psql -X -U smartpark_iot -d smartpark_iot -v ON_ERROR_STOP=1
+if ($LASTEXITCODE -ne 0) { throw 'Migration failed; review transaction state before restarting Assistant.' }
+./scripts/run-app-service.ps1 -Service Assistant -NoBuild
+```
+
+**Sau setup:** Admin vào **AI Chatbot**, thêm cấu hình provider/model/API key, **Test connection → Enable** cấu hình và bật **System chatbot** khi đã sẵn sàng. Các bước Admin này vẫn cần làm; cờ env mặc định bật không tự xác nhận API key, không tự bật lại setting đã tắt và không bỏ qua quyền Admin. Không đặt key thật vào `.env.example`, lệnh shell hoặc report.
+
+FAQ/history chỉ cần các đầu vào Assistant. Để tìm bãi, xe và lịch đặt hoạt động đầy đủ, User/Operations/Facility/Payment cùng TLS, service trust và discovery phải chạy theo cấu hình stack tương ứng. Xem phần Discovery ở trên; bật read flag không thay thế các phụ thuộc này. Host runner cần override các read origin thành HTTPS listener thật trên máy host, không dùng tên DNS Docker. Sau đổi `.env`, recreate container bằng runner; khởi động lại Vite nếu đổi `FE/.env`. Setup giữ URL Assistant không rỗng trong `FE/.env` và báo nếu khác cổng Docker — kiểm tra URL đó thay vì tự ghi đè.
 
 Nếu chưa có bộ khóa dev, có thể tạo bằng PowerShell 7 trong **một thư mục mới ngoài repo**. Cặp JWT này dành riêng cho UserService local. PFX dùng một khóa RSA khác. Nạp PEM riêng vào cấu hình UserService theo mục 5.5.
 

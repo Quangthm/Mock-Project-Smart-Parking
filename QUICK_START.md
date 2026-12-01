@@ -11,7 +11,7 @@ Hướng dẫn onboarding cho dev mới. Làm theo thứ tự: **Prerequisites �
 ```powershell
 git branch --show-current          # xác nhận đang ở branch làm việc
 .\setup.ps1                        # dựng DB + cấu hình credential + SonarQube
-# Cấu hình RSA/JWT ổn định theo mục 2 bên dưới trước khi chạy shared JWT
+# Assistant local tự chuẩn bị JWT/TLS/keyring mới hoặc giữ khóa ký đã cấu hình.
 .\scripts\run-app-service.ps1 -Service All   # chạy 6 container app (BE + FE)
 # Mở http://localhost:5173
 ```
@@ -26,7 +26,7 @@ Chi tiết từng bước và cách xử lý lỗi nằm ở các mục bên dư
 
 Tester chatbot đọc [hướng dẫn setup và test theo role](docs/04-testing/assistant-handoff-testing.md): có initializer local dùng đường dẫn root-relative và hai nhánh máy mới/máy đã chạy hệ thống.
 
-Khi tạo volume mới, Docker khởi tạo sẵn schema **AI Chatbot** trong `smartpark_iot`. Repo có sẵn bản knowledge 0.4.1 cho Docker local/QA. Để chạy Assistant cùng app stack, chuẩn bị public key JWT và chứng chỉ cho keyring, rồi đặt `SMARTPARK_ASSISTANT_DOCKER_ENABLED=true` trong `.env`. Chạy setup và runner `All` như trên. Nếu volume đã chạy chatbot S05, xem bước nâng cấp trong [hướng dẫn Assistant Docker](LOCAL-SETUP.md#ai-chatbot-bằng-docker).
+Assistant và các cờ Guest/Chat/read mặc định bật trong cấu hình mới. Repo có sẵn knowledge 0.4.1 cho Docker local/QA. Chạy setup và runner `All`; setup tự thêm biến Assistant còn thiếu, mặc định pipeline `llm` và chuẩn bị JWT/TLS/keyring cho máy mới. Admin thêm API và **Test → Enable** như hiện tại. Cấu hình đã có (kể cả `legacy`/`false`) được giữ. Setup hoàn tất history index cho dữ liệu Assistant còn nguyên trạng; DB đã dùng cần backup/nâng cấp riêng. Các lựa chọn `false`, credential và setting đã có được giữ. Xem lệnh cụ thể và phụ thuộc User/Operations/discovery trong [hướng dẫn Assistant Docker](LOCAL-SETUP.md#ai-chatbot-bằng-docker).
 
 ## 1. Prerequisites
 
