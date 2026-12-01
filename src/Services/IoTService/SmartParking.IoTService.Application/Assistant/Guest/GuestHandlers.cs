@@ -121,7 +121,9 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
         CancellationToken token, bool knowledgeOnly = false, FaqRequestTrace? trace = null, string? localeOverride = null)
     {
         var message = request.Message!;
-        if (ProviderPrivacy.Unsafe(message) && !ReadTools.CanRead(ReadTools.Normalize(message))) return KnowledgeChatPipeline.SensitiveReply(request.RequestId, AnswerLanguage.Detect(message) == "en");
+        var answerLocale = localeOverride ?? AnswerLanguage.Requested(message) ??
+            (request.Locale == "auto" ? AnswerLanguage.Detect(message) : request.Locale!);
+        if (ProviderPrivacy.Unsafe(message)) return KnowledgeChatPipeline.SensitiveReply(request.RequestId, answerLocale == "en");
         GuestFaqPresentation? presentation;
         string intent;
         using (metrics?.Start("faq_retrieval"))
@@ -142,6 +144,8 @@ public sealed class GuestHandlers(IAssistantManagementStore store, IPublicKnowle
             reply = SummaryReply(request.RequestId, en);
         else if (intent == "vehicle-navigation")
             reply = new(request.RequestId, "system", "answered", PublicQuestionPatterns.VehicleNavigationReply(en), [], [], []);
+        else if (ReadRequestHandoff.Reply(request.RequestId, message, request.Role, en, knowledge) is { } handoff)
+            reply = handoff;
         else if (intent is "private" or "dynamic" or "unknown" or "sensitive" or GuestIntents.ParkingTimeClarification or GuestIntents.LateArrival)
         {
             var content = intent switch

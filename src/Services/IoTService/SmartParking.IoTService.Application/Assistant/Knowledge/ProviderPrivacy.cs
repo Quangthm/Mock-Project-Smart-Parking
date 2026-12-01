@@ -12,12 +12,15 @@ public static class ProviderPrivacy
     private const string Quantity =
         @"(?<![\w.])[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(?:(?:dong|vnd|nghin|ngan|phut|gio|km|d|k)(?!\w)|₫|%)";
 
+    // Read/search intent is routed locally; it is not itself sensitive content.
+    // Keep this final question gate for direct adapters as well as the normal dispatcher.
+    public static bool CanSendQuestion(string text) => !Unsafe(text) && !ReadTools.CanRead(ReadTools.Normalize(text));
+
     public static bool Unsafe(string text)
     {
         var normalized = ReadTools.Normalize(text);
         var located = Regex.Replace(normalized, Quantity, " ");
         return KnowledgeChatGuard.ContainsSensitive(text) ||
-            ReadTools.CanRead(normalized) ||
             Regex.IsMatch(normalized, @"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{32}\b") ||
             Regex.IsMatch(normalized, @"\b\d[\s.-]*\d[\s.-]*(?:[a-z][\s.-]*){1,2}(?:\d[\s.-]*)?\d(?:[\s.-]*\d){3,4}\b") ||
             Regex.IsMatch(located, @"(?<![\w.])[+-]?\d{1,3}(?:\.\d+)?\s*[,;]\s*[+-]?\d{1,3}(?:\.\d+)?(?![\w.])") ||

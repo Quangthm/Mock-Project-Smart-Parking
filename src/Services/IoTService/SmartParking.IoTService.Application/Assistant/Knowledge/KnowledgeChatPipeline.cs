@@ -55,6 +55,7 @@ internal static class KnowledgeChatPipeline
     {
         trace ??= new(requestId, "llm", role);
         if (ProviderPrivacy.Unsafe(question)) return SensitiveReply(requestId, locale == "en");
+        if (ReadRequestHandoff.Reply(requestId, question, role, locale == "en", knowledge) is { } handoff) return handoff;
         if (DemoKnowledgeContainment.Reply(requestId, question, locale == "en", knowledge, containment) is { } contained) return contained;
         knowledge = DemoKnowledgeContainment.Apply(knowledge, containment);
         if (!hasCandidates)

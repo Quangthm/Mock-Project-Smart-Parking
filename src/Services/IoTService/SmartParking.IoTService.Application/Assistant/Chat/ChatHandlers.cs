@@ -168,6 +168,8 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
         CancellationToken ct, bool knowledgeOnly = false, FaqRequestTrace? trace = null)
     {
         var en = locale == "en";
+        if (ProviderPrivacy.Unsafe(input.Message!) && !(scope.Role == "driver" && ReadTools.CanRead(readText)))
+            return KnowledgeChatPipeline.SensitiveReply(Guid.Empty, en);
         string intent;
         using (metrics?.Start("faq_retrieval"))
             // knowledgeOnly is the llm fallback, reached only after KnowledgeChatGuard returned null.
@@ -181,8 +183,7 @@ public sealed class ChatHandlers(ICurrentActor current, IChatStore store, IChatC
             return BusinessDataHandoff.PersonalReservations(en);
         if (scope.Role == "driver" && intent != "discovery-navigation" && ReadTools.CanRead(readText))
             return await ReadOwn(scope, conversation, input, snapshot, readText, locale, ct);
-        if (ProviderPrivacy.Unsafe(input.Message!) && !ReadTools.CanRead(readText))
-            return KnowledgeChatPipeline.SensitiveReply(Guid.Empty, en);
+        if (ReadRequestHandoff.Reply(Guid.Empty, input.Message!, scope.Role, en, corpus) is { } handoff) return handoff;
         if (intent == "dynamic")
             return new(Guid.Empty, "system", "clarification", en
                 ? "I cannot confirm live availability or prices for this request. Use Search Parking to search from your location and check the latest information."

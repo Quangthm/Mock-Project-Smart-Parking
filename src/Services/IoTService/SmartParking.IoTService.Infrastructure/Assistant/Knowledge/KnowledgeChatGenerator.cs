@@ -56,7 +56,7 @@ internal sealed class KnowledgeChatGenerator(IHttpClientFactory? clients, Histog
         string secret, CancellationToken ct)
     {
         // Final transport boundary, including direct adapters, retry and repair.
-        if (ProviderPrivacy.Unsafe(request.Question) ||
+        if (!ProviderPrivacy.CanSendQuestion(request.Question) ||
             request.Revision is not null && (ProviderPrivacy.Unsafe(request.Revision.PreviousReply) || ProviderPrivacy.Unsafe(request.Revision.Problem)) ||
             request.ComputedFacts?.Any(ProviderPrivacy.Unsafe) == true)
             throw new DemoGroundedUnavailableException(DemoGroundedFailure.InvalidResponse);
