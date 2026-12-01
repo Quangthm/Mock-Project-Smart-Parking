@@ -12,6 +12,7 @@ import {
   type PaymentStatusResponse,
 } from "../../../lib/paymentApi"
 import { reservationsApi } from "../../../lib/reservationsApi"
+import { announceReservationConfirmation } from "../../../lib/reservationConfirmationToast"
 import { useReservationProgress } from "../../../lib/reservationProgress"
 import "./payment-checkout.css"
 
@@ -193,6 +194,10 @@ function AccountPaymentResult() {
 
   const orderState = matchingCheckout?.state ?? boundLookup?.state
   const confirmed = reservationState === "CONFIRMED" && lastResult !== "failed" && orderState !== "FAILED" && orderState !== "CLOSED"
+  const confirmedReservationId = confirmed && user?.role === "driver" ? reservation?.reservationId : null
+  useEffect(() => {
+    if (confirmedReservationId) void announceReservationConfirmation(confirmedReservationId)
+  }, [confirmedReservationId])
   const closed = reservationState && closedReservations.has(reservationState)
   const orderClosed = orderState === "CLOSED"
   const title = confirmed ? "Reservation confirmed" : closed ? `Reservation ${formatStatus(reservationState).toLowerCase()}`

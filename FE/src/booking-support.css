@@ -104,6 +104,11 @@
 .driver-support-form > p { margin: -6px 0 6px; color: var(--muted); font-size: .875rem; }
 .driver-support-form label, .operator-ticket-decision-form > label { color: var(--fg); font-size: .875rem; font-weight: 650; }
 .driver-support-form .input, .operator-ticket-decision-form .input { width: 100%; min-height: 44px; border-radius: 13px; color: var(--fg); background: var(--bg); font-size: 1rem; }
+.driver-support-select .sp-rounded-select-trigger {
+  background: var(--bg);
+  border-radius: 13px;
+  font-weight: 500;
+}
 .driver-support-form textarea, .operator-ticket-decision-form textarea { resize: vertical; }
 .driver-support-form .btn-primary { justify-self: start; min-height: 44px; margin-top: 4px; }
 .driver-support-success { display: flex; align-items: center; gap: 8px; padding: 11px 13px; border-radius: 12px; background: var(--status-available-bg); color: var(--badge-success-fg); font-size: .875rem; }

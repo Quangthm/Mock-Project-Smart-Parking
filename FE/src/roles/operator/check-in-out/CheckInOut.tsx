@@ -957,7 +957,11 @@ export function CheckInOut({
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-gate-title"
-            className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-2xl animate-in text-sm text-[var(--fg)]"
+            className={`w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl animate-in text-sm text-[var(--fg)] ${
+              confirmingAction.action === "check-out"
+                ? "max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto p-4 sm:p-6"
+                : "max-w-md p-6"
+            }`}
           >
             <div className="flex items-center gap-3">
               <div
@@ -982,7 +986,7 @@ export function CheckInOut({
               </div>
             </div>
 
-            <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2 text-xs">
+            <div className="mt-4 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs [&>div]:gap-3 [&>div>span:first-child]:shrink-0 [&>div>span:last-child]:min-w-0 [&>div>span:last-child]:text-right [&>div>span:last-child]:[overflow-wrap:anywhere]">
               <div className="flex justify-between">
                 <span className="text-[var(--muted)]">Vehicle Plate:</span>
                 <span className="font-mono font-bold text-[var(--fg)]">

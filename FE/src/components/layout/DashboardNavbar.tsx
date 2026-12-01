@@ -298,7 +298,7 @@ export function DashboardNavbar() {
             </div>
           )}
 
-          {user && <NotificationBell userId={user.id} />}
+          {user && <NotificationBell userId={user.id} showBookingReminders={user.role === "driver"} />}
 
           {/* Profile Dropdown Anchor */}
           <div className="dashboard-popover-anchor">

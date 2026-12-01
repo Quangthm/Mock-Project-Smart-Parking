@@ -6,6 +6,7 @@ import { driverData as store } from "../data/data"
 
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { PageHeader } from "../../../components/ui/PageHeader"
+import { RoundedSelect } from "../../../components/ui/RoundedSelect"
 import { ticketPresentation } from "../../../lib/ticketPresentation"
 import "../../../booking-support.css"
 
@@ -88,7 +89,7 @@ export function DriverSupport() {
         <p>Describe what happened so the operator can investigate.</p>
         {sent && <div role="status" className="driver-support-success"><UntitledIcon name="check-circle" size={18} />Ticket submitted. You can follow its status below.</div>}
         <label htmlFor="driver-ticket-booking">Related booking or topic <span className="required-mark" aria-hidden="true">*</span></label>
-        <select id="driver-ticket-booking" name="relatedTo" className="input" value={relatedTo} onChange={event => { setSent(false); setRelatedTo(event.target.value) }} required>
+        <RoundedSelect id="driver-ticket-booking" name="relatedTo" className="driver-support-select w-full" value={relatedTo} onChange={event => { setSent(false); setRelatedTo(event.target.value) }} required>
           <option value="" disabled>Select a booking or support topic</option>
           {bookings.length > 0 && <optgroup label="Your bookings">
             {bookings.map(booking => {
@@ -101,7 +102,7 @@ export function DriverSupport() {
           <optgroup label="Support topics">
             {supportTopics.map(label => <option key={label} value={`topic:${label}`}>{label}</option>)}
           </optgroup>
-        </select>
+        </RoundedSelect>
         <label htmlFor="driver-ticket-subject">Subject <span className="required-mark" aria-hidden="true">*</span></label>
         <input id="driver-ticket-subject" name="subject" autoComplete="off" className="input" value={form.subject} onChange={event => { setSent(false); setForm(current => ({ ...current, subject: event.target.value })) }} placeholder="e.g. Incorrect charge" required />
         <label htmlFor="driver-ticket-message">What happened? <span className="required-mark" aria-hidden="true">*</span></label>

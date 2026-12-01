@@ -1,28 +1,59 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 
-import type { AppNotification } from "../../lib/types"
+import { getSessionGeneration, subscribeAuthSession } from "../../lib/authApi"
+import { notificationApi } from "../../lib/notificationApi"
+import { reservationReminderDetails } from "../../lib/reservationReminders"
+import { useReservationReminders } from "./useReservationReminders"
 
-import { store } from "../../lib/store"
+export function NotificationBell({ userId, showBookingReminders = false }: { userId: string; showBookingReminders?: boolean }) {
+  const generation = useSyncExternalStore(subscribeAuthSession, getSessionGeneration)
+  return <NotificationInbox key={`${userId}:${generation}:${showBookingReminders}`} showBookingReminders={showBookingReminders} />
+}
 
-export function NotificationBell({ userId }: { userId: string }) {
+function NotificationInbox({ showBookingReminders }: { showBookingReminders: boolean }) {
   const [open, setOpen] = useState(false)
-
-  const [notifications, setNotifications] = useState<AppNotification[]>(() =>
-    store.getNotifications(userId),
-  )
+  const [notifications, setNotifications] = useState<Awaited<ReturnType<typeof notificationApi.list>>>([])
+  const [busy, setBusy] = useState(true)
+  const [error, setError] = useState("")
 
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const scopeRef = useRef<{ active: boolean; busy: boolean } | null>(null)
+  const panelId = useId()
 
-  const unread = notifications.filter((item) => !item.isRead).length
+  const { visible: reminders, read: readReminders, markRead: markRemindersRead, refresh: refreshReminders, siteNames } =
+    useReservationReminders(showBookingReminders)
+  const remoteUnread = notifications.filter((item) => !item.isRead).length
+  const unreadReminders = reminders.filter((item) => !readReminders.has(item.id))
+  const unread = remoteUnread + unreadReminders.length
+
+  const sync = useCallback(async (markRead?: () => Promise<unknown>) => {
+    const scope = scopeRef.current
+    if (!scope?.active || scope.busy) return
+    scope.busy = true
+    setBusy(true)
+    setError("")
+    try {
+      if (markRead) await markRead()
+      if (!scope.active) return
+      const items = await notificationApi.list()
+      if (scope.active) setNotifications(items)
+    } catch {
+      if (!scope.active) return
+      setError(markRead ? "Could not confirm the latest read status. Refresh to check." : "Could not load notifications.")
+    } finally {
+      scope.busy = false
+      if (scope.active) setBusy(false)
+    }
+  }, [])
 
   useEffect(() => {
-    const refresh = () => {
-      const latest = store.getNotifications(userId)
-
-      setNotifications(latest)
+    const scope = { active: true, busy: false }
+    scopeRef.current = scope
+    void sync()
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "visible") void sync()
     }
-
     const closeOnOutside = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
@@ -33,22 +64,17 @@ export function NotificationBell({ userId }: { userId: string }) {
       }
     }
 
-    window.addEventListener("sp-data-change", refresh)
-
-    window.addEventListener("storage", refresh)
-
+    document.addEventListener("visibilitychange", refreshOnReturn)
     document.addEventListener("mousedown", closeOnOutside)
     document.addEventListener("keydown", closeOnEscape)
 
     return () => {
-      window.removeEventListener("sp-data-change", refresh)
-
-      window.removeEventListener("storage", refresh)
-
+      scope.active = false
+      document.removeEventListener("visibilitychange", refreshOnReturn)
       document.removeEventListener("mousedown", closeOnOutside)
       document.removeEventListener("keydown", closeOnEscape)
     }
-  }, [userId])
+  }, [sync])
 
   return (
     <div ref={rootRef} style={{ position: "relative" }}>
@@ -56,10 +82,16 @@ export function NotificationBell({ userId }: { userId: string }) {
         ref={triggerRef}
         type="button"
         className="notification-trigger"
-        onClick={() => setOpen((value) => !value)}
-        aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
+        onClick={() => {
+          if (!open) {
+            void sync()
+            refreshReminders()
+          }
+          setOpen(!open)
+        }}
+        aria-label={`Notifications${unread ? `, ${unread} recent unread` : ""}`}
         aria-expanded={open}
-        aria-controls="smartparking-notification-panel"
+        aria-controls={panelId}
         style={{
           position: "relative",
           background: "var(--card)",
@@ -108,12 +140,12 @@ export function NotificationBell({ userId }: { userId: string }) {
               fontWeight: 700,
             }}
           >
-            {unread > 99 ? "99+" : unread}
+            {unread}
           </span>
         )}
       </button>
         <section
-          id="smartparking-notification-panel"
+          id={panelId}
           className="notification-pop-in"
           aria-label="Notifications"
           data-open={open}
@@ -146,8 +178,11 @@ export function NotificationBell({ userId }: { userId: string }) {
             <strong style={{ fontFamily: "Be Vietnam Pro" }}>Notifications</strong>
             <button
               type="button"
-              disabled={!unread}
-              onClick={() => store.markAllNotificationsRead(userId)}
+              disabled={!unread || busy}
+              onClick={() => {
+                markRemindersRead(unreadReminders.map((item) => item.id))
+                if (remoteUnread) void sync(notificationApi.markAllRead)
+              }}
               style={{
                 border: 0,
                 background: "none",
@@ -160,7 +195,41 @@ export function NotificationBell({ userId }: { userId: string }) {
               Mark all as read
             </button>
           </header>
-          {notifications.length === 0 ? (
+          {error && (
+            <div className="space-y-2 px-4 py-3 text-sm">
+              <p role="alert">{error}</p>
+              <button className="btn-outline" type="button" disabled={busy} onClick={() => void sync()}>Refresh</button>
+            </div>
+          )}
+          {reminders.length > 0 && (
+            <div role="group" aria-label="Reservation reminders">
+              <p className="px-4 pt-3 text-xs font-semibold text-[var(--muted)]">Reservation reminders</p>
+              {reminders.map((item) => {
+                const isRead = readReminders.has(item.id)
+                const { time, location } = reservationReminderDetails(item, siteNames[item.siteId])
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="notification-row flex min-h-11 w-full gap-3 border-b border-[var(--border)] px-4 py-3 text-left"
+                    aria-label={`${item.title}. ${time}. ${location}.${isRead ? " Read." : " Mark as read."}`}
+                    disabled={isRead}
+                    onClick={() => markRemindersRead([item.id])}
+                  >
+                    <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${isRead ? "" : "bg-[var(--primary)]"}`} />
+                    <span className="min-w-0">
+                      <strong className="block text-sm">{item.title}</strong>
+                      <span className="block break-words text-xs text-[var(--muted)]">
+                        <time dateTime={new Date(item.until).toISOString()}>{time}</time>
+                        {" · "}{location}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {notifications.length === 0 && reminders.length === 0 ? (
             <p
               style={{
                 padding: "1.5rem 1rem",
@@ -170,7 +239,7 @@ export function NotificationBell({ userId }: { userId: string }) {
                 fontSize: "0.85rem",
               }}
             >
-              You are all caught up.
+              {busy ? <span role="status">Loading notifications…</span> : error ? null : "You are all caught up."}
             </p>
           ) : (
             notifications.map((item) => (
@@ -178,20 +247,11 @@ export function NotificationBell({ userId }: { userId: string }) {
                 type="button"
                 className="notification-row"
                 key={item.id}
-                title={item.isRead ? "Read notification" : "Mark as read"}
+                disabled={item.isRead || busy}
                 aria-label={`${
                   item.isRead ? "Read" : "Mark as read"
                 }: ${item.title}`}
-                onClick={() => {
-                  if (!item.isRead) store.markNotificationRead(item.id, userId)
-                  if (item.type.includes("TICKET")) {
-                    window.dispatchEvent(new CustomEvent("sp:dashboard-nav", { detail: "tickets" }))
-                    setOpen(false)
-                  } else if (item.type.includes("PARK") || item.type.includes("PAYMENT") || item.relatedEntityId) {
-                    window.dispatchEvent(new CustomEvent("sp:dashboard-nav", { detail: "checkin" }))
-                    setOpen(false)
-                  }
-                }}
+                onClick={() => void sync(() => notificationApi.markRead(item.id))}
                 style={{
                   display: "flex",
                   gap: "0.65rem",
@@ -232,6 +292,7 @@ export function NotificationBell({ userId }: { userId: string }) {
                     {item.message}
                   </span>
                   <time
+                    dateTime={item.createdAt}
                     style={{
                       display: "block",
                       marginTop: 5,
@@ -239,7 +300,7 @@ export function NotificationBell({ userId }: { userId: string }) {
                       color: "var(--muted)",
                     }}
                   >
-                    {new Date(item.timestamp).toLocaleString()}
+                    {new Date(item.createdAt).toLocaleString()}
                   </time>
                 </span>
               </button>

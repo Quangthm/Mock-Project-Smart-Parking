@@ -604,6 +604,14 @@
 .sp-rounded-select-menu button:focus-visible { outline: 3px solid var(--sp-select-focus, var(--focus)); outline-offset: -3px; }
 .sp-rounded-select-menu button:disabled { opacity: .5; cursor: not-allowed; }
 .sp-rounded-select-check { flex: none; width: 18px; text-align: center; }
+.sp-rounded-select-group + .sp-rounded-select-group { border-top: 1px solid var(--sp-select-border, var(--border)); }
+.sp-rounded-select-group-label {
+  padding: 8px 12px 4px;
+  color: var(--sp-select-muted, var(--muted));
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
 .parking-history-select .sp-rounded-select { max-width: 180px; }
 .parking-history-select .sp-rounded-select-trigger { min-height: 40px; padding-inline: 0 2px; border: 0; background: transparent; }
 .parking-history-select .sp-rounded-select-trigger:hover,

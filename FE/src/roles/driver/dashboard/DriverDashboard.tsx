@@ -23,7 +23,6 @@ import { DriverSupport } from "../support/DriverSupport"
 import { PaymentHistory } from "../payments/PaymentHistory"
 
 import { DashboardSidebar } from "../../../components/layout/DashboardSidebar"
-import { PageHeader } from "../../../components/ui/PageHeader"
 
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { DriverChatbot } from "../../../components/chat/DriverChatbot"
@@ -493,7 +492,6 @@ export function DriverDashboard({ pendingQuestion, onUseQuestion }: { pendingQue
               <div key={homePanel} className="animate-in">
                 {homePanel === "bookings" ? (
                   <section className="driver-bookings-page">
-                    <PageHeader title="Bookings" variant="compact" />
                     <ActiveBookings onResumeReservation={siteId => {
                       const site = store.getLots().find(lot => lot.id === siteId)
                       if (site) setBookingLot(site)
