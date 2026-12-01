@@ -87,8 +87,8 @@ public sealed class PassFinancialTermsClient(
             if (!TryGetProperty(document.RootElement, "success", out var success) || success.ValueKind != JsonValueKind.True ||
                 !TryGetProperty(document.RootElement, "data", out var data)) throw InvalidResponse();
             var result = data.Deserialize<PassPaymentOrderResult>(JsonOptions) ?? throw InvalidResponse();
-            if (result.OrderId == Guid.Empty || result.Amount != request.Amount || result.Status != "PENDING" ||
-                result.ExpiresAt != request.ExpiresAt) throw InvalidResponse();
+            if (result.OrderId == Guid.Empty || result.Amount != (request.DemoPurchase ? 2000m : request.Amount) ||
+                result.Status != "PENDING" || result.ExpiresAt <= DateTimeOffset.UtcNow) throw InvalidResponse();
             return result;
         }
         catch (ReservationGateException) { throw; }

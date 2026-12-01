@@ -8,5 +8,6 @@ public sealed record PassPaymentOrderRequest(
     string LicensePlate,
     decimal Amount,
     string Currency,
-    DateTimeOffset ExpiresAt,
+    int PaymentHoldMinutes,
+    bool DemoPurchase,
     string IdempotencyKey);

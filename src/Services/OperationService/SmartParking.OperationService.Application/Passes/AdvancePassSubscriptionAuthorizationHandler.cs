@@ -42,7 +42,7 @@ public sealed class AdvancePassSubscriptionAuthorizationHandler(
             {
                 var order = await paymentOrders.CreateMonthlyPassOrderAsync(new PassPaymentOrderRequest(
                     request.Id, request.TenantId, request.SiteId, request.AccountId, request.LicensePlate,
-                    request.Amount, request.Currency, request.PaymentOrderExpiresAt!.Value,
+                    request.Amount, request.Currency, request.PaymentHoldMinutes, request.DemoPurchase,
                     $"PASS-SUB-{request.Id:N}"), ct);
                 request.RecordPaymentOrder(order.OrderId, order.ExpiresAt);
             }

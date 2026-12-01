@@ -30,7 +30,31 @@ export interface PaymentStatusResponse {
   isAuthoritative: boolean
 }
 
-type Envelope<T> = { success: boolean; data?: T; errorCode?: string; message?: string }
+type Envelope<T> = { success: boolean; data?: T; demo?: boolean; code?: string; errorCode?: string; traceId?: string }
+
+export class DemoPaymentUnavailableError extends Error {
+  constructor() { super("Demo payment is disabled on this server.") }
+}
+
+const paymentErrorMessages = new Map<string, string>([
+  ["ORDER_NOT_FOUND", "This payment order was not found. Check the order ID."],
+  ["ORDER_NOT_READY", "The payment order is still being prepared. Wait for it to become ready."],
+  ["ORDER_ALREADY_PAID", "This order has already been paid. Check your reservation status."],
+  ["ORDER_EXPIRED", "This payment order has expired. Check the reservation before starting a new booking."],
+  ["ORDER_CANCELLED", "This payment order has been cancelled. Check your reservation status."],
+  ["QUOTE_HOLD_EXPIRED", "The reservation payment deadline has passed. Check the reservation status."],
+  ["PAYMENT_RETRY_LIMIT_EXCEEDED", "This order has reached its payment attempt limit."],
+  ["ZERO_AMOUNT_ORDER", "This order has no amount due and does not require a QR code."],
+  ["PAYOS_CREDENTIALS_NOT_CONFIGURED", "Live payOS is not configured on Payment Service. Ask the administrator to check its configuration."],
+  ["PAYOS_CHECKOUT_LINK_UNAVAILABLE", "The existing payment request has no checkout link yet. Check its status before trying again."],
+  ["PAYMENT_TRANSACTION_AMBIGUOUS", "A payment attempt is still unresolved. Check its status before trying again."],
+  ["UNKNOWN_TRANSACTION_EXISTS", "A payment attempt is still unresolved. Check its status before trying again."],
+  ["IDEMPOTENCY_CONFLICT", "There is already a checkout attempt for this order. Check its status before trying again."],
+  ["IDEMPOTENCY_PAYLOAD_MISMATCH", "This order has an earlier checkout attempt with different details. Check its status before trying again."],
+  ["QUOTE_BINDING_CONFLICT", "The payment order no longer matches the reservation quote. Check the reservation status."],
+  ["GATEWAY_INITIATION_FAILED", "payOS could not create a payment link. Check this order before trying again."],
+  ["GATEWAY_TIMEOUT", "payOS timed out. The payment result is unknown. Check this order before trying again."],
+])
 
 export interface DriverInvoice {
   invoiceIdentity: { invoiceId: string; invoiceNumber: string; issuedAt: string }
@@ -64,7 +88,7 @@ export function classifyPaymentStatus(status: PaymentStatusResponse): "success" 
   return "pending"
 }
 
-async function paymentRequest<T>(path: string, init: RequestInit): Promise<T> {
+async function paymentRequest<T>(path: string, init: RequestInit, demo = false): Promise<T> {
   const token = await ensureAccessToken()
   if (!token) throw new Error("Please sign in before paying.")
   let response: Response
@@ -79,15 +103,22 @@ async function paymentRequest<T>(path: string, init: RequestInit): Promise<T> {
   }
   const payload = await response.json().catch(() => null) as Envelope<T> | null
   if (!response.ok || !payload?.success || !payload.data) {
-    const errors: Record<string, string> = {
-      ORDER_NOT_FOUND: "This payment order was not found. Check the order ID.",
-      ORDER_ALREADY_PAID: "This order has already been paid.",
-      ORDER_EXPIRED: "This payment order has expired.",
-      PAYMENT_RETRY_LIMIT_EXCEEDED: "This order has reached its payment attempt limit.",
-      GATEWAY_TIMEOUT: "The gateway timed out. The result is unknown; do not start another payment until it is checked.",
-    }
-    throw new Error(errors[payload?.errorCode ?? ""] ?? "Payment Service could not complete this request. Please try again later.")
+    const rawCode = payload?.code ?? (demo ? payload?.errorCode : undefined)
+    const code = typeof rawCode === "string" && /^[A-Z0-9_]{1,64}$/i.test(rawCode)
+      ? rawCode.toUpperCase() : ""
+    if (demo && response.status === 404 && !code) throw new DemoPaymentUnavailableError()
+    const trace = typeof payload?.traceId === "string" && /^[a-zA-Z0-9:_-]{1,96}$/.test(payload.traceId)
+      ? payload.traceId : ""
+    const message = paymentErrorMessages.get(code) ??
+      (response.status === 401 ? "Your session has expired. Sign in again to continue." :
+        response.status === 403 ? "Your account cannot access this payment order." :
+        code.startsWith("PAYOS_") ? "payOS rejected the request to create a payment link." :
+        response.status >= 500 ? "Payment Service could not finish checkout. Check this order before trying again." :
+        "Payment Service did not accept this request.")
+    const reference = [code || (response.status ? `HTTP ${response.status}` : ""), trace].filter(Boolean).join(" · ")
+    throw new Error(reference ? `${message} Reference: ${reference}.` : message)
   }
+  if (demo && payload.demo !== true) throw new Error("Payment Service did not confirm the demo payment.")
   return payload.data
 }
 
@@ -114,7 +145,18 @@ async function invoiceRequest(path: string, accept: string, signal?: AbortSignal
   throw new InvoiceRequestError(errors[response.status] ?? "Payment Service could not load invoice information. Please try again.", response.status)
 }
 
+export interface ReservationCheckoutState {
+  state: "MISSING" | "PAYABLE" | "CLOSED" | "PAID" | "FAILED" | "STANDALONE" | "HISTORICAL"
+  holdExpiresAt: string | null
+  reservationId: string | null
+  orderId: string | null
+}
+
 export const paymentApi = {
+  reservationCheckout: (reservationId: string) => paymentRequest<ReservationCheckoutState>(
+    '/reservations/' + encodeURIComponent(reservationId) + '/checkout-state', { method: "GET" }),
+  orderReservation: (orderId: string) => paymentRequest<ReservationCheckoutState>(
+    '/orders/' + encodeURIComponent(orderId) + '/reservation', { method: "GET" }),
   async invoiceHistory(filters: { pageNumber: number; status: string; fromDate: string; toDate: string }, signal?: AbortSignal): Promise<DriverInvoicePage> {
     const query = new URLSearchParams({ pageNumber: String(filters.pageNumber), pageSize: "10" })
     if (filters.status) query.set("status", filters.status)
@@ -157,19 +199,21 @@ export const paymentApi = {
     }
     return response.blob()
   },
-  async checkout(orderId: string): Promise<CheckoutResponse> {
+  async checkout(orderId: string, reservationRequestId?: string | null): Promise<CheckoutResponse> {
     const normalized = orderId.trim().toLowerCase()
     if (!isPaymentOrderId(normalized)) throw new Error("Enter a valid payment order ID.")
     const key = checkoutStorage?.getItem(idempotencyKey(normalized)) ?? crypto.randomUUID()
     checkoutStorage?.setItem(idempotencyKey(normalized), key)
     const origin = window.location.origin
+    const reference = reservationRequestId && isPaymentOrderId(reservationRequestId)
+      ? `&requestId=${encodeURIComponent(reservationRequestId)}` : ""
     const result = await paymentRequest<CheckoutResponse>(`/orders/${normalized}/checkout`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": key },
       body: JSON.stringify({
         paymentMethod: "PAYOS",
-        returnUrl: `${origin}/payment/success?orderId=${normalized}`,
-        cancelUrl: `${origin}/payment/fail?orderId=${normalized}`,
+        returnUrl: `${origin}/payment/success?orderId=${normalized}${reference}`,
+        cancelUrl: `${origin}/payment/fail?orderId=${normalized}${reference}`,
       }),
     })
     if (!isPaymentOrderId(result.paymentTransactionId)) throw new Error("Payment Service returned an invalid transaction ID.")
@@ -179,20 +223,37 @@ export const paymentApi = {
     if (result.accountNumber === "0123456789" && result.accountName === "SMARTPARKING CORP") {
       throw new Error("Payment Service is using its demo gateway. Configure real payOS credentials before sending a payment.")
     }
-    checkoutStorage?.setItem(checkoutKey(normalized), JSON.stringify(result))
+    checkoutStorage?.setItem(checkoutKey(normalized), JSON.stringify({
+      ...result, standalone: reservationRequestId === undefined,
+    }))
     checkoutStorage?.setItem("sp_payos_latest_order", normalized)
     return result
+  },
+  async demoPay(orderId: string): Promise<void> {
+    const normalized = orderId.trim().toLowerCase()
+    if (!isPaymentOrderId(normalized)) throw new Error("Enter a valid payment order ID.")
+    const result = await paymentRequest<PaymentStatusResponse>(`/orders/${normalized}/demo-pay`, { method: "POST" }, true)
+    if (typeof result.orderId !== "string" || result.orderId.toLowerCase() !== normalized ||
+      result.status !== "SUCCESS" || result.isAuthoritative !== true) {
+      throw new Error("Payment Service did not confirm the demo payment for this order.")
+    }
   },
   status(transactionId: string): Promise<PaymentStatusResponse> {
     if (!isPaymentOrderId(transactionId)) throw new Error("Invalid payment transaction ID.")
     return paymentRequest<PaymentStatusResponse>(`/transactions/${transactionId}/status`, { method: "GET" })
   },
-  rememberedCheckout(orderId: string): CheckoutResponse | null {
+  rememberedCheckout(orderId: string): (CheckoutResponse & { standalone?: boolean }) | null {
     if (!isPaymentOrderId(orderId)) return null
     try {
       const value = JSON.parse(checkoutStorage?.getItem(checkoutKey(orderId.toLowerCase())) ?? "null")
-      return value && isPaymentOrderId(value.paymentTransactionId) && isTrustedPayOsUrl(value.checkoutUrl) ? value as CheckoutResponse : null
+      return value && isPaymentOrderId(value.paymentTransactionId) && isTrustedPayOsUrl(value.checkoutUrl) ? value : null
     } catch { return null }
+  },
+  bindReservationCheckout(orderId: string, transactionId: string): void {
+    const previous = this.rememberedCheckout(orderId)
+    if (previous?.standalone && previous.paymentTransactionId === transactionId) {
+      checkoutStorage?.setItem(checkoutKey(orderId.toLowerCase()), JSON.stringify({ ...previous, standalone: false }))
+    }
   },
   resetAttempt(orderId: string): void {
     if (!isPaymentOrderId(orderId)) return

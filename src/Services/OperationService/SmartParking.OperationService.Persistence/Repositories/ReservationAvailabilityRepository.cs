@@ -22,21 +22,22 @@ public sealed class ReservationAvailabilityRepository(ReservationDbContext db, O
         await db.Set<ReservationCancellationEvidence>().AsNoTracking()
             .Where(e => e.AccountId == accountId && (e.CancelledAt >= dayStart || e.RestrictedUntil > now)).ToArrayAsync(ct);
 
-    public async Task<ReservationAvailabilityFacts> ReadAsync(ReservationRow proposed, DateTimeOffset at, CancellationToken ct)
+    public Task<ReservationAvailabilityFacts> ReadAsync(ReservationRow proposed, DateTimeOffset at, CancellationToken ct)
     {
-        if (!guards.HoldsSite(proposed.SiteId) || !guards.HoldsPlate(proposed.NormalizedPlate))
+        RequireGuards(proposed.SiteId, proposed.NormalizedPlate);
+        return new CapacityFactsQuery(db).ReadAsync(proposed.TenantId, proposed.SiteId, proposed.ExpectedStartTime,
+            proposed.ClaimEndTime ?? proposed.ExpectedEndTime, at, proposed.VehicleType, ct);
+    }
+
+    public Task<ReservationAvailabilityFacts> ReadPhysicalAsync(ParkingSessionRow session, DateTimeOffset at, CancellationToken ct)
+    {
+        RequireGuards(session.SiteId, session.NormalizedPlate);
+        return new CapacityFactsQuery(db).ReadAsync(session.TenantId, session.SiteId, at, null, at, null, ct);
+    }
+
+    private void RequireGuards(Guid siteId, string? plate)
+    {
+        if (!guards.HoldsSite(siteId) || !guards.HoldsPlate(plate))
             throw new InvalidOperationException("Availability reads require plate and site guards.");
-        var rows = await db.Reservations.AsNoTracking().Where(r => r.TenantId == proposed.TenantId &&
-            r.SiteId == proposed.SiteId &&
-            (r.Status == "CONFIRMED" || r.Status == "ALLOCATED" || r.Status == "PARKING" ||
-             r.Status == "PENDING_PAYMENT" && (r.HoldExpiresAt == null || r.HoldExpiresAt > at))).ToArrayAsync(ct);
-        var sessions = await db.ParkingSessions.AsNoTracking().Where(s => s.TenantId == proposed.TenantId &&
-            s.SiteId == proposed.SiteId && s.ExitTime == null).ToArrayAsync(ct);
-        var allocations = await db.SlotAllocations.AsNoTracking().Where(a => a.TenantId == proposed.TenantId &&
-            a.SiteId == proposed.SiteId && (a.AllocationStatus == "RESERVED" || a.AllocationStatus == "OCCUPIED")).ToArrayAsync(ct);
-        // Do not silently sum two conflicting representations of capacity.
-        var quotas = await db.Set<OperationalCapacityConfig>().AsNoTracking().Where(q =>
-            q.TenantId == proposed.TenantId && q.SiteId == proposed.SiteId && q.VehicleType == proposed.VehicleType).ToArrayAsync(ct);
-        return new(rows, sessions, allocations, quotas);
     }
 }

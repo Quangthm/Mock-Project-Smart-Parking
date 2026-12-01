@@ -77,11 +77,13 @@ public sealed class PreparePassPurchaseHandler(
 
         var now = clock.GetUtcNow();
         var requestId = DeterministicId(accountId, command.IdempotencyKey);
+        var payableAmount = command.DemoPurchase ? 2000m : quote.FullPeriodPrice;
         var request = PassSubscriptionRequest.Admit(requestId, userId, accountId, command.IdempotencyKey,
             fingerprint, ownerPlan.TenantId, command.SiteId, command.VehicleId, binding.CanonicalPlate,
             command.VehicleType, command.PlanId, frozen.PlanRevision, quote.FinancialTermId,
-            quote.FinancialTermRevision, quote.FullPeriodPrice, quote.Currency,
-            frozen.EffectivePolicyParams.PaymentHoldMinutes, JsonSerializer.Serialize(plan), JsonSerializer.Serialize(quote), now);
+            quote.FinancialTermRevision, payableAmount, quote.Currency,
+            frozen.EffectivePolicyParams.PaymentHoldMinutes, JsonSerializer.Serialize(plan), JsonSerializer.Serialize(quote), now,
+            command.DemoPurchase);
         await using var transaction = await work.BeginTransactionAsync(ct);
         await requests.LockIdempotencyAsync(accountId, command.IdempotencyKey, ct);
         prior = await requests.FindByKeyAsync(accountId, command.IdempotencyKey, ct);
@@ -109,7 +111,7 @@ public sealed class PreparePassPurchaseHandler(
     {
         var payload = JsonSerializer.Serialize(new { command.SiteId, command.VehicleId, Plate = plate,
             command.PlanId, command.PlanRevision, command.FinancialTermId, command.FinancialTermRevision,
-            command.ProductType, command.VehicleType });
+            command.ProductType, command.VehicleType, command.DemoPurchase });
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
     }
 

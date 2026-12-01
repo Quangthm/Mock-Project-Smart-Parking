@@ -11,4 +11,5 @@ public sealed record PreparePassPurchaseCommand(
     int FinancialTermRevision,
     string ProductType,
     string VehicleType,
-    Guid IdempotencyKey) : IRequest<PreparePassPurchaseResult>;
+    Guid IdempotencyKey,
+    bool DemoPurchase = false) : IRequest<PreparePassPurchaseResult>;

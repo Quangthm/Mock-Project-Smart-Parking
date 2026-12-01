@@ -26,8 +26,10 @@ public sealed class PassPaymentOrderClient(HttpClient client, IConfiguration con
                 subscriptionId = request.SubscriptionId,
                 accountId = request.AccountId,
                 licensePlate = request.LicensePlate,
-                amount = request.Amount,
-                expiresAt = request.ExpiresAt,
+                amount = request.DemoPurchase ? 2000m : request.Amount,
+                currency = request.Currency,
+                paymentHoldMinutes = request.PaymentHoldMinutes,
+                demoPurchase = request.DemoPurchase,
                 idempotencyKey = request.IdempotencyKey
             })
         };
@@ -48,8 +50,9 @@ public sealed class PassPaymentOrderClient(HttpClient client, IConfiguration con
                 throw Unavailable();
             }
             var result = envelope.Data;
-            if (result.OrderId == Guid.Empty || result.Status != "PENDING" || result.Amount != request.Amount ||
-                Math.Abs((result.ExpiresAt - request.ExpiresAt).TotalSeconds) > 1)
+            if (result.OrderId == Guid.Empty || result.Status != "PENDING" ||
+                result.Amount != (request.DemoPurchase ? 2000m : request.Amount) ||
+                result.ExpiresAt <= DateTimeOffset.UtcNow)
                 throw Unavailable();
             return result;
         }

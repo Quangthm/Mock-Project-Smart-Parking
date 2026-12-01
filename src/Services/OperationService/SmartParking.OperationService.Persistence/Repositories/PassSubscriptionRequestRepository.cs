@@ -21,7 +21,7 @@ public sealed class PassSubscriptionRequestRepository(ReservationDbContext db) :
         return await db.PassSubscriptionRequests.AsNoTracking().AnyAsync(x =>
             x.TenantId == tenantId && x.SiteId == siteId && x.LicensePlate == licensePlate &&
             ((x.State == "PENDING_AUTHORIZATION" && x.OverallDeadline > now) ||
-             (x.State == "PENDING_ORDER" && x.PaymentOrderExpiresAt > now) ||
+             (x.State == "PENDING_ORDER" && x.OverallDeadline > now) ||
              (x.State == "PENDING_PAYMENT" && x.PaymentOrderExpiresAt > now)), ct);
     }
 
@@ -44,7 +44,8 @@ public sealed class PassSubscriptionRequestRepository(ReservationDbContext db) :
     public async Task<IReadOnlyList<Guid>> DueAsync(DateTimeOffset now, CancellationToken ct) =>
         await db.PassSubscriptionRequests.AsNoTracking()
             .Where(x => ((x.State == "PENDING_AUTHORIZATION" || x.State == "PENDING_ORDER") && x.NextActionAt <= now) ||
-                        (x.State == "PENDING_PAYMENT" && x.PaymentOrderExpiresAt <= now))
+                        (x.State == "PENDING_PAYMENT" && x.PaymentOrderExpiresAt <= now) ||
+                        (x.State == "PENDING_ORDER" && x.PaymentOrderExpiresAt == null && x.OverallDeadline <= now))
             .OrderBy(x => x.NextActionAt).ThenBy(x => x.Id).Select(x => x.Id).Take(100).ToListAsync(ct);
 
     public void Add(PassSubscriptionRequest request) => db.PassSubscriptionRequests.Add(request);

@@ -23,7 +23,7 @@ async function call<T>(path: string, method = "GET", body?: unknown, idempotency
 }
 
 export const passSubscriptionsApi = {
-  prepare(siteId: string, vehicleId: string, offer: PassOffer, key: string) {
+  prepare(siteId: string, vehicleId: string, offer: PassOffer, key: string, demoPurchase = false) {
     return call<PassSubscriptionStatus>("/pass-subscriptions", "POST", {
       siteId,
       vehicleId,
@@ -34,6 +34,7 @@ export const passSubscriptionsApi = {
       productType: offer.productType,
       vehicleType: offer.vehicleType,
       idempotencyKey: key,
+      demoPurchase,
     }, key)
   },
   status(requestId: string) {

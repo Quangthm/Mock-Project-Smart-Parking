@@ -21,10 +21,23 @@ public sealed class RecordPassSubscriptionPaymentHandler(
             return;
         if (request.State is not ("PENDING_PAYMENT" or "EXPIRED") || request.PaymentOrderId != command.PaymentOrderId ||
             request.TenantId != command.TenantId || request.SiteId != command.SiteId ||
-            request.AccountId != command.AccountId || request.Amount != command.Amount ||
-            !string.Equals(request.Currency, command.Currency, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(request.LicensePlate, command.PlateNumber, StringComparison.OrdinalIgnoreCase))
+            request.AccountId != command.AccountId)
             return;
+
+        var paymentMismatch = request.Amount != command.Amount ||
+            !string.Equals(request.Currency, command.Currency, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(request.LicensePlate, command.PlateNumber, StringComparison.OrdinalIgnoreCase);
+        if (paymentMismatch)
+        {
+            await latePayments.RequestRefundAsync(new PassLatePayment(request.Id, command.PaymentOrderId,
+                command.PaymentTransactionId, request.TenantId, request.SiteId, request.AccountId), ct);
+            if (request.RecordLatePaymentReconciliation(command.EventId, command.PaymentTransactionId, "PAYMENT_MISMATCH"))
+            {
+                await work.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            }
+            return;
+        }
 
         using var snapshot = JsonDocument.Parse(request.PlanSnapshotJson);
         var timeZoneId = snapshot.RootElement.GetProperty("timeZoneId").GetString();

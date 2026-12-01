@@ -9,5 +9,7 @@ public sealed record CreateMonthlyPassOrderRequest(
     [property: JsonPropertyName("accountId")] Guid AccountId,
     [property: JsonPropertyName("licensePlate")] string LicensePlate,
     [property: JsonPropertyName("amount")] decimal Amount,
-    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt,
+    [property: JsonPropertyName("currency")] string Currency,
+    [property: JsonPropertyName("paymentHoldMinutes")] int PaymentHoldMinutes,
+    [property: JsonPropertyName("demoPurchase")] bool DemoPurchase,
     [property: JsonPropertyName("idempotencyKey")] string IdempotencyKey);

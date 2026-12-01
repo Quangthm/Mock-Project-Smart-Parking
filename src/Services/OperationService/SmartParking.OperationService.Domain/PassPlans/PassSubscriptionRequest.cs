@@ -19,6 +19,7 @@ public sealed class PassSubscriptionRequest
     public Guid FinancialTermId { get; private set; }
     public int FinancialTermRevision { get; private set; }
     public decimal Amount { get; private set; }
+    public bool DemoPurchase { get; private set; }
     public string Currency { get; private set; } = "VND";
     public int PaymentHoldMinutes { get; private set; }
     public string PlanSnapshotJson { get; private set; } = "{}";
@@ -45,7 +46,7 @@ public sealed class PassSubscriptionRequest
         string fingerprint, Guid tenantId, Guid siteId, Guid vehicleId, string licensePlate,
         string vehicleType, Guid planId, int planRevision, Guid financialTermId,
         int financialTermRevision, decimal amount, string currency, int paymentHoldMinutes,
-        string planSnapshotJson, string financialSnapshotJson, DateTimeOffset now)
+        string planSnapshotJson, string financialSnapshotJson, DateTimeOffset now, bool demoPurchase = false)
     {
         if (requestId == Guid.Empty || userId == Guid.Empty || accountId == Guid.Empty || idempotencyKey == Guid.Empty ||
             tenantId == Guid.Empty || siteId == Guid.Empty || vehicleId == Guid.Empty ||
@@ -62,7 +63,7 @@ public sealed class PassSubscriptionRequest
             PlanId = planId, PlanRevision = planRevision, FinancialTermId = financialTermId,
             FinancialTermRevision = financialTermRevision, Amount = amount, Currency = currency,
             PaymentHoldMinutes = paymentHoldMinutes, PlanSnapshotJson = planSnapshotJson,
-            FinancialSnapshotJson = financialSnapshotJson, AdmittedAt = now,
+            FinancialSnapshotJson = financialSnapshotJson, DemoPurchase = demoPurchase, AdmittedAt = now,
             OverallDeadline = now.AddSeconds(90)
         };
         request.StartAttempt(now);
@@ -106,17 +107,17 @@ public sealed class PassSubscriptionRequest
         AwaitingReply = false;
         State = allowed ? "PENDING_ORDER" : "DENIED";
         NextActionAt = receivedAt;
-        if (allowed) PaymentOrderExpiresAt = receivedAt.AddMinutes(PaymentHoldMinutes);
         Code = allowed ? null : "CURRENT_ACCESS_DENIED";
         return true;
     }
 
     public void RecordPaymentOrder(Guid orderId, DateTimeOffset expiresAt)
     {
-        if (State != "PENDING_ORDER" || orderId == Guid.Empty || PaymentOrderExpiresAt is null ||
-            expiresAt != PaymentOrderExpiresAt || expiresAt <= AdmittedAt)
+        if (State != "PENDING_ORDER" || orderId == Guid.Empty || expiresAt <= AdmittedAt ||
+            PaymentOrderExpiresAt is not null && (expiresAt != PaymentOrderExpiresAt || PaymentOrderId != orderId))
             throw new InvalidOperationException("A monthly order can only be attached to an authorized request.");
         PaymentOrderId = orderId;
+        PaymentOrderExpiresAt = expiresAt;
         State = "PENDING_PAYMENT";
         Code = null;
     }
@@ -137,13 +138,14 @@ public sealed class PassSubscriptionRequest
         return true;
     }
 
-    public bool RecordLatePaymentReconciliation(Guid eventId, Guid transactionId)
+    public bool RecordLatePaymentReconciliation(Guid eventId, Guid transactionId, string code = "PAYMENT_AFTER_HOLD")
     {
-        if (State is not ("PENDING_PAYMENT" or "EXPIRED") || eventId == Guid.Empty || transactionId == Guid.Empty) return false;
+        if (State is not ("PENDING_PAYMENT" or "EXPIRED") || eventId == Guid.Empty || transactionId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(code)) return false;
         PaymentEventId = eventId;
         PaymentTransactionId = transactionId;
         State = "REFUND_REQUESTED";
-        Code = "PAYMENT_AFTER_HOLD";
+        Code = code;
         return true;
     }
 
@@ -166,7 +168,7 @@ public sealed class PassSubscriptionRequest
 
     public bool FailOrderIfExpired(DateTimeOffset now)
     {
-        if (State != "PENDING_ORDER" || PaymentOrderExpiresAt is null || now < PaymentOrderExpiresAt) return false;
+        if (State != "PENDING_ORDER" || now < (PaymentOrderExpiresAt ?? OverallDeadline)) return false;
         State = "FAILED_DEPENDENCY";
         Code = "PAYMENT_ORDER_CREATION_EXPIRED";
         return true;

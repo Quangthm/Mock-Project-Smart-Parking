@@ -21,15 +21,16 @@ public static class PersistenceDependencyInjection
         services.AddScoped<ReservationRepository>();
         services.AddScoped<IReservationRepository>(provider => provider.GetRequiredService<ReservationRepository>());
         services.AddScoped<Application.Reservations.IReservationBookingRepository>(provider => provider.GetRequiredService<ReservationRepository>());
-        services.AddScoped<Application.Reservations.IReservationTermsRepository, ReservationTermsRepository>();
-        services.AddScoped<Application.Reservations.IReservationFacilityDependencyRepository, ReservationFacilityDependencyRepository>();
         services.AddScoped<IParkingSessionRepository, ParkingSessionRepository>();
+        services.AddScoped<ISubscribedVehicleRepository, SubscribedVehicleRepository>();
         services.AddScoped<ISlotAllocationRepository, SlotAllocationRepository>();
         services.TryAddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<Application.Reservations.IReservationRequestRepository, ReservationRequestRepository>();
         services.AddScoped<Application.Reservations.IReservationWorkflowConcurrency, ReservationWorkflowConcurrency>();
         services.AddScoped<Application.Reservations.IReservationPolicyRepository, ReservationPolicyRepository>();
         services.AddScoped<Application.Reservations.IReservationAvailabilityRepository, ReservationAvailabilityRepository>();
+        services.AddScoped<Application.Discovery.IDiscoveryCapacityBatchReader, DiscoveryCapacityBatchReader>();
+        services.AddScoped<Application.Discovery.IHistoricalBookingSiteReader, HistoricalBookingSiteReader>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IStructureRepository, StructureRepository>();
         services.AddScoped<OperationsConcurrency>();

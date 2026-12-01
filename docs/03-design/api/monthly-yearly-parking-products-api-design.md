@@ -16,7 +16,7 @@ Tài liệu này đặc tả **API Contract & Database Schema** cho cụm tính 
 | Traceability | Reference |
 | --- | --- |
 | Applicable FR / BR / UC / US | `FR-MON-01..06`, `FR-MON-12..13`; `M-01..M-07`, `M-09`; `UC-MON-01`, `UC-MON-02`, `UC-MON-05`; `US-OW06`, `US-D13` |
-| Permission / service ownership | `OperationService` (`LOT_POLICY_MANAGE` / plan lifecycle) · `PaymentService` (financial terms, orders, refunds) · `UserService` (`REQUEST` authorization in `332`) |
+| Permission / service ownership | `OperationService` (owned-lot Owner scope / plan lifecycle) · `PaymentService` (financial terms, orders, refunds) · `UserService` (`REQUEST` authorization in `332`) |
 | Approved decisions & S2S standard | `V11-10`; [authorization-operation-classification.md](../../01-requirements/srs/authorization-operation-classification.md); [SmartPark-Coding-Skill-v1.0.md](../../07-skills/SmartPark-Coding-Skill-v1.0.md) (§4 Service-to-service authentication); [reservation-facility-dependency-api-design.md](reservation-facility-dependency-api-design.md); `V11-DES-05` / `Q05` |
 
 > [!IMPORTANT]
@@ -30,7 +30,7 @@ Tài liệu này đặc tả **API Contract & Database Schema** cho cụm tính 
 >    - Caller (`OperationService`) ký **short-lived Service JWT (`RS256`, TTL 60s)** bằng RSA private key riêng (`>= 2048 bit`). Service nhận (`PaymentService`) xác thực bằng public key tương ứng (`clockSkew <= 5s`), kiểm tra đồng thời: `alg = RS256`, `iss = SmartParking.OperationService`, `sub = SmartParking.OperationService`, `sender = SmartParking.OperationService`, `aud = SmartParking.PaymentService`, `exp`/`nbf`, và claim `permission` theo từng capability. Driver JWT và `X-Service-Key` đều bị từ chối (`401` / `403`).
 > 6. **Error Envelope theo từng service:**
 >    - `OperationService`: `{ "success": false, "code": "...", "message": "...", "traceId": "..." }`.
->    - `PaymentService`: `{ "success": false, "errorCode": "...", "message": "..." }`.
+>    - `PaymentService`: `{ "success": false, "code": "...", "message": "..." }`.
 > 7. **Quy chuẩn tổ chức code (`2026-11-16`):** Mỗi file `.cs` mới/chỉnh sửa chỉ khai báo **1 named type** (`one C# named type per source file`), triển khai theo từng slice dọc nhỏ.
 
 ---
@@ -90,7 +90,7 @@ sequenceDiagram
 | Availability | Proposed (`SPARK-331` / `SPARK-341`) |
 | Authentication | Bearer JWT |
 | Freshness / invocation origin | `TOKEN` (chấp nhận token freshness + kiểm tra quyền Owner theo `siteId`) |
-| Permission / account state | Role `OWNER`, Permission `LOT_POLICY_MANAGE`, tài khoản `ACTIVE` |
+| Role / account state | Fixed Owner role, eligible Account and applicable `owned-lot scope` |
 | Resource scope | `owned-lot scope` (Owner sở hữu `siteId`) |
 | Content type | Response: `application/json` |
 | Headers | `Authorization: Bearer <token>` |
@@ -178,7 +178,7 @@ No body. Path parameter `siteId` (UUID v4).
 | Availability | Proposed (`SPARK-331` / `SPARK-341`) |
 | Authentication | Bearer JWT |
 | Freshness / invocation origin | `TOKEN` |
-| Permission / account state | Role `OWNER`, Permission `LOT_POLICY_MANAGE`, tài khoản `ACTIVE` |
+| Role / account state | Fixed Owner role, eligible Account and applicable `owned-lot scope` |
 | Resource scope | `owned-lot scope` |
 | Content type | `application/json` |
 | Headers | `Authorization: Bearer <token>` |
@@ -242,7 +242,7 @@ Path: `productType` ∈ `{"MONTHLY", "YEARLY"}` (case-insensitive normalized to 
 | Availability | Proposed (`SPARK-331` / `SPARK-341`) |
 | Authentication | Bearer JWT |
 | Freshness / invocation origin | `TOKEN` |
-| Permission / account state | Role `OWNER`, Permission `LOT_POLICY_MANAGE`, tài khoản `ACTIVE` |
+| Role / account state | Fixed Owner role, eligible Account and applicable `owned-lot scope` |
 | Resource scope | `owned-lot scope` |
 | Content type | `application/json` |
 | Headers | `Authorization: Bearer <token>`, `Idempotency-Key: <string>` (Optional/Recommended, tối đa 128 ký tự; nếu replay trả header `Idempotency-Replayed: true` giống `LotPoliciesController`) |
@@ -292,7 +292,7 @@ Path: `productType` ∈ `{"MONTHLY", "YEARLY"}` (case-insensitive normalized to 
 | Availability | Proposed (`SPARK-331` / `SPARK-341`) |
 | Authentication | Bearer JWT |
 | Freshness / invocation origin | `TOKEN` |
-| Permission / account state | Role `OWNER`, Permission `LOT_POLICY_MANAGE`, tài khoản `ACTIVE` |
+| Role / account state | Fixed Owner role, eligible Account and applicable `owned-lot scope` |
 | Resource scope | `owned-lot scope` |
 | Content type | `application/json` |
 | Headers | `Authorization: Bearer <token>` |
@@ -407,7 +407,7 @@ Path: `productType` ∈ `{"MONTHLY", "YEARLY"}` (case-insensitive normalized to 
 
 #### Validation and error responses
 
-| HTTP status | Machine code (`errorCode`) | Trigger | Client recovery |
+| HTTP status | Machine code (`code`) | Trigger | Client recovery |
 | --- | --- | --- | --- |
 | `400` | `INVALID_FINANCIAL_TERMS` | `fullPeriodPrice <= 0`, trùng `vehicleType`, hoặc thiếu giá cho loại xe | Nhập đầy đủ giá hợp lệ (`> 0`) |
 | `422` | `YEARLY_POLICY_BLOCKED_Q05` | `productType == YEARLY` khi chính sách Q05 chưa duyệt | Giữ trạng thái blocked cho Yearly |
@@ -636,7 +636,7 @@ Path: `productType` ∈ `{"MONTHLY", "YEARLY"}` (case-insensitive normalized to 
 
 #### Validation and error responses (`PaymentService` envelope)
 
-| HTTP status | Machine code (`errorCode`) | Trigger | Caller (`332`) recovery |
+| HTTP status | Machine code (`code`) | Trigger | Caller (`332`) recovery |
 | --- | --- | --- | --- |
 | `401` | `UNAUTHENTICATED` | Thiếu, hết hạn, sai chữ ký RS256, hoặc dùng `X-Service-Key` / Driver JWT | Kiểm tra cấu hình RSA key của `OperationService` |
 | `403` | `FORBIDDEN` | Sai `iss` / `sub` / `sender` / `aud` / thiếu claim `permission` phù hợp | Kiểm tra policy & claims cấp cho `OperationService` |

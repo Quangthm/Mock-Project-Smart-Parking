@@ -8,47 +8,66 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.OperationService.Application.Reservations;
 using SmartParking.OperationService.Application.Common.Models.Exceptions;
+using SmartParking.OperationService.Application.Discovery;
 
 namespace SmartParking.OperationService.Infrastructure.Reservations;
 
 public sealed class ReservationFacilityClient(HttpClient client, IConfiguration configuration)
-    : IReservationFacilityOwner, IReservationFacilityDependencyOwner
+    : IReservationFacilityOwner, IHistoricalSiteLocationOwner
 {
     private const string Route = "internal/reservation-dependencies/v1/";
-    public Task<FacilityBookingFacts> ReadAsync(Guid siteId, Guid slotId, CancellationToken ct) =>
-        SendAsync<FacilityBookingFacts>(HttpMethod.Get, $"{Route}sites/{siteId}/slots/{slotId}", null, ct);
-    public Task<FacilityDependencyResult> AcquireAsync(FacilityDependencyIntent intent, CancellationToken ct) =>
-        SendAsync<FacilityDependencyResult>(HttpMethod.Post, Route + "acquire", intent, ct);
-    public Task<FacilityDependencyAcknowledgement> CompleteAsync(FacilityDependencyIntent intent, string outcomeJson, CancellationToken ct) =>
-        SendAsync<FacilityDependencyAcknowledgement>(HttpMethod.Post, Route + "complete", new { intent, outcomeJson }, ct);
-    public Task<FacilityDependencyAcknowledgement> AbortAsync(FacilityDependencyIntent intent, CancellationToken ct) =>
-        SendAsync<FacilityDependencyAcknowledgement>(HttpMethod.Post, Route + "abort", intent, ct);
-
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken ct)
+    private static readonly JsonSerializerOptions SlotReadJson = new(JsonSerializerDefaults.Web)
+    {
+        RespectRequiredConstructorParameters = true
+    };
+    public async Task<FacilitySiteLocation?> ReadPublishedAsync(Guid siteId, CancellationToken ct)
+    {
+        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled") ||
+            client.BaseAddress is null || client.BaseAddress.Scheme != Uri.UriSchemeHttps &&
+            !configuration.GetValue<bool>("ReservationIntegration:AllowHttp")) throw Unavailable();
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"internal/discovery/v1/sites/{siteId:D}/location");
+            request.Headers.Authorization = FacilityServiceToken.Create(configuration, "discovery:site-location:read");
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode != System.Net.HttpStatusCode.OK) throw Unavailable();
+            await response.Content.LoadIntoBufferAsync(4096, ct);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+            var root = document.RootElement;
+            if (!root.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.True ||
+                !root.TryGetProperty("data", out var data)) throw Unavailable();
+            if (data.ValueKind == JsonValueKind.Null) return null;
+            var site = data.Deserialize<FacilitySiteLocation>(SlotReadJson);
+            if (site is null || site.SiteId != siteId || string.IsNullOrWhiteSpace(site.SiteName) ||
+                site.SiteName.Length > 255 || site.Latitude is < -90 or > 90 ||
+                site.Longitude is < -180 or > 180) throw Unavailable();
+            return site;
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or CryptographicException or
+            IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { throw Unavailable(); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Unavailable(); }
+    }
+    public async Task<SelectedSlotMetadata> ResolveSlotAsync(Guid slotId, CancellationToken ct)
     {
         if (!configuration.GetValue<bool>("ReservationIntegration:Enabled")) throw Unavailable();
         if (client.BaseAddress is null || client.BaseAddress.Scheme != Uri.UriSchemeHttps &&
             !configuration.GetValue<bool>("ReservationIntegration:AllowHttp")) throw Unavailable();
         try
         {
-            var pem = configuration["ReservationIntegration:OperationsPrivateKeyPem"];
-            if (configuration["ReservationIntegration:OperationsPrivateKeyPath"] is { Length: > 0 } privatePath)
-                pem = File.ReadAllText(privatePath);
-            if (string.IsNullOrWhiteSpace(pem)) throw Unavailable();
-            using var rsa = RSA.Create();
-            rsa.ImportFromPem(pem);
-            if (rsa.KeySize < 2048) throw Unavailable();
-            var now = DateTime.UtcNow;
-            var token = new JwtSecurityToken("SmartParking.OperationService", "SmartParking.FacilityService",
-                [new Claim("sub", "SmartParking.OperationService"), new Claim("sender", "SmartParking.OperationService"),
-                 new Claim("permission", "reservation:facility-dependency"), new Claim("jti", Guid.NewGuid().ToString("N"))],
-                now, now.AddMinutes(1), new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSha256));
-            using var request = new HttpRequestMessage(method, route);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
-            if (body is not null) request.Content = JsonContent.Create(body);
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{Route}slots/{slotId:D}");
+            request.Headers.Authorization = FacilityServiceToken.Create(configuration, "reservation:facility-dependency");
             using var response = await client.SendAsync(request, ct);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                var error = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
+                if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code) &&
+                    code.ValueKind == JsonValueKind.String && code.GetString() == "SLOT_NOT_FOUND")
+                    throw new ReservationGateException(404, "SLOT_NOT_FOUND", "The selected slot was not found.");
+            }
             if (!response.IsSuccessStatusCode) throw Unavailable();
-            return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct) ?? throw Unavailable();
+            return await response.Content.ReadFromJsonAsync<SelectedSlotMetadata>(SlotReadJson, ct) ?? throw Unavailable();
         }
         catch (HttpRequestException) { throw Unavailable(); }
         catch (JsonException) { throw Unavailable(); }

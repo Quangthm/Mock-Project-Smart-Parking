@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text.Json;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using SmartParking.OperationService.Application.Discovery;
@@ -9,25 +7,6 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace SmartParking.OperationService.API;
-
-public sealed class DiscoveryCursors(IDataProtectionProvider provider) : IDiscoveryCursors
-{
-    private readonly IDataProtector protector = provider.CreateProtector("Operations.PublicDiscovery.Cursor.v1");
-    public string Encode(DiscoveryCursor value) => protector.Protect(JsonSerializer.Serialize(value));
-    public DiscoveryCursor Decode(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 2048) throw new DiscoveryFailure(400, "INVALID_CURSOR");
-        try
-        {
-            return JsonSerializer.Deserialize<DiscoveryCursor>(protector.Unprotect(value))
-                ?? throw new DiscoveryFailure(400, "INVALID_CURSOR");
-        }
-        catch (Exception e) when (e is CryptographicException or FormatException or JsonException)
-        {
-            throw new DiscoveryFailure(400, "INVALID_CURSOR");
-        }
-    }
-}
 
 public static class DiscoveryHosting
 {
@@ -49,7 +28,6 @@ public static class DiscoveryHosting
         builder.Services.AddSingleton(new DiscoveryPolicy(enabled, TimeSpan.FromSeconds(age), TimeSpan.FromSeconds(skew)));
         builder.Services.AddSingleton<IDiscoveryCursors, DiscoveryCursors>();
         builder.Services.AddScoped<IDiscoveryOwners, DiscoveryOwners>();
-        builder.Services.TryAddScoped<IDiscoveryCapacitySource, UnsupportedDiscoveryCapacity>();
         foreach (var name in new[] { "discovery-facility", "discovery-payment" })
             builder.Services.AddHttpClient(name).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>
                 new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null });
@@ -88,19 +66,9 @@ public static class DiscoveryHosting
         app.MapGet("/api/parking-search", async (HttpContext ctx, IMediator mediator) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
-            try
-            {
-                var query = Parse(ctx.Request);
-                var data = await mediator.Send(query, ctx.RequestAborted);
-                return Results.Json(new { success = true, data, traceId = ctx.TraceIdentifier });
-            }
-            catch (DiscoveryFailure error)
-            {
-                if (error.RetryAfter is int seconds) ctx.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
-                return Error(ctx, error.Status, error.Code);
-            }
-            catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested) { throw; }
-            catch (Exception) { return Error(ctx, 500, "INTERNAL_ERROR"); }
+            var query = Parse(ctx.Request);
+            var data = await mediator.Send(query, ctx.RequestAborted);
+            return Results.Json(new { success = true, data, traceId = ctx.TraceIdentifier });
         }).AllowAnonymous().RequireRateLimiting("parking-search");
     }
     private static IResult Error(HttpContext ctx, int status, string code) => Results.Json(new
@@ -112,6 +80,8 @@ public static class DiscoveryHosting
         if (request.ContentLength > 0 || request.Headers.TransferEncoding.Count != 0) throw DiscoveryFailure.Invalid();
         string? Get(string key) => !request.Query.TryGetValue(key, out var values) ? null :
             values.Count == 1 && !string.IsNullOrWhiteSpace(values[0]) ? values[0] : throw DiscoveryFailure.Invalid();
+        string? Keyword() => !request.Query.TryGetValue("keyword", out var values) ? null :
+            values.Count == 1 ? values[0] : throw DiscoveryFailure.Invalid();
         double Number(string key, double? fallback = null) => Get(key) is not string value
             ? fallback ?? throw DiscoveryFailure.Invalid() : double.TryParse(value, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var number) ? number : throw DiscoveryFailure.Invalid();
@@ -130,6 +100,6 @@ public static class DiscoveryHosting
             int.TryParse(rawLimit, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : throw DiscoveryFailure.Invalid();
         return new(new(Number("lat"), Number("lon"), Get("vehicleType") ?? throw DiscoveryFailure.Invalid(),
             Number("radiusKm", 5), Get("lotType"), flag, Time("startAt"), Time("endAt"), Get("timeZone") ?? "Asia/Ho_Chi_Minh",
-            Money("minTotalVnd"), Money("maxTotalVnd"), limit), Get("cursor"));
+            Money("minTotalVnd"), Money("maxTotalVnd"), limit, Keyword(), Get("sort") ?? "distance"), Get("cursor"));
     }
 }

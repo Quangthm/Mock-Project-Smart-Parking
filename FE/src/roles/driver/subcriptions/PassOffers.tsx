@@ -63,13 +63,13 @@ function PassOffers({ siteId }: { siteId: string }) {
     return () => { active = false; window.clearInterval(timer) }
   }, [subscription?.requestId, subscription?.state])
 
-  async function buy(offer: PassOffer) {
+  async function buy(offer: PassOffer, demoPurchase = false) {
     if (!selectedVehicle || purchaseBusy) return
     setPurchaseBusy(true)
     setPurchaseError("")
     setSubscription(null)
     try {
-      const result = await passSubscriptionsApi.prepare(siteId, selectedVehicle.id, offer, crypto.randomUUID())
+      const result = await passSubscriptionsApi.prepare(siteId, selectedVehicle.id, offer, crypto.randomUUID(), demoPurchase)
       setSubscription(result)
     } catch (failure) {
       setPurchaseError(failure instanceof Error ? failure.message : "Không thể tạo yêu cầu mua gói.")
@@ -119,6 +119,11 @@ function PassOffers({ siteId }: { siteId: string }) {
           onClick={() => void buy(offer)}>
           {purchaseBusy ? "Đang gửi yêu cầu…" : "Mua gói tháng"}
         </button>
+        {(import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_PAYMENT === "true") && <button type="button"
+          className="btn-outline mt-2 w-full" disabled={!selectedVehicle || purchaseBusy || !!subscriptionLocked}
+          onClick={() => void buy(offer, true)}>
+          Demo mua gói tháng · 2.000đ
+        </button>}
       </article>
     })}
     {selectedVehicle && result.offers.some(offer => offer.productType === "MONTHLY") &&
@@ -134,7 +139,9 @@ function PassOffers({ siteId }: { siteId: string }) {
       {subscription.state === "PENDING_PAYMENT" && <p role="status">Đơn thanh toán đã sẵn sàng. Hoàn tất thanh toán trước hạn để kích hoạt gói.</p>}
       {subscription.state === "EXPIRED" && <p role="alert">Đơn thanh toán đã hết hạn. Bạn có thể tạo yêu cầu mua mới.</p>}
       {subscription.state === "ACTIVE" && <p role="status">Gói đã kích hoạt đến {subscription.expireAt ? new Date(subscription.expireAt).toLocaleString("vi-VN") : ""}.</p>}
-      {subscription.state === "REFUND_REQUESTED" && <p role="status">Giao dịch hoàn tất sau thời hạn thanh toán; yêu cầu hoàn tiền đã được ghi nhận. Gói chưa được kích hoạt.</p>}
+      {subscription.state === "REFUND_REQUESTED" && <p role="status">{subscription.code === "PAYMENT_MISMATCH"
+        ? "Thông tin giao dịch chưa khớp; yêu cầu hoàn tiền đã được ghi nhận. Gói chưa được kích hoạt."
+        : "Giao dịch hoàn tất sau thời hạn thanh toán; yêu cầu hoàn tiền đã được ghi nhận. Gói chưa được kích hoạt."}</p>}
       {subscription.state === "DENIED" && <p role="alert">Tài khoản hiện không đủ điều kiện mua gói. ({subscription.code})</p>}
       {subscription.state === "FAILED_DEPENDENCY" && <p role="alert">Chưa thể hoàn tất yêu cầu. Vui lòng kiểm tra lại trạng thái sau. ({subscription.code})</p>}
       {subscription.paymentOrderId && subscription.state === "PENDING_PAYMENT" &&
