@@ -4,6 +4,7 @@ using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.DTOs.Invoices;
+using SmartParking.PaymentService.Application.Usecase.GetInvoice;
 using SmartParking.PaymentService.Domain.Entities;
 using SmartParking.PaymentService.Domain.Enums;
 using SmartParking.PaymentService.Domain.Exceptions;
@@ -19,6 +20,7 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentActor? _currentActor;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
     private readonly ILogger<PrepareParkingFeeOrderCommandHandler> _logger;
 
     public PrepareParkingFeeOrderCommandHandler(
@@ -28,7 +30,8 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
         IInvoiceRepository invoiceRepository,
         IUnitOfWork unitOfWork,
         ILogger<PrepareParkingFeeOrderCommandHandler> logger,
-        ICurrentActor? currentActor = null)
+        ICurrentActor? currentActor = null,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _tariffPort = tariffPort;
         _pricingCalculator = pricingCalculator;
@@ -37,6 +40,7 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
         _unitOfWork = unitOfWork;
         _logger = logger;
         _currentActor = currentActor;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<PrepareParkingFeeOrderResponseDto> Handle(PrepareParkingFeeOrderCommand request, CancellationToken cancellationToken)
@@ -287,12 +291,17 @@ public sealed class PrepareParkingFeeOrderCommandHandler : IRequestHandler<Prepa
             });
         }
 
+        var displayName = request.AccountId.HasValue
+            ? await InvoiceCustomerDisplayResolver.ResolveDisplayNameForAccountAsync(
+                request.AccountId, _userIdentityPort, cancellationToken)
+            : MaskPlate(request.PlateNumber);
+
         var snapshot = new InvoicePricingSnapshot
         {
             OrderCode = orderCode,
             AccountId = request.AccountId,
             CustomerType = request.AccountId.HasValue ? "REGISTERED_DRIVER" : "GUEST_DRIVER",
-            DisplayName = request.AccountId.HasValue ? null : MaskPlate(request.PlateNumber),
+            DisplayName = displayName,
             SiteName = activePolicy.TariffName,
             VehicleType = request.VehicleType,
             PlateNumber = request.PlateNumber,

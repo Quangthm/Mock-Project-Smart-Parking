@@ -75,6 +75,11 @@ public class QuestPdfInvoiceGenerator : IPdfInvoiceGenerator
             ? $"{invoice.Timing.TotalDurationMinutes} phút ({durationHours}h {durationMins}m)"
             : $"{invoice.Timing.TotalDurationMinutes} phút";
 
+        var isReservationInvoice = string.Equals(
+            invoice.ParkingSessionReference.ReferenceType,
+            "RESERVATION",
+            StringComparison.OrdinalIgnoreCase);
+
         var customerName = !string.IsNullOrWhiteSpace(invoice.CustomerReference.DisplayName)
             ? invoice.CustomerReference.DisplayName
             : (invoice.CustomerReference.AccountId.HasValue ? "Khách hàng đăng ký" : "Khách vãng lai");
@@ -98,9 +103,9 @@ public class QuestPdfInvoiceGenerator : IPdfInvoiceGenerator
 
                 row.RelativeItem().Column(c =>
                 {
-                    c.Item().Text("THÔNG TIN LƯỢT ĐỖ XE").Bold().FontSize(10).FontColor(Colors.Blue.Darken3);
-                    c.Item().PaddingTop(3).Text($"Giờ vào: {entryIct:dd/MM/yyyy HH:mm:ss}");
-                    c.Item().Text($"Giờ ra: {exitIct:dd/MM/yyyy HH:mm:ss}");
+                    c.Item().Text(isReservationInvoice ? "THÔNG TIN ĐẶT CHỖ & ĐẶT CỌC" : "THÔNG TIN LƯỢT ĐỖ XE").Bold().FontSize(10).FontColor(Colors.Blue.Darken3);
+                    c.Item().PaddingTop(3).Text($"{(isReservationInvoice ? "Giờ đặt dự kiến" : "Giờ vào")}: {entryIct:dd/MM/yyyy HH:mm:ss}");
+                    c.Item().Text($"{(isReservationInvoice ? "Kết thúc dự kiến" : "Giờ ra")}: {exitIct:dd/MM/yyyy HH:mm:ss}");
                     c.Item().Text($"Tổng thời lượng: {durationText}");
                     c.Item().Text($"Thời lượng tính cước: {invoice.Timing.BillableDurationMinutes} phút");
                 });
@@ -154,7 +159,7 @@ public class QuestPdfInvoiceGenerator : IPdfInvoiceGenerator
                 else
                 {
                     table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(5).Text("1");
-                    table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(5).Text("Cước phí dịch vụ đỗ xe tiêu chuẩn");
+                    table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(5).Text(isReservationInvoice ? "Tiền đặt cọc giữ chỗ đỗ xe" : "Cước phí dịch vụ đỗ xe tiêu chuẩn");
                     table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(5).Text(entryIct.ToString("HH:mm dd/MM"));
                     table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(5).Text(exitIct.ToString("HH:mm dd/MM"));
                     table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(5).AlignCenter().Text($"{invoice.Timing.BillableDurationMinutes}");

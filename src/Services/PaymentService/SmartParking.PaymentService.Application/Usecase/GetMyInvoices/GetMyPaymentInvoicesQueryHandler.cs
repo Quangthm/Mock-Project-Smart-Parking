@@ -2,8 +2,9 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
-using SmartParking.PaymentService.Application.Common.Mappings;
+using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.DTOs.Invoices;
+using SmartParking.PaymentService.Application.Usecase.GetInvoice;
 using SmartParking.PaymentService.Domain.Exceptions;
 
 namespace SmartParking.PaymentService.Application.Usecase.GetMyInvoices;
@@ -13,15 +14,18 @@ public sealed class GetMyPaymentInvoicesQueryHandler : IRequestHandler<GetMyPaym
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly ICurrentActor _currentActor;
     private readonly ILogger<GetMyPaymentInvoicesQueryHandler> _logger;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public GetMyPaymentInvoicesQueryHandler(
         IInvoiceRepository invoiceRepository,
         ICurrentActor currentActor,
-        ILogger<GetMyPaymentInvoicesQueryHandler> logger)
+        ILogger<GetMyPaymentInvoicesQueryHandler> logger,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _invoiceRepository = invoiceRepository;
         _currentActor = currentActor;
         _logger = logger;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<PagedResult<CustomerInvoiceResponseDto>> Handle(GetMyPaymentInvoicesQuery request, CancellationToken cancellationToken)
@@ -57,7 +61,7 @@ public sealed class GetMyPaymentInvoicesQueryHandler : IRequestHandler<GetMyPaym
             cancellationToken);
 
         var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
-        var dtos = items.Select(inv => InvoiceDtoMapper.MapToDto(inv, inv.PaymentOrder)).ToList();
+        var dtos = await InvoiceCustomerDisplayResolver.MapPageWithDisplayNamesAsync(items, _userIdentityPort, cancellationToken);
 
         _logger.LogInformation("Retrieved page {Page}/{TotalPages} ({Count}/{TotalCount} items) for driver account {AccountId}.",
             pageNumber, totalPages, dtos.Count, totalCount, accountId);

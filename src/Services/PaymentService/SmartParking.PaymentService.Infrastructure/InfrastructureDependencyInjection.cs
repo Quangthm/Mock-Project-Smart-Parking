@@ -3,6 +3,7 @@ using MassTransit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using QuestPDF.Infrastructure;
 using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
@@ -62,6 +63,16 @@ public static class InfrastructureDependencyInjection
                 factory.CreateClient("UserServiceClient"),
                 factory.CreateClient("FacilityServiceClient"),
                 httpContextAccessor,
+                internalServiceKey);
+        });
+
+        services.AddScoped<IUserIdentityLookupPort>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            var logger = provider.GetRequiredService<ILogger<UserIdentityHttpAdapter>>();
+            return new UserIdentityHttpAdapter(
+                factory.CreateClient("UserServiceClient"),
+                logger,
                 internalServiceKey);
         });
 

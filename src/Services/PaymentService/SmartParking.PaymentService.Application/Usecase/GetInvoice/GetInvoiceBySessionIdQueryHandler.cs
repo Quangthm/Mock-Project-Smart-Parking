@@ -2,7 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
-using SmartParking.PaymentService.Application.Common.Mappings;
+using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.DTOs.Invoices;
 using SmartParking.PaymentService.Domain.Exceptions;
 
@@ -14,17 +14,20 @@ public sealed class GetInvoiceBySessionIdQueryHandler : IRequestHandler<GetInvoi
     private readonly IPaymentOrderRepository _orderRepository;
     private readonly ICurrentActor _currentActor;
     private readonly ILogger<GetInvoiceBySessionIdQueryHandler> _logger;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public GetInvoiceBySessionIdQueryHandler(
         IInvoiceRepository invoiceRepository,
         IPaymentOrderRepository orderRepository,
         ICurrentActor currentActor,
-        ILogger<GetInvoiceBySessionIdQueryHandler> logger)
+        ILogger<GetInvoiceBySessionIdQueryHandler> logger,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _invoiceRepository = invoiceRepository;
         _orderRepository = orderRepository;
         _currentActor = currentActor;
         _logger = logger;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<CustomerInvoiceResponseDto> Handle(GetInvoiceBySessionIdQuery request, CancellationToken cancellationToken)
@@ -40,6 +43,6 @@ public sealed class GetInvoiceBySessionIdQueryHandler : IRequestHandler<GetInvoi
 
         InvoiceAuthorizationValidator.ValidateAccess(invoice, order, _currentActor);
 
-        return InvoiceDtoMapper.MapToDto(invoice, order);
+        return await InvoiceCustomerDisplayResolver.MapWithDisplayNameAsync(invoice, order, _userIdentityPort, cancellationToken);
     }
 }

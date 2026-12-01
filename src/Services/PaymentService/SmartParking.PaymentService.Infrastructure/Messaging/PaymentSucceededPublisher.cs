@@ -23,6 +23,7 @@ public sealed class PaymentSucceededPublisher(IPublishEndpoint publisher)
             ReferenceId = message.ReferenceId,
             PlateNumber = message.PlateNumber,
             AccountId = message.AccountId,
+            UserId = message.UserId,
             Amount = message.Amount,
             ParkingFee = message.ParkingFee,
             PenaltyFee = message.PenaltyFee,

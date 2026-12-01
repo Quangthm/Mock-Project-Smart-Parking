@@ -19,6 +19,7 @@ public sealed record PaymentSucceededV1
     public Guid ReferenceId { get; init; }
     public string? PlateNumber { get; init; }
     public Guid? AccountId { get; init; }
+    public Guid? UserId { get; init; }
 
     public decimal Amount { get; init; }
     public decimal ParkingFee { get; init; }
