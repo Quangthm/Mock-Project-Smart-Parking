@@ -1,5 +1,99 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 1 December 2026 — AV-E2b.3c isolated PostgreSQL qualification
+
+**Complete within A10. Independent review and Technical Lead acceptance of .3c are pending.** A09 accepted the controlled .3b transport. The Lead committed and published `9b309ef7ea33065b4715df0cb0a337ba000d3291`. Independent post-push source and assertion review satisfied the A10 review condition. These decisions supersede the earlier .3b status below. The December 4 demo stays at PR #122 exact-only/v2.
+
+**Repository and inventory.** Entry and exit were at that full HEAD on `feature/SPARK-272-driver-view-parking-information-and-availability` in `C:/Github/smart-parking-system`, tracking the same branch on origin, 0 ahead and 0 behind the local tracking ref. Index empty. The only entry difference was the untracked `docs/05-project-management/handoffs/SmartParking-Facility-Technical-Lead-Handoff-v1.0-20261201.md`. It remains outside the package. A10 adds [ResourceAvailabilityPostgresTests.cs](../../../tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityPostgresTests.cs) and modifies this session and the [v0.11 decision ledger](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.11.md). Zero production changes or deletions. No earlier suite ran. Retain .2a's 76 controlled cases, one C02 PostgreSQL pass and 18 repeat captures, .3a's 39 controlled passes, and .3b's 29 distinct final passes over 30 executions. The .3b synthetic maximum remains 704,701 bytes.
+
+### Infrastructure and execution
+
+Two successive disposable PostgreSQL 16.15 instances used the locally cached `postgres:16-alpine` image `sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139`. Docker Desktop Linux engine 29.6.1, x86_64, 16 CPUs, 16,120,885,248 bytes engine memory. Windows x64 TestServer, Debug build, SDK 10.0.401, runtime 10.0.12, xUnit adapter 3.1.4. Each run used tmpfs at `/var/lib/postgresql/data`, one Docker-assigned loopback port, an in-memory random password and synthetic rows. No stack, RabbitMQ, shared database or installed application was started.
+
+| Run | Container name / database | Container ID | System identifier | Host port |
+|---|---|---|---|---:|
+| Initial matrix | spark272-3c-47019cc383cf / spark272_3c_47019cc383cf | 774daa8803c43fd9395aea6f66019aab8d6c1d7bad4b9afa921cd32171c0cd67 | 7714360473621999651 | 61570 |
+| Targeted follow-up | spark272-3c-21daa827d455 / spark272_3c_21daa827d455 | f103786776e326c7ec4ceef534e7d7cb0205ec57fecf38a26b6e14ab8440ae09 | 7714361346941087779 | 60386 |
+
+The wrapper captured container IDs/names/states/ports and volume names before each start. It verified the returned ID, nonce label, image, running state, data tmpfs and loopback mapping, waited for TCP readiness, and verified the database, cluster identifier, version and data directory before initialization. The test process independently matched the loopback database name and `pg_control_system()` identifier before writing any fixture rows.
+
+```powershell
+docker --context desktop-linux ps -a --no-trunc --format '{{.ID}} {{.Names}} {{.State}} {{.Ports}}'
+docker --context desktop-linux volume ls -q
+docker --context desktop-linux run -d --pull=never --name $pgName --label "spark272.3c=$nonce" --tmpfs /var/lib/postgresql/data -p '127.0.0.1::5432' -e "POSTGRES_DB=$pgDb" -e POSTGRES_PASSWORD $imageId
+$info = docker --context desktop-linux inspect $runId | ConvertFrom-Json
+docker --context desktop-linux exec $runId pg_isready -q -h 127.0.0.1 -U postgres -d $pgDb
+docker --context desktop-linux exec $runId psql -XAtq -U postgres -d $pgDb -c "select current_database(),system_identifier,current_setting('server_version'),current_setting('data_directory') from pg_control_system()"
+foreach ($file in @('scripts/database/microservices/03b-reservation-operations-service-db.sql','scripts/database/seeds/03b-reservation-policy-defaults.sql')) {
+    Get-Content -Raw -Encoding UTF8 -LiteralPath $file | docker --context desktop-linux exec -i $runId psql -Xq -v ON_ERROR_STOP=1 -U postgres -d $pgDb
+}
+```
+
+`$nonce` is a fresh 12-digit hexadecimal suffix. Set the process-local `SMARTPARK_QUOTE_TEST_DB` to the verified loopback instance and `SMARTPARK_3C_SYSTEM_ID` to its observed system identifier. The fixture fails closed on a mismatched target. Schema initialization used the two existing scripts. Their four already-existing-column notices in each run were informational.
+
+```powershell
+dotnet build tests/Services/SmartParking.OperationService.Tests --no-restore --nologo -m:1 -p:UseSharedCompilation=false
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-build --no-restore --nologo --filter 'FullyQualifiedName~ResourceAvailabilityPostgresTests' --logger 'console;verbosity=detailed'
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-build --no-restore --nologo --filter 'FullyQualifiedName~ResourceAvailabilityPostgresTests.PG07_Bounded|FullyQualifiedName~ResourceAvailabilityPostgresTests.PG04_Exclusive|FullyQualifiedName~ResourceAvailabilityPostgresTests.PG10_Representative' --logger 'console;verbosity=detailed'
+git diff --check
+```
+
+First build stopped with two fixture CS0229 errors (ambiguous Version), nine NU1900 warnings and two existing CS9107 warnings. Qualifying the test host constant resolved both errors. The next two builds each succeeded with nine NU1900 warnings and zero errors. NU1900 concerns unavailable vulnerability metadata. The sandbox initially denied Docker pipe access. The permitted Docker execution succeeded. Both testhosts discovered and ran all selected cases with zero skips or testhost failures.
+
+| Run | Selected / executed | Passed | Failed | Repeat accounting |
+|---|---:|---:|---:|---|
+| Initial | 11 / 11 | 10 | 1 | Allocation overflow returned null for commercial commitment at the original bay. The fixture expected true. AV-11 requires allocation coverage to prove the effective bay. |
+| Follow-up | 5 / 5 | 5 | 0 | Three bounded-family repeats added direct materialized-row counts above the sentinel. Two new cases cover exact horizon equality and the populated performance profile. |
+| Final disposition | 13 distinct | 13 | 0 unresolved | 16 executions, 15 passing executions and one preserved first-attempt assertion failure. |
+
+### PG01–PG10 outcomes
+
+Only the qualification TestServer enabled the exact private POST. An ephemeral RSA-2048 signer supplied an RS256 Facility service JWT bound to the test tenant/site. The host used production authentication, MediatR, `ReadResourceAvailabilityHandler`, the registered scoped `DiscoveryCapacityBatchReader`, EF/Npgsql and the canonical `DiscoveryCapacitySnapshot` / `ReservationAvailabilityFacts.Calculate` path. The harness asserted the concrete reader type and added a scoped `DiscoveryBatchCommandObserver` to its DbContext. The request builder supplied synthetic registered and authorized visible membership. The test suite did not start the controlled HTTP host or replace the reader. No actual Facility signer, Operator assignment or 3D composition was exercised.
+
+| Requirement | Level and observed evidence | Result |
+|---|---|---|
+| PG01 | Authenticated TestServer POST reached PostgreSQL. Four occupation/departure HTTP reads each executed six SELECTs. | Pass |
+| PG02 | Direct registered reader, identical five CAR resources and one persisted located visit. No visible inventory, then visible sizes 0, 1, 64, 2,048. Distinct union 5, 5, 5, 64, 2,048. Six SELECTs in every case, five calculations, exact G=W=4 throughout. Observations 0, 0, 1, 64, 2,048. | Pass |
+| PG03 | Five ordinary CARs plus one visible-only occupied motorcycle. HTTP returned five calculations, G=W=5 and inapplicable B. Motorcycle-only response retained 5/5, one true/true observation, null calculation and no hidden CAR IDs. Persisted RecordDeparture changed it to false/false. A motorcycle occupying an ordinary CAR bay and occupied restricted and backup CAR bays yielded three blocked resources and G=2. | Pass |
+| PG04 | Actual HTTP full and motorcycle-only views agreed across current, future point and interval. Current G/W=5/5. Future G=5, W unknown, motorcycle actual true and projection true/false on opposite sides of the four-hour horizon. Interval G=5, W inapplicable. With three bookings, overlap inside the requested stay gave B=4 at zero buffer. A 15-minute Operations buffer included the booking at original end, excluded the one at end+15, and gave B=3. The platform fixture value was restored. A separate real PostgreSQL fact-to-domain case anchored its target to one read-only snapshot DB timestamp and persisted policy. At −1 µs, equality and +1 µs, actual occupation stayed true, target occupation was true/false/false and G was 0/1/1. | Pass |
+| PG05 | Wrong tenant/same site and same tenant/wrong site each had booked, pinned, located and unlocated-admission facts. Three narrow authorized views retained G=W=5, false occupation/commitment/allocation and only the selected ID. Conflicting persisted site ownership degraded to unknown and empty rows. Either signed/body scope mismatch returned 403 before SQL. | Pass |
+| PG06 | Session-command interceptor queried the live transaction settings (repeatable read/on) and awaited a separate writer's atomic departure from bay 1 and active booking on bay 2. The in-flight HTTP read returned occupied/uncommitted, the next returned vacant/committed. Both gave G=4. This distinguishes incompatible mixed snapshots that an aggregate-only assertion could miss. | Pass |
+| PG07 | Separate visits, bookings and allocations fixtures. At 2,048 applicable rows, G=3. With 2,055 persisted in that family, real bounded SQL materialized 2,049, and G/W became unknown with null values. Visits overflow withheld occupation and preserved an independent commercial blocker. Booking and allocation overflow retained independent occupation. Allocation overflow withheld effective-bay commitment. Separately, a single uncertain named claim retained a certified G minimum of 4 out of 5 with null exact. | Pass |
+| PG08 | Isolated ACCESS EXCLUSIVE lock, with matching backend PID, query and lock wait confirmed by pg_stat_activity. The real private deadline produced 504 DEPENDENCY_TIMEOUT. A separately canceled client received cancellation. Each blocked query disappeared while the lock remained held. A second wave reached 16 real blocked SQL reads, the seventeenth got 429, and all 16 completed with 200 on rollback. Subsequent W=5 and zero open fixture transactions. | Pass |
+| PG09 | Actual UTF-8 JSON body measurements below. At 2,048 registered and visible CARs, 2,048 calculations and observations, the real response was 701,045 bytes under the 786,432 cap. Historical synthetic maximum 704,701 bytes remains separate. | Pass |
+| PG10 | Four current-read fixture profiles, sequential and concurrency four, 96 measured requests plus four warm-ups. Six SELECTs in every measured request, zero timeout/overload, zero open fixture transactions. | Pass |
+
+The observer counts async EF reader executions. For these completed current reads they were the database timestamp, site state, structure holds, sessions, allocations and bookings. The last three retrieve operational fact families. Setup, identity probes, BEGIN, SET TRANSACTION READ ONLY, COMMIT/ROLLBACK and cleanup were outside the count. The single reader invocation and one calculation per scope are established by the handler/reader call path and the measured command sequence. The observer does not instrument domain method calls.
+
+### Database-backed payload and latency
+
+Each row below contains 12 measured requests. Four concurrent requests were issued in each of three waves. Sequential rows used 12 single requests. Registered, visible, union, calculation-row and observation-row counts all equal the stock column. Sparse profiles had two open sessions (one located, one unlocated admission), one current reservation and zero allocations. The populated 256-bay site had 32 located sessions, eight unlocated admissions, 24 current reservations and eight linked allocations. Its G/W were 200/192. Each profile used one separate HTTP 200 warm-up: 113.31, 34.93, 81.15 and 153.78 ms for sparse 5, 256, 2,048 and populated 256 respectively.
+
+| Stock / facts | Concurrent | Input bytes | Output bytes | Median ms | p95 ms | Max ms | Process allocated bytes / 12 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 5 sparse | 1 | 1,602–1,603 | 2,327 | 24.47 | 31.80 | 31.80 | 14,080,000 |
+| 5 sparse | 4 | 1,602–1,603 | 2,327 | 32.84 | 93.36 | 93.36 | 14,307,848 |
+| 256 sparse | 1 | 59,081–59,082 | 88,177 | 26.24 | 51.97 | 51.97 | 30,024,712 |
+| 256 sparse | 4 | 59,081–59,082 | 88,177 | 36.31 | 51.08 | 51.08 | 30,015,768 |
+| 2,048 sparse | 1 | 469,450 | 701,045 | 63.37 | 282.66 | 282.66 | 151,842,816 |
+| 2,048 sparse | 4 | 469,448–469,450 | 701,045 | 104.12 | 201.87 | 201.87 | 150,038,816 |
+| 256 populated | 1 | 59,081–59,082 | 88,002 | 32.68 | 44.88 | 44.88 | 32,581,776 |
+| 256 populated | 4 | 59,081–59,082 | 88,002 | 38.75 | 78.60 | 78.60 | 32,783,144 |
+
+Latency covers TestServer SendAsync through reading the response bytes, after request construction/signing. It includes transport handling, real DB work and response serialization. Median averages the middle two samples. Nearest-rank p95 equals the largest of 12. Allocation deltas include the test client, request construction, response buffers, host and managed DB provider. They do not establish server-only allocations, peak or retained memory. The sample covers this isolated environment and these fact densities. Production SLA, combined worst-case populations and real Facility network latency remain unqualified.
+
+### Cleanup and disposition
+
+Each run disposed host, client, EF contexts, locks/transactions, RSA signer and the test-specific connection pools. Before removal, each instance reported zero remaining clients other than the verification connection. The wrapper restored its three process-local variables and removed only its captured container ID. All 27 pre-existing container identities/states/ports and all 47 volume names matched the entry inventories after both runs. The temp key inventory returned to zero. The setup created no persistent volume.
+
+```powershell
+docker --context desktop-linux exec $runId psql -XAtq -U postgres -d $pgDb -c "select count(*) from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid()"
+docker --context desktop-linux rm -f -v $runId
+```
+
+No mandatory .3c case remains open at the levels stated above. Submit these three files for independent review and Technical Lead acceptance. Facility trust/assignment/integration (.4), D08, AV-24, AV-30.1, future W (AV-E2d), public producer/consumer activation and deployment retain separate gates. Architecture version remains v0.11. Historical annex from its heading through EOF: 147,560 bytes, SHA-256 `7ef30ae8afa698589b5889926164f3b817757191318460573db745008a1d8dcf`.
+
+
 ## 1 December 2026 — AV-E2b.3b private Operations transport
 
 **Status.** AV-E2b.3b is complete in the local worktree for Technical Lead review. A08 accepted AV-E2b.3a. The published feature commit `628fc47fe2535154bf6f9e5cca9893e700ee894f` (parent `847ccadc3699d06f491ed816456bac96a6daf69a`) received independent source and test-assertion review. Its 39 controlled passes and the earlier .2a evidence retain their recorded verification levels. The December 4 public demo uses PR #122 exact-only/v2. See the [v0.11 decision and verification ledger](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.11.md).
