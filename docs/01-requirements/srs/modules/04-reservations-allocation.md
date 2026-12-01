@@ -228,6 +228,8 @@ Recover lost capacity using conforming alternatives and established priority wit
 
 Show booking identifier, QR/ticket, vehicle, requested versus allocated place, interval, lifecycle/reallocation history, reasons, accepted terms and applicable payment/arrival/offer deadlines. Payment/refund/physical visit statuses are separate; Driver sees only own authorized records. Show committed Account, vehicle, Facility and final evaluation check states, payment readiness and future subscription processing through authenticated request-scoped SignalR. One authoritative status read on initial connection, reconnect or explicit restoration is allowed; status polling is prohibited.
 
+For a facility failure, maintenance or closure, expose the accepted reservation status and Operations-recorded reason through existing authorized reservation details/history or supported notifications. Facility owns its availability facts and Payment owns financial outcomes. The Driver can read the reason without an appeal or support ticket. Existing recovery and compensation rights apply.
+
 ### FR-RES-11
 
 **Status:** CONFIRMED — implementation pending / not assessed  
@@ -282,4 +284,4 @@ Driver-initiated switching is deferred in this slice. Its future policy permits 
 **Actors:** Driver, Operator, Owner  
 **Stories:** US-D01, US-O05, US-OW02
 
-Use the effective `RESERVATION_PROTECTION_WINDOW` (default 4 hours), separate fixed backup and dynamic protection, compatible temporal claims and a conflict queue for affected claimants. Use the effective `OCCUPANCY_VALIDITY_TIMESPAN` (default 4 hours) for occupancy projection; it is never a timer to free a vehicle. A requested/protected slot may remain physically occupied by another Driver during that horizon; protection tracks the future claim without implying fulfillment or displacement. Protect requested preferences without promising impossible exact-slot admission.
+Use the effective `RESERVATION_PROTECTION_WINDOW` (default 4 hours), separate fixed backup and dynamic protection, compatible temporal claims and a conflict queue for affected claimants. Use the effective `OCCUPANCY_VALIDITY_TIMESPAN` (default 4 hours) for occupancy projection; it is never a timer to free a vehicle. A requested/protected slot may remain physically occupied by another Driver during that horizon; protection tracks the future claim without implying fulfillment or displacement. Protect requested preferences without promising impossible exact-slot admission. AV-21 retains one additional ordinary unit per independently occupied effective bay with unfulfilled advance protection, including successive compatible bookings. Availability consumes authoritative reassignment, cancellation and release. Allocation owns maintenance recovery. It creates no extra named claim or commercial quota. Existing admission, buffer and half-open interval compatibility rules continue to apply.
