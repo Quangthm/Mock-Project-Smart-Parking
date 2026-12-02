@@ -83,6 +83,7 @@ public sealed class StructureCommitmentsClient(
     }
 
 
+    [Obsolete("Legacy 2PC method retained only until SmartParking.UserService.Tests/StructureHttpContractTests.cs is updated by UserService owner.")]
     public async Task<CommitmentSnapshot> AcquireAsync(
         Guid tenantId, Guid siteId, Guid token, CancellationToken cancellationToken)
     {
@@ -108,6 +109,7 @@ public sealed class StructureCommitmentsClient(
         }
     }
 
+    [Obsolete("Legacy 2PC method retained only until SmartParking.UserService.Tests/StructureHttpContractTests.cs is updated by UserService owner.")]
     public async Task ReleaseAsync(
         Guid tenantId, Guid siteId, Guid token, StructureOutcome? outcome,
         CancellationToken cancellationToken)
@@ -128,28 +130,6 @@ public sealed class StructureCommitmentsClient(
         catch (Exception error) when (IsTransportFailure(error, cancellationToken))
         {
             logger?.LogError(error, "Failed to release structure commitments for SiteId {SiteId} with Token {Token}", siteId, token);
-            throw Unavailable();
-        }
-    }
-
-    public async Task ForceReleaseAsync(
-        Guid tenantId, Guid siteId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var response = await client.DeleteAsync(
-                $"internal/structure/{siteId}/holds?tenantId={tenantId}", cancellationToken);
-            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-                throw new StructureException("STRUCTURE_BUSY", "Another edit has a pending hold.");
-            if (!response.IsSuccessStatusCode)
-            {
-                await LogDownstreamFailureAsync("force release", siteId, response, cancellationToken);
-                throw Unavailable();
-            }
-        }
-        catch (Exception error) when (IsTransportFailure(error, cancellationToken))
-        {
-            logger?.LogError(error, "Failed to force release structure commitments holds for SiteId {SiteId}", siteId);
             throw Unavailable();
         }
     }

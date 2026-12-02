@@ -134,7 +134,16 @@ public sealed class FacilityController(
                         window.Start,
                         window.End,
                         window.Reason,
-                        window.EnforcementState
+                        window.EnforcementState,
+                        scope = window.SlotId is { } slotId && slotId != Guid.Empty && window.UnitId is { } unitId && unitId != Guid.Empty
+                            ? "SLOT"
+                            : window.SlotId is null && window.UnitId is { } scopedUnitId && scopedUnitId != Guid.Empty
+                                ? "UNIT"
+                                : window.SlotId is null && window.UnitId is null
+                                    ? "SITE"
+                                    : (string?)null,
+                        window.UnitId,
+                        window.SlotId
                     })
                 }
             }
