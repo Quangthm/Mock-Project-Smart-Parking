@@ -54,6 +54,7 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
           backgroundColor: `${SLOT_VISUAL_STATE_HEX.backup}1f`,
         }
       : undefined
+  const session = inspectedSlot?.parkingSession
   const isBookable = inspectedSlot?.isBookable === true
 
   if (!inspectedSlot) return null
@@ -103,9 +104,9 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
         </div>
 
         <div className="flex justify-between items-center">
-          <span className="text-[var(--muted)]">AI plate result:</span>
+          <span className="text-[var(--muted)]">Vehicle plate:</span>
           <span className="font-mono font-bold text-[var(--primary)]">
-            {inspectedSlot.demoPlate ?? "Not scanned"}
+            {session?.originalPlate ?? session?.normalizedPlate ?? "Unknown"}
           </span>
         </div>
 
@@ -118,44 +119,33 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
 
       </div>
 
-      {(inspectedSlot.demoSession || inspectedSlot.demoImageUrl) && (
+      {session && (
         <section className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--primary)]">
                 Parking Session
               </span>
-              <h4 className="text-sm font-bold text-[var(--fg)]">
-                {inspectedSlot.demoSession ? "Session detail after AI assignment" : "Check-in image awaiting scan"}
-              </h4>
             </div>
-            {inspectedSlot.demoSession && (
-              <span className="rounded px-2 py-1 text-xs font-bold uppercase text-green-500 bg-green-500/10">
-                {formatStatus(inspectedSlot.demoSession.status)}
-              </span>
-            )}
+            <span className="rounded px-2 py-1 text-xs font-bold uppercase text-green-500 bg-green-500/10">
+              {formatStatus(session.status)}
+            </span>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
-            {inspectedSlot.demoSession ? (
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-xs">
-                <SessionField label="Session ID" value={inspectedSlot.demoSession.id} mono />
-                <SessionField label="Ticket Reference" value={inspectedSlot.demoSession.ticketReference} mono />
-                <SessionField label="Original Plate" value={inspectedSlot.demoSession.originalPlate} mono />
-                <SessionField label="Normalized Plate" value={inspectedSlot.demoSession.normalizedPlate} mono />
-                <SessionField label="Vehicle Type" value={inspectedSlot.demoSession.vehicleType} />
-                <SessionField label="Entry Time" value={formatDate(inspectedSlot.demoSession.entryTime)} />
-                <SessionField label="Exit Time" value={inspectedSlot.demoSession.exitTime ? formatDate(inspectedSlot.demoSession.exitTime) : "Still inside"} />
-                <SessionField label="Parking Slot" value={inspectedSlot.number} mono />
-              </div>
-            ) : (
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-xs text-[var(--muted)]">
-                Plate recognition has not run yet. Scan this slot to confirm the vehicle and mark it occupied.
-              </div>
-            )}
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-xs">
+              <SessionField label="Session ID" value={session.id} mono />
+              <SessionField label="Ticket Reference" value={session.ticketReference ?? "Unknown"} mono />
+              <SessionField label="Original Plate" value={session.originalPlate ?? "Unknown"} mono />
+              <SessionField label="Normalized Plate" value={session.normalizedPlate ?? "Unknown"} mono />
+              <SessionField label="Vehicle Type" value={session.vehicleType} />
+              <SessionField label="Entry Time" value={formatDate(session.entryTime)} />
+              <SessionField label="Exit Time" value={session.exitTime ? formatDate(session.exitTime) : "Still inside"} />
+              <SessionField label="Parking Slot" value={inspectedSlot.number} mono />
+            </div>
             <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
-              {inspectedSlot.demoSession?.entryImageUrl || inspectedSlot.demoImageUrl ? (
+              {session.entryImageUrl ? (
                 <img
-                  src={inspectedSlot.demoSession?.entryImageUrl ?? inspectedSlot.demoImageUrl}
+                  src={session.entryImageUrl}
                   alt={`Check-in scan for slot ${inspectedSlot.number}`}
                   className="h-full min-h-48 w-full object-cover"
                 />
@@ -165,7 +155,7 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
                 </div>
               )}
               <p className="border-t border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">
-                Check-in scan / demo camera image
+                Check-in image
               </p>
             </div>
           </div>

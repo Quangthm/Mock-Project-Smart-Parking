@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   reservationApi,
-  type DemoSlotSession,
   type OperatorSite,
   type OperatorSlot,
   type ParkingSessionHistoryEntry,
 } from "../../../lib/operatorApi"
-import { AuthApiError } from "../../../lib/authApi"
 import { parkingApi } from "../../../lib/parkingApi"
 import type { LotType, SlotStatus } from "../../../lib/types"
 import {
@@ -51,67 +49,6 @@ export type LotVisualFilter =
   | "unavailable"
 
 type ViewMode = "3d" | "grid" | "list"
-type DemoVehicle = {
-  plate: string
-  imageUrl: string
-  session: DemoSlotSession
-}
-
-type PendingCheckIn = {
-  plate: string
-  imageUrl?: string
-  vehicleType?: string
-  session?: DemoSlotSession
-  slotId?: string
-}
-
-function toDemoSession(session: ParkingSessionHistoryEntry): DemoSlotSession {
-  const plate = session.originalPlate ?? session.normalizedPlate ?? ""
-  return {
-    id: session.id,
-    reservationId: session.reservationId,
-    originalPlate: plate,
-    normalizedPlate: session.normalizedPlate ?? plate.replace(/[^a-zA-Z0-9]/g, "").toUpperCase(),
-    vehicleType: session.vehicleType,
-    ticketReference: session.ticketReference ?? `SESSION-${session.id.slice(0, 8).toUpperCase()}`,
-    entryTime: session.entryTime,
-    exitTime: session.exitTime,
-    status: session.status,
-    entryImageUrl: session.entryImageUrl,
-    exitImageUrl: session.exitImageUrl,
-  }
-}
-
-function pendingCheckInStorageKey(siteId: string) {
-  return `smartpark:demo-pending-checkins:${siteId}`
-}
-
-function acceptsDemoVehicle(slot: OperatorSlot, vehicleType?: string) {
-  return vehicleType !== "CAR" || slot.vehicleType === "CAR" || slot.vehicleType === "ANY"
-}
-
-function demoVehicleImage(index: number) {
-  const colors = ["#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#fb7185"]
-  const color = colors[index % colors.length]
-  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#111827"/><rect x="34" y="34" width="572" height="292" rx="18" fill="${color}" opacity=".22"/><text x="320" y="180" fill="white" text-anchor="middle" font-family="Arial" font-size="24">DEMO CAMERA CAPTURE</text></svg>`)}`
-}
-
-function createDemoSession(plate: string, vehicleType: string, imageUrl: string): DemoSlotSession {
-  const now = new Date().toISOString()
-  return {
-    id: `demo-session-${crypto.randomUUID()}`,
-    originalPlate: plate,
-    normalizedPlate: plate.replace(/[^a-zA-Z0-9]/g, "").toUpperCase(),
-    vehicleType,
-    ticketReference: `WALKIN-${plate.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()}`,
-    entryTime: now,
-    exitTime: null,
-    status: "ACTIVE",
-    entryImageUrl: imageUrl,
-    exitImageUrl: null,
-  }
-}
-
 /**
  * The data lane attaches the operational snapshot to the operator site. Both
  * `operationalLayout` and `layout` are accepted so this screen keeps working
@@ -223,7 +160,7 @@ export function resolveSlotAxes(
 ): SlotAxes {
   const direct = slot as AxesAwareSlot
   return {
-    physicalState:
+    physicalState: slot.parkingSession ? "OCCUPIED" :
       projected?.physicalState ??
       direct.physicalState ??
       legacyPhysicalState(slot),
@@ -281,8 +218,9 @@ export function useLotStatus(
   const [now, setNow] = useState(() => Date.now())
   const [refreshing, setRefreshing] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
-  const [demoAssignments, setDemoAssignments] = useState<Record<string, DemoVehicle>>({})
-  const [pendingDemoAssignments, setPendingDemoAssignments] = useState<Record<string, DemoVehicle>>({})
+  const [sessions, setSessions] = useState<ParkingSessionHistoryEntry[]>([])
+  const sessionRead = useRef(0)
+  const scanning = useRef(false)
   const [isScanning, setIsScanning] = useState(false)
   const [scanError, setScanError] = useState("")
   const [lastScanAt, setLastScanAt] = useState<number | null>(null)
@@ -327,6 +265,8 @@ export function useLotStatus(
   useEffect(() => {
     if (previousSiteIdRef.current === site?.id) return
     previousSiteIdRef.current = site?.id
+    setLastScanAt(null)
+    setScanError("")
     lastLayoutRef.current = null
     setFetchedLayout(null)
   }, [site?.id])
@@ -403,200 +343,55 @@ export function useLotStatus(
       })
   }, [site, isOutdoor, selectedFloor])
 
+  const siteId = site?.id
+  useEffect(() => {
+    const generation = ++sessionRead.current
+    if (!siteId) return
+    void reservationApi.listParkingSessions(siteId).then(rows => {
+      if (sessionRead.current === generation) setSessions(rows)
+    }).catch(() => {
+      if (sessionRead.current === generation) setSessions([])
+    })
+    return () => { sessionRead.current++ }
+  }, [siteId, lot, activeLayout])
+
   const scanSlots = useCallback(async () => {
-    if (!site || isScanning || Object.keys(pendingDemoAssignments).length === 0) return
+    if (!siteId || scanning.current) return
+    scanning.current = true
     setIsScanning(true)
     setScanError("")
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 850))
-
-    const failed: Record<string, DemoVehicle> = {}
-    const completedIds: string[] = []
-    const staleIds: string[] = []
-    const errors: string[] = []
-    for (const [slotId, vehicle] of Object.entries(pendingDemoAssignments)) {
-      const referenceId = vehicle.session.reservationId ?? vehicle.session.id
-      try {
-        const session = await reservationApi.scanParkingSession(site.id, referenceId, slotId)
-        const assignedSlotId = session.currentSlotId ?? slotId
-        setDemoAssignments((current) => ({
-          ...current,
-          [assignedSlotId]: { ...vehicle, session: toDemoSession(session) },
-        }))
-        completedIds.push(vehicle.session.id)
-      } catch (error) {
-        if (error instanceof AuthApiError && error.status === 404 &&
-            error.code === "PARKING_SESSION_NOT_FOUND") {
-          // This local pending item has no active session in OperationService. Drop the
-          // stale browser-only assignment so every later scan does not retry the same 404.
-          staleIds.push(vehicle.session.id)
-          errors.push(`${vehicle.plate}: active parking session was not found; check in the vehicle again.`)
-          continue
-        }
-        failed[slotId] = vehicle
-        errors.push(`${vehicle.plate}: ${error instanceof Error ? error.message : "Could not save the scanned parking slot."}`)
-      }
+    try {
+      const rows = await reservationApi.listParkingSessions(siteId)
+      const target = rows.filter(s => s.siteId === siteId && s.status === "ACTIVE" && !s.exitTime &&
+        s.vehicleType === "CAR" && !s.currentSlotId && !s.locationScannedAt && !s.currentSpatialUnitId && s.normalizedPlate)
+        .sort((a, b) => Date.parse(a.entryTime) - Date.parse(b.entryTime) ||
+          Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id))[0]
+      if (!target) throw new Error("No unlocated car is waiting for Scan.")
+      const committed = await reservationApi.scanParkingSession(siteId, target.id)
+      if (previousSiteIdRef.current !== siteId) return
+      sessionRead.current++
+      setSessions(rows.map(s => s.id === committed.id ? committed : s))
+      setLastScanAt(Date.now())
+      await refreshLayout()
+    } catch (error) {
+      if (previousSiteIdRef.current === siteId)
+        setScanError(error instanceof Error ? error.message : "Could not scan the parking session.")
+    } finally {
+      scanning.current = false
+      setIsScanning(false)
     }
+  }, [siteId, refreshLayout])
 
-    setPendingDemoAssignments(failed)
-    if (errors.length > 0) setScanError(errors.join(" "))
-    const storageKey = pendingCheckInStorageKey(site.id)
-    const pending = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as PendingCheckIn[]
-    window.localStorage.setItem(storageKey, JSON.stringify(
-      pending.filter((item) => !completedIds.includes(item.session?.id ?? "") &&
-        !staleIds.includes(item.session?.id ?? "")),
-    ))
-    setLastScanAt(Date.now())
-    if (completedIds.length > 0) await refreshLayout()
-    setIsScanning(false)
-  }, [isScanning, pendingDemoAssignments, refreshLayout, site])
-
-  useEffect(() => {
-    if (!site) return
-    setDemoAssignments({})
-    setPendingDemoAssignments({})
-    setLastScanAt(null)
-
-    let active = true
-    void reservationApi.listParkingSessions(site.id).then((sessions) => {
-      if (!active) return
-      const assignments: Record<string, DemoVehicle> = {}
-      const locatedIds = new Set<string>()
-      for (const session of sessions) {
-        if (!session.currentSlotId || !session.locationScannedAt ||
-            !(session.status === "ACTIVE" || session.status === "PENDING_PAYMENT")) continue
-        const vehicle = toDemoSession(session)
-        locatedIds.add(session.id)
-        if (session.reservationId) locatedIds.add(session.reservationId)
-        assignments[session.currentSlotId] = {
-          plate: vehicle.originalPlate,
-          imageUrl: vehicle.entryImageUrl ?? "",
-          session: vehicle,
-        }
-      }
-      setDemoAssignments(assignments)
-      if (locatedIds.size > 0) {
-        setPendingDemoAssignments((current) => Object.fromEntries(
-          Object.entries(current).filter(([, vehicle]) => !locatedIds.has(vehicle.session.id)),
-        ))
-        const key = pendingCheckInStorageKey(site.id)
-        const pending = JSON.parse(window.localStorage.getItem(key) ?? "[]") as PendingCheckIn[]
-        window.localStorage.setItem(key, JSON.stringify(
-          pending.filter((item) => !item.session || !locatedIds.has(item.session.id)),
-        ))
-      }
-    }).catch(() => undefined)
-
-    const stored = JSON.parse(
-      window.localStorage.getItem(pendingCheckInStorageKey(site.id)) ?? "[]",
-    ) as PendingCheckIn[]
-    if (stored.length === 0) return () => { active = false }
-    const assignments: Record<string, DemoVehicle> = {}
-    const availableSlots = site.slots.filter((slot) => slot.status === "available")
-    stored.forEach((checkIn, index) => {
-      const candidates = availableSlots.filter((slot) =>
-        acceptsDemoVehicle(slot, checkIn.vehicleType ?? checkIn.session?.vehicleType))
-      const slot = candidates.find((candidate) => candidate.id === checkIn.slotId)
-        ?? candidates[Math.floor(Math.random() * candidates.length)]
-      if (!slot) return
-      availableSlots.splice(availableSlots.indexOf(slot), 1)
-      const imageUrl = checkIn.imageUrl || demoVehicleImage(Date.now() + index)
-      assignments[slot.id] = {
-        plate: checkIn.plate,
-        imageUrl,
-        session: checkIn.session ?? createDemoSession(checkIn.plate, checkIn.vehicleType ?? "CAR", imageUrl),
-      }
-      checkIn.slotId = slot.id
+  const allSlots = useMemo<OperatorSlot[]>(() => {
+    const bySlot = new Map(sessions.filter(s => s.siteId === siteId && !s.exitTime && s.currentSlotId)
+      .map(s => [s.currentSlotId, s]))
+    return (site?.slots ?? []).map(slot => {
+      const session = bySlot.get(slot.id)
+      if (!session) return slot
+      return { ...slot, status: "occupied", physicalState: "OCCUPIED", isPhysicallyOccupied: true,
+        isBookable: false, parkingSession: session }
     })
-    setPendingDemoAssignments(assignments)
-    window.localStorage.setItem(pendingCheckInStorageKey(site.id), JSON.stringify(stored))
-    return () => { active = false }
-  }, [site?.id])
-
-  useEffect(() => {
-    const handleCheckIn = (event: Event) => {
-      const detail = (event as CustomEvent<{
-        siteId: string; plate: string; imageUrl?: string; session?: DemoSlotSession; vehicleType?: string
-        slotId?: string; recordedSlotId?: string
-      }>).detail
-      if (!site || detail.siteId !== site.id) return
-      const imageUrl = detail.imageUrl || demoVehicleImage(Date.now())
-      const vehicle = {
-        plate: detail.plate,
-        imageUrl,
-        session: detail.session ?? createDemoSession(detail.plate, detail.vehicleType ?? "CAR", imageUrl),
-      }
-      if (detail.recordedSlotId) {
-        const slotId = detail.recordedSlotId
-        setDemoAssignments((current) => ({ ...current, [slotId]: vehicle }))
-        void refreshLayout()
-        return
-      }
-      const occupiedIds = new Set(Object.keys(demoAssignments))
-      const pendingIds = new Set(Object.keys(pendingDemoAssignments))
-      const availableSlots = site.slots.filter((slot) =>
-        slot.status === "available" && !occupiedIds.has(slot.id) && !pendingIds.has(slot.id) &&
-        acceptsDemoVehicle(slot, vehicle.session.vehicleType),
-      )
-      const slot = availableSlots.find((candidate) => candidate.id === detail.slotId)
-        ?? availableSlots[Math.floor(Math.random() * availableSlots.length)]
-      if (!slot) return
-      setPendingDemoAssignments((current) => ({ ...current, [slot.id]: vehicle }))
-      const storageKey = pendingCheckInStorageKey(site.id)
-      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as PendingCheckIn[]
-      const existingIndex = stored.findIndex((checkIn) => checkIn.session?.id === vehicle.session.id)
-      if (existingIndex >= 0) {
-        stored[existingIndex] = { ...stored[existingIndex], ...vehicle, slotId: slot.id }
-        window.localStorage.setItem(storageKey, JSON.stringify(stored))
-      } else {
-        stored.push({ ...vehicle, slotId: slot.id })
-        window.localStorage.setItem(storageKey, JSON.stringify(stored))
-      }
-    }
-    const handleCheckOut = (event: Event) => {
-      const detail = (event as CustomEvent<{ siteId: string; plate: string }>).detail
-      if (!site || detail.siteId !== site.id) return
-      const removePlate = (assignments: Record<string, DemoVehicle>) =>
-        Object.fromEntries(Object.entries(assignments).filter(([, vehicle]) => vehicle.plate !== detail.plate))
-      setDemoAssignments(removePlate)
-      setPendingDemoAssignments(removePlate)
-      const storageKey = pendingCheckInStorageKey(site.id)
-      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as PendingCheckIn[]
-      window.localStorage.setItem(storageKey, JSON.stringify(stored.filter((checkIn) => checkIn.plate !== detail.plate)))
-      void refreshLayout()
-    }
-    window.addEventListener("smartpark:demo-check-in", handleCheckIn)
-    window.addEventListener("smartpark:demo-check-out", handleCheckOut)
-    return () => {
-      window.removeEventListener("smartpark:demo-check-in", handleCheckIn)
-      window.removeEventListener("smartpark:demo-check-out", handleCheckOut)
-    }
-  }, [demoAssignments, pendingDemoAssignments, refreshLayout, site])
-
-  useEffect(() => {
-    const timer = window.setInterval(scanSlots, 300000)
-    return () => window.clearInterval(timer)
-  }, [scanSlots])
-
-  const allSlots: OperatorSlot[] = useMemo(() => (site?.slots ?? []).map((slot) => {
-    const assignment = demoAssignments[slot.id]
-    const pending = pendingDemoAssignments[slot.id]
-    if (assignment) {
-      return {
-        ...slot,
-        status: "occupied",
-        physicalState: "OCCUPIED",
-        isPhysicallyOccupied: true,
-        isBookable: false,
-        demoPlate: assignment.plate,
-        demoImageUrl: assignment.imageUrl,
-        demoCheckedInAt: assignment.session.entryTime,
-        demoSession: assignment.session,
-      }
-    }
-    return pending
-      ? { ...slot, demoImageUrl: pending.imageUrl, demoCheckedInAt: pending.session.entryTime }
-      : slot
-  }), [site, demoAssignments, pendingDemoAssignments])
+  }, [site, siteId, sessions])
 
   const projectionSlots = useMemo(() => {
     const map = new Map<string, SlotVisualStateDto>()
@@ -617,13 +412,6 @@ export function useLotStatus(
   }, [projectionSlots])
 
   const slotView = useCallback((slot: OperatorSlot): SlotView => {
-    if (slot.demoSession) {
-      return {
-        physicalState: "OCCUPIED",
-        reservationState: resolveSlotAxes(slot, projectedFor(slot)).reservationState,
-        visualState: "occupied",
-      }
-    }
     const axes = resolveSlotAxes(slot, projectedFor(slot))
     return { ...axes, visualState: slotVisualState(axes) }
   }, [projectedFor])

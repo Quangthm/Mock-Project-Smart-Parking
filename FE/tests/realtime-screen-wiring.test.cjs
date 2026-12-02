@@ -9,6 +9,8 @@ function screen(file, mocks, globals = {}, extra = '') {
   const slots = [], effects = [];
   let index = 0;
   const hooks = {
+    useMemo(make) { return make(); },
+    useCallback(fn) { return fn; },
     useState(initial) { const i = index++; slots[i] ??= { value: typeof initial === 'function' ? initial() : initial };
       return [slots[i].value, value => { slots[i].value = typeof value === 'function' ? value(slots[i].value) : value; }]; },
     useRef(value) { const i = index++; slots[i] ??= { current: value }; return slots[i]; },
@@ -108,5 +110,39 @@ test('an open slot inspection follows the refreshed slot instead of keeping its 
   });
   await f.render('LotStatus');
   assert.equal(inspected, latest);
+  f.unmount();
+});
+
+test('Scan uses the oldest unlocated car and displays only the committed bay', async () => {
+  const site = { id: 'site', units: [], slots: ['A', 'B'].map(id => ({
+    id, number: id, vehicleType: 'CAR', physicalState: 'AVAILABLE', status: 'available',
+  })) };
+  const base = { siteId: site.id, status: 'ACTIVE', vehicleType: 'CAR', normalizedPlate: 'CAR1',
+    entryTime: '2026-12-02T01:00:00Z', createdAt: '2026-12-02T01:00:00Z' };
+  let rows = [{ ...base, id: 'new', entryTime: '2026-12-02T02:00:00Z' },
+    { ...base, id: 'old' }, { ...base, id: 'area', currentSpatialUnitId: 'zone' },
+    { ...base, id: 'bike', vehicleType: 'MOTORCYCLE' }];
+  const calls = [], timers = [];
+  const f = screen('roles/operator/parking-lot/useLotStatus.ts', {
+    '../../../lib/operatorApi': { reservationApi: {
+      listParkingSessions: async () => rows,
+      scanParkingSession: async (...args) => {
+        calls.push(args);
+        const committed = { ...rows[1], currentSlotId: 'B', locationScannedAt: base.entryTime };
+        rows = rows.map(s => s.id === committed.id ? committed : s);
+        return committed;
+      },
+    } },
+    '../../../lib/operationalLayout': { mapSlotVisualState: s => s.physicalState.toLowerCase() },
+  }, { window: { setInterval: (_, ms) => timers.push(ms), clearInterval() {} } },
+  '\nexport function status(site) { return useLotStatus(site, "", "all", { refreshOnResume: false, refreshLayout: async () => {} }); }');
+  let view = await f.render('status', site);
+  assert.deepEqual(view.allSlots.map(s => s.parkingSession?.id).join(','), ',');
+  await view.scanSlots();
+  view = await f.render('status', site);
+  assert.deepEqual(calls, [['site', 'old']]);
+  assert.equal(view.allSlots[1].parkingSession.id, 'old');
+  assert.equal(view.slotView(view.allSlots[1]).physicalState, 'OCCUPIED');
+  assert.deepEqual(timers, [5000]);
   f.unmount();
 });

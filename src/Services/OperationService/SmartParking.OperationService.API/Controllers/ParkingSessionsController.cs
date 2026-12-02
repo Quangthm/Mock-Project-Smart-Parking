@@ -3,7 +3,6 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.OperationService.API.Controllers.Base;
-using SmartParking.OperationService.Application;
 using SmartParking.OperationService.Application.Usecase.ParkingSessions.Queries.GetCurrentVehicleLocation;
 using SmartParking.OperationService.Application.Usecase.ReservationGate;
 
@@ -11,7 +10,7 @@ namespace SmartParking.OperationService.API.Controllers;
 
 [Route("api/parking-sessions")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class ParkingSessionsController(IMediator mediator, IWebHostEnvironment environment) : ApiControllerBase(mediator)
+public sealed class ParkingSessionsController(IMediator mediator) : ApiControllerBase(mediator)
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] Guid siteId, CancellationToken ct)
@@ -36,9 +35,8 @@ public sealed class ParkingSessionsController(IMediator mediator, IWebHostEnviro
         [FromBody] WalkInGateActionRequest body,
         CancellationToken ct)
     {
-        if (body.SlotId.HasValue && !environment.IsDevelopment()) return NotFound();
         var session = await Mediator.Send(
-            new CheckInWalkInCommand(siteId, body.PlateNumber, body.ImageData, body.VehicleType, body.SlotId), ct);
+            new CheckInWalkInCommand(siteId, body.PlateNumber, body.ImageData, body.VehicleType), ct);
         return Ok(new { success = true, data = session });
     }
 
@@ -58,11 +56,10 @@ public sealed class ParkingSessionsController(IMediator mediator, IWebHostEnviro
     public async Task<IActionResult> ScanLocation(
         [FromRoute] Guid referenceId,
         [FromQuery] Guid siteId,
-        [FromBody] ScanParkingLocationRequest body,
         CancellationToken ct)
     {
         var session = await Mediator.Send(
-            new ScanParkingSessionCommand(siteId, referenceId, body.SlotId), ct);
+            new ScanParkingSessionCommand(siteId, referenceId), ct);
         return Ok(new { success = true, data = session });
     }
 

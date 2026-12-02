@@ -127,6 +127,143 @@ AV-DOC.2c's local handoff consisted of 35 unstaged Markdown modifications. Its i
 
 Start with the [accepted architecture][architecture], [public release contract][public] and [private wire contract][private]. Use the [guide][guide] for teaching and the [archive][archive] for historical commands, fixtures and findings. Confirm branch and publication with `git status --short --branch --untracked-files=all` and `git rev-parse HEAD '@{upstream}'`. The documentation programme can close after independent review while the broader product continuation remains active. The product work and evidence in §6 retain their own authorization and activation gates.
 
+## 11. AV-24.2b-R · Operations-local parking Scan · 2 December 2026
+
+The Technical Lead replaced the uncommitted AV-24.2b package on the PR #126 baseline. This entry supersedes the receipt, live-slot index, new endpoint, enablement policy, separate command and phased retention of the old physical writer in AV24-D11/D13/D17 and the original AV-24.2b authorization. The withdrawn receipt/index SQL and its installation preflight have been removed.
+
+### Implementation
+
+The existing Operator Scan button reads assigned-site parking sessions and sends the oldest active, unlocated CAR's reference to the existing bodyless `POST /api/parking-sessions/{referenceId}/scan?siteId={siteId}`. The handler authorizes the site, resolves the session or reservation reference, and returns the existing open location on retry. The global normalized-plate guard precedes the site guard. It reloads the target, reads the current signed Facility discovery representation, then evaluates the existing Operations current availability calculator on an independent read-only context. The site guard spans evaluation, the final vacancy check and commit.
+
+Selection requires genuine registered exclusive CAR membership, known structural eligibility, known physical vacancy and a known ordinary bay. Empty protected or allocated bays participate. Scan chooses uniformly from the proven pool, checks structural freshness, fulfills only a matching effective allocation, records the slot and scan time, and queues the site refresh in one save and transaction. The existing session DTO carries the committed result. Scan does not move an already located session. The existing checkouts record departure and preserve settlement and allocation release. All refreshes use the existing Operations outbox.
+
+Facility supplies registered structural membership, eligibility, restriction evidence and fixed-backup designation over its existing discovery route. Public discovery retains its existing wire fields. Facility claim/release commands, routes, mutation store, projection worker and repository were retired with the Operations lease client and compensation. Facility's operational and structural layouts and structure-edit guards now use occupied slot IDs from the existing Operations commitments snapshot. Owner, operator and public redaction boundaries remain in their respective handlers. The historical projection schema and records were preserved. The frontend renders actual session evidence and retains the display clock and SignalR refresh. The local pending queue, random placement, fabricated camera/session data, five-minute Scan timer and walk-in picker were removed.
+
+### Verification evidence
+
+| Evidence | Result |
+|---|---|
+| Earlier AV-24.2b checkpoint | 296 passes and 16 environment skips in the recovered historical ledger. Retained evidence includes 75 public search passes and earlier canonical five-bay/formula oracles. The public integration skip and other database skips remain unverified. The 296 total is historical and contributes zero to the revision total. |
+| Superseded | Receipt replay/retention, receipt and index mappings, second save, new site-level endpoint, request-key parsing and simulation-policy tests. Previous remote-claim, projection and explicit-slot expectations are superseded. |
+| Gate and Facility checks recovered during this revision | 42 passed across gate use cases, CQRS/security and the existing candidate validator. The later 18-case run had 15 overlaps and added three distinct cases covering canonical protected-bay placement, current-site validation and redaction. |
+| Other recovered revision results | 4 checkout/realtime tests, 6 existing cross-service structure HTTP checks and 16 Scan route/strict Facility client cases passed. The previous route/transport process finished with exit code zero. |
+| New checks at resumption | Both Facility response-shape cases passed. The 17-case Scan run added one distinct case for expired structural input. The other 16 were affected guard/response regressions. The independent-reader guard test passed. The Postman collection and environment parsed, all request scripts compiled and both Scan requests were bodyless. |
+| Frontend | 4 distinct Node cases passed across Scan selection, committed rendering, checkout refresh, Cashier refresh and slot inspection. The production build passed and targeted TypeScript semantic/syntax checks returned zero diagnostics for all five changed application files. An additional Owner dashboard test failed because its existing mock lacks `getSessionGeneration`. OwnerDashboard and that mock discrepancy predate this change. |
+| Recovered frontend dependency gap | The checkout component test passed using the locked FE dependencies installed in a temporary directory. The repository dependency tree was untouched. The missing workspace Vitest launcher, earlier empty filter and interrupted test-host attempts contribute no passing results. Cached .NET builds reported NU1900 for unavailable advisory data and existing CS9107 warnings. |
+
+The revision has **80 distinct passing cases** across .NET, Node and Vitest. Repeated regressions, builds, static checks and withdrawn cases are excluded from the total. Controlled save-failure evidence confirms the handler does not commit on failure. Actual PostgreSQL rollback, contention and cross-service refresh delivery require installed integration verification.
+
+### Integration and handoff
+
+The source producer and consumer are present. Joint rollout requires a current CAR publication, trusted Facility origin, existing signed Operations credential and discovery freshness settings, plus coordinated deployed versions of the occupied-slot snapshot and its Facility consumers. The consumer rejects an older snapshot missing occupied-slot evidence. Qualify the structural SQL against actual mixed, restricted, backup and legacy rows, PostgreSQL concurrency/rollback, real outbox and SignalR delivery, and browser check-in → Scan → existing checkout. Cash, PayOS and monthly-pass end-to-end runs remain gated. No infrastructure was started, no features were activated and no Jira state changed.
+
+Manual commit subject: `SPARK-272 Use the existing Scan for Operations-local bay placement`
+
+Manual commit description: Select a proven empty registered CAR bay using existing availability and transaction guards. Move layout occupation reads and departure refresh to Operations, retire Facility physical mutation and projection, and remove client-side simulated assignments.
+
+### Exact cumulative inventory against PR #126
+
+Paths are relative to the repository root. A includes untracked files. D includes the previous Facility projection fixture, whose discovery-only replacement appears under A. Changes are counted without rename detection. The index is empty of staged changes. The continuation branch and local develop point to `1ac464f673481237b4e76117d3bdb1bd15164939`. The independent SPARK-402 branch remains at `79c72ea03954cbc0bbd513ce9db312e711d4a756`.
+
+94 files. 2 added, 69 modified, 23 deleted. 1,069 insertions and 2,202 deletions, including the new files and this record.
+
+```text
+M  FE/src/lib/operatorApi.ts
+M  FE/src/roles/operator/check-in-out/CheckInOut.tsx
+M  FE/src/roles/operator/parking-lot/LotStatus.tsx
+M  FE/src/roles/operator/parking-lot/SlotInspectionModal.tsx
+M  FE/src/roles/operator/parking-lot/useLotStatus.ts
+M  FE/tests/realtime-screen-wiring.test.cjs
+M  ai/tasks/active/TASK-SPARK-272-SESSION-20261202.md
+M  compose.app.yml
+M  docs/04-testing/postman/SPARK-244-manual-test-guide.md
+M  docs/04-testing/postman/SmartParking-Realtime-Layout-SPARK-244.postman_collection.json
+M  docs/04-testing/postman/SmartParking-Realtime-Layout-SPARK-244.postman_environment.json
+M  docs/04-testing/test-plans/SPARK-238-branch-verification-test-guide.md
+M  docs/04-testing/test-plans/SPARK-244-branch-verification-test-guide.md
+M  src/Services/FacilityService/SmartParking.FacilityService.API/Controllers/DiscoverySlotCandidatesController.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.API/Controllers/FacilityController.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.API/FacilityHost.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Common/Interfaces/Persistence/IOperatorGateSlotRepository.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Common/Interfaces/Persistence/IStructureCommitments.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/DTOs/FacilityDtos.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/DiscoveryCandidateSlot.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/DiscoverySiteRequest.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/ReadDiscoverySlotCandidatesQuery.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/ReadDiscoverySlotCandidatesValidator.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Occupancy/IOccupancyProjectionRepository.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Occupancy/OccupancyProjectionEvent.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ClaimGateSlot/ClaimGateSlotCommand.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ClaimGateSlot/ClaimGateSlotCommandHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ClaimGateSlot/ClaimGateSlotCommandValidator.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ReleaseGateSlot/ReleaseGateSlotCommand.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ReleaseGateSlot/ReleaseGateSlotCommandHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ReleaseGateSlot/ReleaseGateSlotCommandValidator.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Layout/Queries/GetOperationalLayout/GetOperationalLayoutQueryHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Occupancy/Commands/ApplyOccupancyProjection/ApplyOccupancyProjectionCommand.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Occupancy/Commands/ApplyOccupancyProjection/ApplyOccupancyProjectionCommandHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Occupancy/Commands/ApplyOccupancyProjection/ApplyOccupancyProjectionCommandValidator.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Structure/Queries/GetParkingStructure/GetParkingStructureQueryHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/OccupancyProjectionWorker.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/ServiceClients.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/SmartParking.FacilityService.Infrastructure.csproj
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/DiscoverySlotCandidateReader.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Persistence/OccupancyProjectionRepository.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Persistence/OperatorGateSlotRepository.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/PostgresOperationalLayoutReader.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/PostgresParkingStructureRepository.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/ReservationSlotReader.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/SlotEligibilitySql.cs
+M  src/Services/OperationService/SmartParking.OperationService.API/Controllers/ParkingSessionsController.cs
+D  src/Services/OperationService/SmartParking.OperationService.API/Controllers/ScanParkingLocationRequest.cs
+M  src/Services/OperationService/SmartParking.OperationService.API/Controllers/WalkInGateActionRequest.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/ApplicationDependencyInjection.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Common/Interfaces/Persistence/IParkingSessionRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Common/Interfaces/Persistence/ISlotAllocationRepository.cs
+D  src/Services/OperationService/SmartParking.OperationService.Application/Common/Interfaces/Services/IOperatorGateSlotClaims.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/DTOs/ReservationGateDtos.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/IDiscoveryCapacityBatchReader.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/IDiscoveryOwners.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Reservations/IReservationAvailabilityRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Reservations/ReservationAvailabilityFacts.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/CheckInWalkInCommandHandler.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateDeparture.cs
+D  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateSlotOccupancy.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateValidators.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateWriteHandlers.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/ReservationUseCases.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/ScanParkingSessionCommandHandler.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/SimulatePaidGateDepartureCommandHandler.cs
+M  src/Services/OperationService/SmartParking.OperationService.Domain/StructureEditPolicy.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/DiscoveryOwners.cs
+D  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/ParkingGateSlotClient.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/InfrastructureDependencyInjection.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/ParkingSessionRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/ReservationAvailabilityRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/SlotAllocationRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/StructureRepository.cs
+M  tests/Services/SmartParking.FacilityService.Tests/CqrsAndSecurityVerificationTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/DiscoverySlotCandidateTests.cs
+A  tests/Services/SmartParking.FacilityService.Tests/FacilityDiscoveryFixture.cs
+D  tests/Services/SmartParking.FacilityService.Tests/GateCommandFixture.cs
+M  tests/Services/SmartParking.FacilityService.Tests/GateTestRepositories.cs
+D  tests/Services/SmartParking.FacilityService.Tests/GateTestSlotLease.cs
+D  tests/Services/SmartParking.FacilityService.Tests/OccupancyProjectionFixture.cs
+D  tests/Services/SmartParking.FacilityService.Tests/OccupancyProjectionRepositoryTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/OperationalLayoutReadPathTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/PostgresStructureWorkflowTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/PublishedSiteLocationTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/ReservationGateUseCaseTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/CheckoutRealtimeTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacitySnapshotTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/QuoteBookingDatabaseTests.CapacityConcurrency.cs
+M  tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityTestHost.cs
+A  tests/Services/SmartParking.OperationService.Tests/SimulatedParkingScanContractTests.cs
+M  tests/Services/SmartParking.UserService.Tests/SearchTestCapacity.cs
+M  tests/Services/SmartParking.UserService.Tests/StructureHttpContractTests.cs
+```
+
 [guide]: ../../../docs/06-research-and-reference/SmartParking-Availability-Calculation-Guide.md
 
 [archive]: ../completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md

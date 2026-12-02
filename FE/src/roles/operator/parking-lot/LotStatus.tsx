@@ -203,7 +203,7 @@ export function LotStatus({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-[var(--muted)]">
-          Check-in camera events remain pending until the next scan.
+          Scan assigns a bay to the oldest unlocated car.
           {lastScanAt ? ` Last scan ${new Date(lastScanAt).toLocaleTimeString()}.` : ""}
         </p>
         {scanError && <p role="alert" className="w-full text-xs text-[var(--danger)]">{scanError}</p>}
@@ -214,7 +214,7 @@ export function LotStatus({
           disabled={isScanning}
         >
           <UntitledIcon name="scan" size={14} />
-          {isScanning ? "AI scanning..." : "Scan now"}
+          {isScanning ? "Scanning..." : "Scan now"}
         </button>
       </div>
 

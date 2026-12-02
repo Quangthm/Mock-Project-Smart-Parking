@@ -9,6 +9,27 @@ namespace SmartParking.OperationService.Persistence.Repositories;
 public sealed class ParkingSessionRepository(ReservationDbContext db)
     : GenericRepository<ParkingSessionRow>(db), IParkingSessionRepository
 {
+    public async Task<bool> HasUncertainScanEvidenceAsync(Guid tenantId, Guid siteId, DateTimeOffset at, CancellationToken ct)
+    {
+        if (await db.StructureSiteStates.AnyAsync(s => s.SiteId == siteId && (s.TenantId != tenantId || !s.Active), ct) ||
+            await db.StructureEditHolds.AnyAsync(h => h.SiteId == siteId, ct)) return true;
+
+        return await Set.AnyAsync(s => s.SiteId == siteId && s.ExitTime == null &&
+            (s.TenantId != tenantId || s.Id == Guid.Empty || s.EntryTime > at ||
+             s.SessionStatus != "ACTIVE" && s.SessionStatus != "PENDING_PAYMENT" &&
+                 s.SessionStatus != "OVERSTAYED" && s.SessionStatus != "DISPUTED" ||
+             s.CurrentSlotId == Guid.Empty || s.CurrentSpatialUnitId == Guid.Empty ||
+             s.LocationScannedAt < s.EntryTime || s.LocationScannedAt > at ||
+             s.CurrentSlotId == null && (s.CurrentSpatialUnitId != null || s.LocationScannedAt != null)), ct) ||
+            await db.SlotAllocations.AnyAsync(a => a.SiteId == siteId && a.AllocationStatus == "OCCUPIED" &&
+                a.AllocatedStartTime <= at && at < a.AllocatedEndTime &&
+                !Set.Any(s => s.ExitTime == null && s.Id == a.ParkingSessionId && s.TenantId == a.TenantId &&
+                    s.SiteId == a.SiteId && s.CurrentSlotId == a.SlotId && s.ReservationId == a.ReservationId), ct);
+    }
+
+    public Task<bool> HasLiveSlotAsync(Guid slotId, CancellationToken ct) =>
+        Set.AnyAsync(s => s.ExitTime == null && s.CurrentSlotId == slotId, ct);
+
     public async Task<ParkingSessionRow?> FindForUpdateAsync(
         Guid tenantId, Guid siteId, Guid sessionId, CancellationToken cancellationToken)
     {
@@ -27,19 +48,10 @@ public sealed class ParkingSessionRepository(ReservationDbContext db)
             .Where(s => s.TenantId == tenantId && s.SiteId == siteId)
             .OrderByDescending(s => s.EntryTime).ThenByDescending(s => s.CreatedAt)
             .ToListAsync(ct);
-        var ids = sessions.Select(s => s.Id).ToArray();
-        var allocations = await db.SlotAllocations.AsNoTracking()
-            .Where(a => a.ParkingSessionId != null && ids.Contains(a.ParkingSessionId.Value))
-            .OrderByDescending(a => a.CreatedAt)
-            .ToListAsync(ct);
-        return sessions.Select(s =>
-        {
-            var slotId = s.CurrentSlotId ?? allocations.FirstOrDefault(a => a.ParkingSessionId == s.Id)?.SlotId;
-            return new ParkingSessionHistoryEntry(
+        return sessions.Select(s => new ParkingSessionHistoryEntry(
                 s.Id, s.ReservationId, s.TenantId, s.SiteId, s.AccessItemId, s.AccountId,
-                slotId, null, s.OriginalPlate, s.NormalizedPlate, s.VehicleType, s.TicketReference,
-                s.EntryTime, s.EntryImageUrl, s.ExitTime, s.ExitImageUrl, s.SessionStatus, s.Version, s.CreatedAt, s.LocationScannedAt);
-        }).ToArray();
+                s.CurrentSlotId, null, s.OriginalPlate, s.NormalizedPlate, s.VehicleType, s.TicketReference,
+                s.EntryTime, s.EntryImageUrl, s.ExitTime, s.ExitImageUrl, s.SessionStatus, s.Version, s.CreatedAt, s.LocationScannedAt, s.CurrentSpatialUnitId)).ToArray();
     }
 
     public async Task<WalkInParkingSession?> FindActiveWalkInAsync(
@@ -53,12 +65,7 @@ public sealed class ParkingSessionRepository(ReservationDbContext db)
             .FirstOrDefaultAsync(ct);
         if (session is null)
             return null;
-        var allocation = await db.SlotAllocations.AsNoTracking()
-            .Where(a => a.ParkingSessionId == session.Id && a.AllocationStatus == "OCCUPIED")
-            .OrderByDescending(a => a.CreatedAt)
-            .FirstOrDefaultAsync(ct);
-        var slot = session.CurrentSlotId ?? allocation?.SlotId;
-        return new(session.Id, session.SiteId, session.CurrentSlotId, slot?.ToString(),
+        return new(session.Id, session.SiteId, session.CurrentSlotId, session.CurrentSlotId?.ToString(),
             session.OriginalPlate ?? session.NormalizedPlate ?? "", session.VehicleType,
             session.EntryTime, session.ExitTime, session.EntryImageUrl, session.ExitImageUrl);
     }

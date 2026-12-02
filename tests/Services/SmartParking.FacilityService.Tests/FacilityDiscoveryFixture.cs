@@ -1,21 +1,14 @@
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using SmartParking.FacilityService.Application.Usecases.Occupancy.Commands.ApplyOccupancyProjection;
-using SmartParking.FacilityService.Application;
-using SmartParking.FacilityService.Persistence;
 
 namespace SmartParking.FacilityService.Tests;
 
-// One throwaway database per test: the G5 behaviour depends on real constraints, and isolation
-// keeps tests independent (and safe to run in parallel). DDL is loaded from the repository files
-// so the schema under test is the shipped one, never a hand-copied subset.
-internal sealed class OccupancyProjectionFixture : IAsyncDisposable
+// Each case gets an isolated database initialized from the shipped Facility schema.
+internal sealed class FacilityDiscoveryFixture : IAsyncDisposable
 {
     private static readonly string[] DdlFiles =
     [
         "scripts/database/microservices/02-facility-service-db.sql",
-        "scripts/database/microservices/03a-parking-structure-ops-service-db.sql",
-        "scripts/database/integration/realtime-projection.sql"
+        "scripts/database/microservices/03a-parking-structure-ops-service-db.sql"
     ];
 
     private readonly string adminConnection;
@@ -27,7 +20,7 @@ internal sealed class OccupancyProjectionFixture : IAsyncDisposable
     public Guid UnitId { get; } = Guid.NewGuid();
     public Guid SlotId { get; } = Guid.NewGuid();
 
-    private OccupancyProjectionFixture(string admin, string database)
+    private FacilityDiscoveryFixture(string admin, string database)
     {
         adminConnection = admin;
         databaseName = database;
@@ -35,20 +28,20 @@ internal sealed class OccupancyProjectionFixture : IAsyncDisposable
         DataSource = NpgsqlDataSource.Create(settings.ConnectionString);
     }
 
-    public static async Task<OccupancyProjectionFixture> CreateAsync(params string[] additionalDdl)
+    public static async Task<FacilityDiscoveryFixture> CreateAsync(params string[] additionalDdl)
     {
         var admin = Environment.GetEnvironmentVariable("SMARTPARK_STRUCTURE_TEST_CONNECTION")
             ?? throw new InvalidOperationException(
                 "SMARTPARK_STRUCTURE_TEST_CONNECTION must point at an isolated PostgreSQL server with CREATE DATABASE permission.");
         // Only a fixed prefix and our own random GUID are interpolated, never user input.
-        var database = "occupancy_projection_test_" + Guid.NewGuid().ToString("N");
+        var database = "facility_discovery_test_" + Guid.NewGuid().ToString("N");
         await using (var connection = new NpgsqlConnection(admin))
         {
             await connection.OpenAsync();
             await new NpgsqlCommand($"CREATE DATABASE {database}", connection).ExecuteNonQueryAsync();
         }
 
-        var fixture = new OccupancyProjectionFixture(admin, database);
+        var fixture = new FacilityDiscoveryFixture(admin, database);
         try
         {
             var root = FindRepositoryRoot();
@@ -91,56 +84,11 @@ internal sealed class OccupancyProjectionFixture : IAsyncDisposable
         VALUES ('{SlotId}', '{TenantId}', '{SiteId}', '{UnitId}', 'A01', 'AVAILABLE');
         """);
 
-    public async Task<bool> ProjectAsync(OccupancyProjectionEvent change, CancellationToken ct)
-    {
-        await using var db = new ParkingDbContext(new DbContextOptionsBuilder<ParkingDbContext>()
-            .UseNpgsql(DataSource).Options);
-        var handler = new ApplyOccupancyProjectionCommandHandler(new OccupancyProjectionRepository(db), new UnitOfWork(db));
-        return await handler.Handle(new(change), ct);
-    }
-
     public async Task ExecuteAsync(string sql)
     {
         await using var connection = await DataSource.OpenConnectionAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
-    }
-
-    public Task<long> ProcessedEventCountAsync(Guid eventId)
-        => ScalarLongAsync("SELECT count(*) FROM processed_events WHERE event_id = @id",
-            parameters => parameters.AddWithValue("id", eventId));
-
-    public Task<long> ReleaseLedgerSessionCountAsync(Guid sessionId)
-        => ScalarLongAsync("SELECT count(*) FROM occupancy_release_ledger WHERE session_id = @id",
-            parameters => parameters.AddWithValue("id", sessionId));
-
-    public Task<string?> SlotStateAsync()
-        => ScalarStringAsync("SELECT physical_state FROM parking_slots WHERE id = @id",
-            parameters => parameters.AddWithValue("id", SlotId));
-
-    public Task<string?> ReservationStateAsync()
-        => ScalarStringAsync("SELECT reservation_state FROM parking_slots WHERE id = @id",
-            parameters => parameters.AddWithValue("id", SlotId));
-
-    public Task SetReservationStateAsync(string reservationState)
-        => ExecuteAsync($"UPDATE parking_slots SET reservation_state = '{reservationState}' WHERE id = '{SlotId}'");
-
-    public Task<long> WatermarkAsync()
-        => ScalarLongAsync("SELECT last_sequence_number FROM slot_sequence_watermarks WHERE slot_id = @id",
-            parameters => parameters.AddWithValue("id", SlotId));
-
-    public async Task<long> ScalarLongAsync(string sql, Action<NpgsqlParameterCollection>? bind = null)
-        => Convert.ToInt64(await QueryScalarAsync(sql, bind));
-
-    private async Task<string?> ScalarStringAsync(string sql, Action<NpgsqlParameterCollection>? bind = null)
-        => await QueryScalarAsync(sql, bind) as string;
-
-    private async Task<object?> QueryScalarAsync(string sql, Action<NpgsqlParameterCollection>? bind)
-    {
-        await using var connection = await DataSource.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
-        bind?.Invoke(command.Parameters);
-        return await command.ExecuteScalarAsync();
     }
 
     public async ValueTask DisposeAsync()

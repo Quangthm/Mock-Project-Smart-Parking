@@ -8,7 +8,6 @@ public sealed class ScanParkingSessionValidator : AbstractValidator<ScanParkingS
     {
         RuleFor(x => x.SiteId).NotEmpty();
         RuleFor(x => x.ReferenceId).NotEmpty();
-        RuleFor(x => x.SlotId).NotEmpty();
     }
 }
 
@@ -32,7 +31,6 @@ public sealed class CheckInWalkInValidator : AbstractValidator<CheckInWalkInComm
         RuleFor(x => x.PlateNumber).Must(GateInput.ValidPlate);
         RuleFor(x => x.VehicleType).Must(x => GateRules.NormalizeVehicleType(x) is not null);
         RuleFor(x => x.ImageData).Must(GateInput.ValidImage);
-        RuleFor(x => x.PreferredSlotId).Must(slotId => slotId is null || slotId != Guid.Empty);
     }
 }
 public sealed class CheckOutWalkInValidator : AbstractValidator<CheckOutWalkInCommand>

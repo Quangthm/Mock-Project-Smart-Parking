@@ -1,5 +1,7 @@
 using FluentValidation;
 using MediatR;
+using SmartParking.OperationService.Application.Discovery;
+using static SmartParking.FacilityService.Tests.GateTestRepositories;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.OperationService.Application;
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
@@ -40,70 +42,84 @@ public sealed class ReservationGateUseCaseTests
         Assert.Equal(new[] { "identity", "begin", "plate-guard", "guard", "active-read", "add-session", "audit", "save", "commit" }, data.Calls);
     }
 
-    [Fact]
-    public async Task ExplicitWalkInCheckInRecordsAndReleasesOnlyTheSessionSlot()
-    {
-        var data = new GateTestRepositories();
-        using var services = CreateServices(data);
-        var mediator = services.GetRequiredService<IMediator>();
-        var slotId = Guid.NewGuid();
-
-        var result = await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR", slotId));
-
-        Assert.Equal(slotId, result.SlotId);
-        Assert.NotNull(data.Session!.LocationScannedAt);
-        Assert.Null(data.Allocation);
-        Assert.Equal(new[] { "identity", "begin", "plate-guard", "guard", "active-read", "availability", "claim-slot",
-            "add-session", "audit", "save", "commit" }, data.Calls);
-
-        var departure = await mediator.Send(new CheckOutWalkInCommand(data.Site, result.Id, "29A12345", null));
-        Assert.NotNull(departure.ExitTime);
-        Assert.Equal(slotId, data.ReleasedSlotId);
-    }
-
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PhysicalOccupancyRejectsAConflictingReservationBeforeFacilityClaim(bool scan)
+    [InlineData("empty", "NO_AVAILABLE_SLOT")]
+    [InlineData("occupied", "NO_AVAILABLE_SLOT")]
+    [InlineData("backup", "NO_AVAILABLE_SLOT")]
+    [InlineData("restricted", "NO_AVAILABLE_SLOT")]
+    [InlineData("unknown", "OCCUPANCY_RECONCILIATION_REQUIRED")]
+    [InlineData("race", "CAPACITY_UNAVAILABLE")]
+    [InlineData("stale", "DEPENDENCY_UNAVAILABLE")]
+    public async Task ScanRejectsUnprovenOrUnavailableBay(string mode, string code)
     {
         var data = new GateTestRepositories();
+        var bay = EmptyBay(Guid.NewGuid());
+        data.Resources = mode == "empty" ? [] : [bay with {
+            ActuallyOccupied = mode == "unknown" ? null : mode == "occupied",
+            Eligible = mode != "restricted", FixedBackup = mode == "backup" }];
+        data.VacancyChanged = mode == "race";
+        data.StructureAge = mode == "stale" ? TimeSpan.FromMinutes(5) : TimeSpan.Zero;
         using var services = CreateServices(data);
         var mediator = services.GetRequiredService<IMediator>();
-        var slotId = Guid.NewGuid();
-        var now = DateTimeOffset.UtcNow;
-        data.Reservation = new()
-        {
-            Id = Guid.NewGuid(), Status = "CONFIRMED", VehicleType = "CAR", TargetSlotId = slotId,
-            ExpectedStartTime = now.AddMinutes(-5), ExpectedEndTime = now.AddMinutes(5)
-        };
-
-        var error = await Assert.ThrowsAsync<ReservationGateException>(async () =>
-        {
-            if (scan)
-            {
-                var walkIn = await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR"));
-                await mediator.Send(new ScanParkingSessionCommand(data.Site, walkIn.Id, slotId));
-            }
-            else
-            {
-                await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR", slotId));
-            }
-        });
-        Assert.Equal("SLOT_TIME_CONFLICT", error.Code);
-        Assert.DoesNotContain("claim-slot", data.Calls);
-        Assert.Null(data.Session?.CurrentSlotId);
-        Assert.Null(data.Allocation);
+        var session = await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR"));
+        data.Calls.Clear();
+        var error = await Assert.ThrowsAsync<ReservationGateException>(() => mediator.Send(new ScanParkingSessionCommand(data.Site, session.Id)));
+        Assert.Equal(code, error.Code);
+        Assert.Null(data.Session!.CurrentSlotId);
+        Assert.DoesNotContain("save", data.Calls);
+        Assert.DoesNotContain("commit", data.Calls);
     }
 
     [Fact]
-    public async Task UnavailableFacilitySlotLeavesExplicitCheckInUncommitted()
+    public async Task ScanUsesGuardedPhysicalVacancyAndReplaysTheCommittedSession()
     {
-        var data = new GateTestRepositories { SlotUnavailable = true };
+        var data = new GateTestRepositories();
+        var eligible = EmptyBay(Guid.NewGuid()) with { AdvanceProtection = true, EffectiveAllocation = true, GenerallyAvailable = false };
+        data.Resources = [EmptyBay(Guid.NewGuid()) with { ActuallyOccupied = true }, eligible];
         using var services = CreateServices(data);
-        var error = await Assert.ThrowsAsync<ReservationGateException>(() => services.GetRequiredService<IMediator>()
-            .Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR", Guid.NewGuid())));
-        Assert.Equal("NO_AVAILABLE_SLOT", error.Code);
-        Assert.Null(data.Session);
+        var mediator = services.GetRequiredService<IMediator>();
+        var session = await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR"));
+        data.Calls.Clear();
+        var scan = new ScanParkingSessionCommand(data.Site, session.Id);
+        var forbidden = await Assert.ThrowsAsync<ReservationGateException>(() => mediator.Send(scan with { SiteId = Guid.NewGuid() }));
+        Assert.Equal(403, forbidden.StatusCode);
+        var result = await mediator.Send(scan);
+        Assert.Equal(eligible.SlotId, result.CurrentSlotId);
+        Assert.Equal(result, await mediator.Send(scan));
+        Assert.Single(data.Calls, c => c == "commit");
+        Assert.Single(data.Calls, c => c == "structure");
+    }
+
+    [Fact]
+    public async Task CanonicalCurrentCalculationFeedsScanEvenWhenGeneralAvailabilityIsZero()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var protectedBay = Guid.NewGuid();
+        var occupied = Guid.NewGuid();
+        var data = new GateTestRepositories
+        {
+            Resources = [EmptyBay(protectedBay), EmptyBay(occupied)],
+            Bookings = [new(Guid.NewGuid(), protectedBay, now.AddMinutes(5), now.AddHours(1),
+                AcceptedProtection: TimeSpan.FromMinutes(15))],
+            Visits = [new(Guid.NewGuid(), null, occupied, now.AddHours(-1))]
+        };
+        using var services = CreateServices(data);
+        var mediator = services.GetRequiredService<IMediator>();
+        var session = await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR"));
+        var placed = await mediator.Send(new ScanParkingSessionCommand(data.Site, session.Id));
+        Assert.Equal(protectedBay, placed.CurrentSlotId);
+    }
+
+    [Fact]
+    public async Task SaveFailurePreventsScanCommit()
+    {
+        var data = new GateTestRepositories { Resources = [EmptyBay(Guid.NewGuid())] };
+        using var services = CreateServices(data);
+        var mediator = services.GetRequiredService<IMediator>();
+        var session = await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR"));
+        data.Calls.Clear();
+        data.FailSave = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => mediator.Send(new ScanParkingSessionCommand(data.Site, session.Id)));
         Assert.DoesNotContain("commit", data.Calls);
     }
 
@@ -210,8 +226,8 @@ public sealed class ReservationGateUseCaseTests
         var session = data.Session!;
         if (scan)
         {
-            data.FacilityReserved = !different;
-            var result = await mediator.Send(new ScanParkingSessionCommand(data.Site, reservation.Id, actual));
+            data.Resources = [EmptyBay(actual)];
+            var result = await mediator.Send(new ScanParkingSessionCommand(data.Site, reservation.Id));
             Assert.Equal(actual, result.CurrentSlotId);
             Assert.Equal(actual, session.CurrentSlotId);
             Assert.NotNull(session.LocationScannedAt);
@@ -225,56 +241,13 @@ public sealed class ReservationGateUseCaseTests
         await mediator.Send(new CheckOutReservationCommand(data.Site, reservation.Id, "29A12345", null));
         Assert.Equal("COMPLETED", reservation.Status);
         Assert.NotNull(session.ExitTime);
-        Assert.Equal(scan ? actual : (Guid?)null, data.ReleasedSlotId);
+        Assert.Equal(scan ? actual : (Guid?)null, session.CurrentSlotId);
         Assert.Equal(allocated ? "RELEASED" : null, data.Allocation?.AllocationStatus);
         var writes = data.Calls.Count(x => x == "save");
         await mediator.Send(new CheckOutReservationCommand(data.Site, reservation.Id, "29A12345", null));
         Assert.Equal(writes, data.Calls.Count(x => x == "save"));
         Assert.Equal(2, data.Events.Count);
         Assert.All(data.Events, e => Assert.Equal(reservation.Id, e.ReservationId));
-    }
-
-    [Fact]
-    public async Task DifferentObservedSlotRequiresReconciliationForSubsequentClaimsOnEitherBay()
-    {
-        var data = ReservationFixture("RESERVED");
-        using var services = CreateServices(data);
-        var mediator = services.GetRequiredService<IMediator>();
-        var reservation = data.Reservation!;
-        var actual = Guid.NewGuid();
-        await mediator.Send(new CheckInReservationCommand(data.Site, reservation.Id, "29A12345", null));
-        await mediator.Send(new ScanParkingSessionCommand(data.Site, reservation.Id, actual));
-
-        foreach (var slot in new[] { data.Allocation!.SlotId, actual })
-        {
-            var error = await Assert.ThrowsAsync<ReservationGateException>(() => mediator.Send(
-                new CheckInWalkInCommand(data.Site, "29A54321", null, "CAR", slot)));
-            Assert.Equal("OCCUPANCY_RECONCILIATION_REQUIRED", error.Code);
-        }
-        Assert.Equal(1, data.Calls.Count(call => call == "claim-slot"));
-        Assert.Equal(actual, data.Session!.CurrentSlotId);
-    }
-
-    [Theory]
-    [InlineData(false, "CAPACITY_UNAVAILABLE")]
-    [InlineData(true, "NO_AVAILABLE_SLOT")]
-    public async Task ReservationScanRejectsAnOccupiedOrReservedAlternateSlot(bool facilityReserved, string code)
-    {
-        var data = ReservationFixture("RESERVED");
-        var actual = Guid.NewGuid();
-        data.FacilityReserved = facilityReserved;
-        if (!facilityReserved)
-            data.OtherSession = new() { Id = Guid.NewGuid(), CurrentSlotId = actual, VehicleType = "CAR" };
-        using var services = CreateServices(data);
-        var mediator = services.GetRequiredService<IMediator>();
-        await mediator.Send(new CheckInReservationCommand(data.Site, data.Reservation!.Id, "29A12345", null));
-        var error = await Assert.ThrowsAsync<ReservationGateException>(() => mediator.Send(
-            new ScanParkingSessionCommand(data.Site, data.Session!.Id, actual)));
-        Assert.Equal(code, error.Code);
-        Assert.Null(data.Session!.CurrentSlotId);
-        Assert.Null(data.Session.LocationScannedAt);
-        Assert.Equal("RESERVED", data.Allocation!.AllocationStatus);
-        Assert.Null(data.Allocation.ParkingSessionId);
     }
 
     [Theory]
@@ -297,7 +270,6 @@ public sealed class ReservationGateUseCaseTests
         Assert.Equal(finalStatus, data.Allocation!.AllocationStatus);
         Assert.Equal("COMPLETED", data.Reservation.Status);
         Assert.Equal("COMPLETED", data.Session.SessionStatus);
-        Assert.Null(data.ReleasedSlotId);
     }
 
     private static GateTestRepositories ReservationFixture(string? allocationStatus = null, int offsetHours = 0)
@@ -328,7 +300,9 @@ public sealed class ReservationGateUseCaseTests
         var mediator = services.GetRequiredService<IMediator>();
         var walkIn = await mediator.Send(new CheckInWalkInCommand(data.Site, "29A12345", null, "CAR"));
         var slotId = Guid.NewGuid();
-        await mediator.Send(new ScanParkingSessionCommand(data.Site, walkIn.Id, slotId));
+        data.Resources = [EmptyBay(slotId)];
+        await mediator.Send(new ScanParkingSessionCommand(data.Site, walkIn.Id));
+        data.Calls.Clear();
         var session = data.Session!;
         Assert.Equal(slotId, session.CurrentSlotId);
         Assert.Null(data.Allocation);
@@ -346,9 +320,7 @@ public sealed class ReservationGateUseCaseTests
         Assert.Equal(occurredAt, session.ExitTime);
         Assert.Equal("COMPLETED", session.SessionStatus);
         Assert.Null(data.Allocation);
-        Assert.Equal(slotId, data.ReleasedSlotId);
-        Assert.Equal(new[] { "queue-snapshot", "save", "commit", "release-slot" }, data.Calls.TakeLast(4));
-        Assert.Equal("release-slot", data.Calls.Last());
+        Assert.Equal(new[] { "queue-snapshot", "save", "commit" }, data.Calls.TakeLast(3));
 
         await mediator.Send(payment with { OccurredAt = occurredAt.AddMinutes(1) });
         Assert.Equal(occurredAt, session.ExitTime);
@@ -383,9 +355,10 @@ public sealed class ReservationGateUseCaseTests
         services.AddSingleton<OperationsUnitOfWork>(data); services.AddSingleton<IReservationRepository>(data);
         services.AddSingleton<IParkingSessionRepository>(data); services.AddSingleton<ISlotAllocationRepository>(data);
         services.AddSingleton<IOperationsAuditPublisher>(data);
-        services.AddSingleton<IOperatorGateSlotClaims>(data);
+        services.AddSingleton(new DiscoveryPolicy(false, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(5)));
+        services.AddSingleton<IDiscoveryOwners>(data);
+        services.AddSingleton<IDiscoveryCapacityBatchReader>(data);
         services.AddSingleton<IOccupancyOutboxStore>(data);
-        services.AddSingleton<IReservationAvailabilityRepository>(data);
         return services.BuildServiceProvider();
     }
 }

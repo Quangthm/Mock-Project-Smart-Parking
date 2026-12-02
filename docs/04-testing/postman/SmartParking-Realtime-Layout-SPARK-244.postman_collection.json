@@ -2,7 +2,7 @@
   "info": {
     "name": "SmartParking - SPARK-244 Realtime Layout Monitoring (manual verification)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "# SPARK-244 Realtime operator layout monitoring - manual verification\n\nExercises the REST surfaces that back the SPARK-244 realtime operator channel on the SPARK-228 operational-layout read path. Route paths, request records, response fields and status codes are taken from the worktree source, not from a summary:\n\n- `src/Services/FacilityService/SmartParking.FacilityService.API/Program.cs` (operational-layout, internal gate slot routes)\n- `src/Services/FacilityService/SmartParking.FacilityService.Application/OperationalLayoutProjection.cs` (wire DTO)\n- `src/Services/FacilityService/SmartParking.FacilityService.Persistence/PostgresOperationalLayoutReader.cs` (snapshot composition)\n- `src/Services/FacilityService/SmartParking.FacilityService.Persistence/OperatorGateSlotStore.cs` (claim/release SQL)\n- `src/Services/OperationService/SmartParking.OperationService.API/Controllers/*.cs` and `Persistence/ReservationGateStore.cs` (walk-in outbox writes)\n- `src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/OperatorIdentityClient.cs` (403 mapping)\n- `scripts/database/overlay/realtime-outbox.sql` and `realtime-projection.sql` (DB-only checks)\n\n## Folders\n\n- **00 - Setup (run first)** - login owner/operator/admin/driver, generate `runSuffix` and the walk-in plate values.\n- **01 - Operator layout snapshot** - GET operational-layout: site, contract version, metrics, zones, floors, slot visual states.\n- **02 - Outbox / idempotency** - drive the walk-in check-in/check-out REST path that writes `outbox_events`; DB-only SQL checks are documented, not executed by Postman.\n- **03 - Release-once** - internal claim, then double release: the second `UPDATE` matches zero rows and the slot stays AVAILABLE.\n- **04 - Zone-only reserved count** - assert `zoneOnlyReservedCount` and the reader invariant; true zone-level reservation creation is BLOCKED (no source in the code).\n- **05 - Operator scope** - assigned/unassigned operator scope reads, the 403 `OPERATOR_LOT_UNASSIGNED` REST mapping, and the role gate.\n- **06 - Realtime delivery / latency** - REST read/write latency proxies only. A real SignalR connect/delta/reconnect case is BLOCKED because Postman cannot perform a SignalR/WebSocket handshake.\n\n## Run order\n\nRun folders top to bottom. Folder 00 must run first: it stores all four tokens and generates `runSuffix`. Folder 03 mutates one seeded slot and restores it. Folder 02/06 create walk-in sessions on `seededSiteId` and check them out again.\n\n## Default local ports\n\n- UserService: `http://localhost:5035` (`userServiceUrl`)\n- OperationService: `http://localhost:5055` (`reservationServiceUrl`, the SPARK-238 key name)\n- FacilityService: `http://localhost:5045` (`baseUrl`)\n\n## SignalR limitation (important)\n\nPostman cannot open the hub at `/ws/parking-lots/{siteId}/layout`. This collection therefore never claims to verify a WebSocket connection. It verifies the REST surfaces around the hub (gate write -> outbox row -> Facility projection -> operational-layout read) and marks every true SignalR case as **BLOCKED** in `SPARK-244-manual-test-guide.md`. Do not fabricate a REST endpoint for the hub.\n\n## Secrets\n\nThe environment ships real demo emails and the public seeded driver password. `ownerPassword`, `operatorPassword`, `adminPassword` and `serviceKey` are intentionally empty. See the manual guide for the `.env` keys."
+    "description": "Operator layout, scope, check-in, Scan retry, checkout and refresh checks. Run setup first. The assigned Operator needs a site with a published CAR population and an eligible empty ordinary bay. Folder 02 exercises Operations-local placement and checkout. Live SignalR delivery requires a separate hub client."
   },
   "item": [
     {
@@ -464,10 +464,10 @@
     },
     {
       "name": "02 - Outbox / idempotency",
-      "description": "REST-observable side of the SPARK-244 outbox. The walk-in check-in writes an outbox_events row in the same transaction as parking_sessions, and check-out writes an OccupancyReleased row. Postman cannot query PostgreSQL, so the DB-only assertions are SQL pre/post conditions, not pm.test assertions.\n\nDB-ONLY SQL (operations-db, run in psql):\n\n-- 1) envelope written by 2.1 (eventType OccupancyChanged, payload.action=checkin_walkin, no slotId)\nSELECT event_id, event_type, occurred_at, sequence_number, site_id, payload, published_at\nFROM outbox_events\nWHERE site_id = '<seededSiteId>'\nORDER BY sequence_number DESC\nLIMIT 10;\n\n-- 2) idempotency anchor (Q3/G5): event_id is the primary key and a duplicate insert must fail\nSELECT event_id, event_type, processed_at FROM processed_events ORDER BY processed_at DESC LIMIT 10;\n\n-- 3) stored payload for the walk-in session (replace <walkInSessionId>)\nSELECT event_id, payload FROM outbox_events\nWHERE payload->>'sessionId' = '<walkInSessionId>';\n\nA true duplicate-delivery test (publish the same envelope twice) needs a broker/DB harness and is BLOCKED for Postman; see the manual guide.",
+      "description": "Check in one car, verify duplicate-plate rejection, scan the session twice, then check out. The committed slot and timestamp must be stable on retry.",
       "item": [
         {
-          "name": "2.1 Walk-in check-in writes OccupancyChanged",
+          "name": "2.1 Check in an unlocated CAR",
           "event": [
             {
               "listen": "test",
@@ -493,8 +493,7 @@
                   "  pm.expect(payload.slotNumber).to.eql(null);",
                   "  pm.expect(payload.exitTime).to.eql(null);",
                   "});",
-                  "if (payload.id) { pm.environment.set('walkInSessionId', payload.id); }",
-                  "console.log('DB-ONLY: SELECT event_type,payload FROM outbox_events WHERE payload->>\\'sessionId\\' = \\'' + payload.id + '\\'; expect OccupancyChanged + action=checkin_walkin.');"
+                  "if (payload.id) { pm.environment.set('walkInSessionId', payload.id); }"
                 ]
               }
             }
@@ -521,7 +520,7 @@
               }
             },
             "url": "{{reservationServiceUrl}}/api/parking-sessions/walk-in/check-in?siteId={{seededSiteId}}",
-            "description": "ParkingSessionsController.cs:30-39; ReservationGateStore.CreateWalkInAsync:78-111 writes parking_sessions plus OutboxEvents { EventType=OccupancyChanged, SequenceNumber=NextSequenceAsync(siteId), Payload={sessionId,action:checkin_walkin} } in one transaction. Requires the operator's site-scope assignment through OperatorIdentityClient.RequireSiteAsync. DB-only check: see folder description."
+            "description": "The assigned operator checks in one CAR. Its actual slot is established by Scan."
           }
         },
         {
@@ -605,7 +604,71 @@
           }
         },
         {
-          "name": "2.4 Walk-in check-out writes OccupancyReleased (cleanup)",
+          "name": "2.4a Scan open session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}"
+              }
+            ],
+            "url": "{{reservationServiceUrl}}/api/parking-sessions/{{walkInSessionId}}/scan?siteId={{seededSiteId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Scan committed', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const s = pm.response.json().data;",
+                  "  pm.expect(s.id).to.eql(pm.environment.get('walkInSessionId'));",
+                  "  pm.expect(s.currentSlotId).to.be.a('string');",
+                  "  pm.expect(s.locationScannedAt).to.be.a('string');",
+                  "  pm.environment.set('scanSlot', s.currentSlotId);",
+                  "  pm.environment.set('scanAt', s.locationScannedAt);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4b Repeat Scan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}"
+              }
+            ],
+            "url": "{{reservationServiceUrl}}/api/parking-sessions/{{walkInSessionId}}/scan?siteId={{seededSiteId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Scan committed', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const s = pm.response.json().data;",
+                  "  pm.expect(s.id).to.eql(pm.environment.get('walkInSessionId'));",
+                  "  pm.expect(s.currentSlotId).to.be.a('string');",
+                  "  pm.expect(s.locationScannedAt).to.be.a('string');",
+                  "  pm.expect(s.currentSlotId).to.eql(pm.environment.get('scanSlot'));",
+                  "  pm.expect(s.locationScannedAt).to.eql(pm.environment.get('scanAt'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 Check out the located session",
           "event": [
             {
               "listen": "test",
@@ -619,8 +682,7 @@
                   "pm.test('the session was closed', () => {",
                   "  pm.expect(payload.id).to.eql(pm.environment.get('walkInSessionId'));",
                   "  pm.expect(Number.isFinite(Date.parse(payload.exitTime)), 'exitTime is not ISO-8601').to.eql(true);",
-                  "});",
-                  "console.log('DB-ONLY: OccupancyReleased payload is {sessionId, slotId:null} for a walk-in (no allocation).');"
+                  "});"
                 ]
               }
             }
@@ -647,11 +709,11 @@
               }
             },
             "url": "{{reservationServiceUrl}}/api/parking-sessions/{{walkInSessionId}}/walk-in/check-out?siteId={{seededSiteId}}",
-            "description": "ParkingSessionsController.cs:41-51; ReservationGateStore.CheckOutWalkInAsync:113-158 writes OccupancyReleased {sessionId, slotId=session.CurrentSlotId?.ToString()} in the same transaction. A walk-in has no allocation, so slotId is null and the Facility projection intentionally does not change any parking_slots row (OccupancyProjectionRepository.cs:36-57 only acts when SlotId is set)."
+            "description": "The existing checkout closes the Operations session and queues a site refresh."
           }
         },
         {
-          "name": "2.5 Snapshot after the walk-in cycle",
+          "name": "2.6 Snapshot after the walk-in cycle",
           "event": [
             {
               "listen": "test",
@@ -666,137 +728,16 @@
                   "  pm.expect(body.data.slots).to.be.an('array');",
                   "  pm.expect(body.data.metrics).to.be.an('object');",
                   "});",
-                  "console.log('The walk-in outbox events carry no slotId, so a slot-level visual delta is not expected from this folder. Slot-level delta needs a reservation check-in (BLOCKED: no reservation-creation REST route exists in this worktree).');"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{ownerToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/parking-lots/{{seededSiteId}}/operational-layout",
-            "description": "Confirms the Facility read path is unaffected by a walk-in event that has no slot id. The consumer's processed_events row is still written for the envelope, but no parking_slots UPDATE is expected."
-          }
-        }
-      ]
-    },
-    {
-      "name": "03 - Release-once",
-      "description": "REST-observable release idempotency on the internal gate route: the first release flips OCCUPIED -> AVAILABLE, the second matches zero rows and still returns 204. The release-once ledger (occupancy_release_ledger, unique session_id) belongs to the Facility consumer and is DB-only here.\n\nDB-ONLY SQL (facility-db):\n\n-- release-once ledger: one row per session, unique on session_id\nSELECT session_id, count(*) AS rows_for_session\nFROM occupancy_release_ledger\nGROUP BY session_id\nHAVING count(*) > 1;   -- must return zero rows\n\nSELECT * FROM occupancy_release_ledger ORDER BY processed_at DESC LIMIT 10;\n\n-- per-slot replay watermark\nSELECT slot_id, last_sequence_number FROM slot_sequence_watermarks ORDER BY updated_at DESC LIMIT 10;\n\nDriving a real OccupancyReleased event for a reservation requires a seeded reservation and a running producer/consumer pair; see the manual guide (case 03.7, BLOCKED for Postman).",
-      "item": [
-        {
-          "name": "3.1 Internal claim without X-Service-Key (401)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
-                  "pm.test('no success envelope is returned', () => {",
-                  "  let body; try { body = pm.response.json(); } catch (e) { body = undefined; }",
-                  "  pm.expect(body === undefined || body.success !== true).to.eql(true);",
+                  "pm.test('checked-out bay is free of this session', () => {",
+                  "  const slot = body.data.slots.find(s => s.slotId === pm.environment.get('scanSlot'));",
+                  "  pm.expect(slot).to.be.an('object');",
+                  "  pm.expect(slot.physicalState).not.to.eql('OCCUPIED');",
                   "});"
                 ]
               }
             }
           ],
           "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"tenantId\": \"{{seededTenantId}}\",\n  \"vehicleType\": \"CAR\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": "{{baseUrl}}/internal/gate-sites/{{seededSiteId}}/slots/claim",
-            "description": "Facility Program.cs:69-75 compares X-Service-Key with Services:Key for every /internal path and returns 401 without a body on mismatch. Fill `serviceKey` from SMARTPARK_SERVICE_KEY before running 3.2."
-          }
-        },
-        {
-          "name": "3.2 Claim an AVAILABLE slot (sets OCCUPIED)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let body; try { body = pm.response.json(); } catch (e) { body = undefined; }",
-                  "const snippet = pm.response.text().slice(0, 200);",
-                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-                  "pm.test('claimed slot payload (body: ' + snippet + ')', () => {",
-                  "  pm.expect(body, 'unexpected body: ' + snippet).to.be.an('object');",
-                  "  pm.expect(body.id).to.be.a('string').and.not.empty;",
-                  "  pm.expect(body.code).to.be.a('string').and.not.empty;",
-                  "  pm.expect(body.vehicleType).to.be.a('string');",
-                  "});",
-                  "if (body && body.id) {",
-                  "  pm.environment.set('claimedSlotId', body.id);",
-                  "  pm.environment.set('claimedSlotCode', body.code);",
-                  "}"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Service-Key",
-                "value": "{{serviceKey}}"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"tenantId\": \"{{seededTenantId}}\",\n  \"vehicleType\": \"CAR\",\n  \"preferredSlotId\": null,\n  \"targetUnitId\": null,\n  \"allowReservedSlot\": false\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": "{{baseUrl}}/internal/gate-sites/{{seededSiteId}}/slots/claim",
-            "description": "Facility Program.cs:128-145 -> OperatorGateSlotStore.ClaimAvailableAsync:9-79. The SQL requires physical_state='AVAILABLE', so it sets the chosen row to OCCUPIED and returns {id, code, vehicleType}. If the site has no free slot it returns 409 NO_AVAILABLE_SLOT."
-          }
-        },
-        {
-          "name": "3.3 Snapshot shows the claimed slot OCCUPIED",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let body; try { body = pm.response.json(); } catch (e) { body = undefined; }",
-                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-                  "const payload = (body && body.data) || {};",
-                  "const id = pm.environment.get('claimedSlotId');",
-                  "const slot = (payload.slots || []).find(item => item.slotId === id);",
-                  "pm.test('claimed slot appears in the snapshot', () => pm.expect(slot, 'slot ' + id + ' not returned').to.be.an('object'));",
-                  "pm.test('claimed slot is OCCUPIED', () => pm.expect(slot && slot.physicalState).to.eql('OCCUPIED'));"
-                ]
-              }
-            }
-          ],
-          "request": {
             "method": "GET",
             "header": [
               {
@@ -805,121 +746,7 @@
               }
             ],
             "url": "{{baseUrl}}/api/parking-lots/{{seededSiteId}}/operational-layout",
-            "description": "The reader loads parking_slots.physical_state directly (PostgresOperationalLayoutReader:71-88) and maps it through OperationalStateMapping."
-          }
-        },
-        {
-          "name": "3.4 Release #1 (204)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));",
-                  "pm.test('empty body', () => pm.expect(pm.response.text()).to.eql(''));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Service-Key",
-                "value": "{{serviceKey}}"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"tenantId\": \"{{seededTenantId}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": "{{baseUrl}}/internal/gate-sites/{{seededSiteId}}/slots/{{claimedSlotId}}/release",
-            "description": "Facility Program.cs:146-157 -> OperatorGateSlotStore.ReleaseAsync:81-94. The UPDATE sets physical_state='AVAILABLE' only while the row is OCCUPIED. Returns Results.NoContent() unconditionally."
-          }
-        },
-        {
-          "name": "3.5 Release #2 (204, no-op)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));",
-                  "pm.test('empty body', () => pm.expect(pm.response.text()).to.eql(''));",
-                  "console.log('The second UPDATE matches zero rows because physical_state is already AVAILABLE; the route still returns 204, which is the API-layer release idempotency. The consumer ledger is checked by SQL.');"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Service-Key",
-                "value": "{{serviceKey}}"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"tenantId\": \"{{seededTenantId}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": "{{baseUrl}}/internal/gate-sites/{{seededSiteId}}/slots/{{claimedSlotId}}/release",
-            "description": "Second call to the same route. The conditional UPDATE (`AND physical_state='OCCUPIED'`) affects zero rows, so performing it twice cannot double-free or corrupt the slot. This proves release idempotency at the internal API boundary, not the consumer ledger."
-          }
-        },
-        {
-          "name": "3.6 Snapshot shows AVAILABLE / UNRESERVED again",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let body; try { body = pm.response.json(); } catch (e) { body = undefined; }",
-                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-                  "const payload = (body && body.data) || {};",
-                  "const id = pm.environment.get('claimedSlotId');",
-                  "const slot = (payload.slots || []).find(item => item.slotId === id);",
-                  "pm.test('released slot is AVAILABLE and UNRESERVED', () => {",
-                  "  pm.expect(slot, 'slot ' + id + ' not returned').to.be.an('object');",
-                  "  pm.expect(slot.physicalState).to.eql('AVAILABLE');",
-                  "  pm.expect(slot.reservationState).to.eql('UNRESERVED');",
-                  "});",
-                  "pm.test('released slot is bookable again', () => pm.expect(slot && slot.isBookable).to.eql(true));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{ownerToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/parking-lots/{{seededSiteId}}/operational-layout",
-            "description": "ReleaseAsync leaves reservation_state untouched (it was already NULL), so MapReservationState(null) returns UNRESERVED and the reader recomputes isBookable=true (OperationalLayoutProjection.cs:229, OperationalStateMapping.cs:17-20)."
+            "description": "The operator snapshot reflects the open sessions after checkout."
           }
         }
       ]
@@ -1187,7 +1014,7 @@
     },
     {
       "name": "06 - Realtime delivery / latency",
-      "description": "REST proxies only. Postman cannot connect to the SignalR hub, so the true delivery path (Operations state change -> outbox -> RabbitMQ -> Facility consumer -> SignalR group site:{siteId}:operators) is NOT exercised here. 6.1 and 6.3 measure REST read and REST write-to-read time; they do not measure the hub. The dev-only p95 <= 2s target (Q4) is BLOCKED without a WebSocket client and at least 20 samples.\n\nManual SignalR procedure (BLOCKED for Postman): connect a .NET/JS SignalR client to `{{reservationServiceUrl}}/ws/parking-lots/{{seededSiteId}}/layout` with `?access_token=<operator JWT>`, expect `SnapshotRequired`, then trigger an Operations check-in/check-out and timestamp the `SlotStateChanged` / `OccupancyReleased` callback.",
+      "description": "REST latency probes. Verify scoped SignalR refresh and reconnect separately with the operator hub client.",
       "item": [
         {
           "name": "6.1 REST snapshot read latency proxy",

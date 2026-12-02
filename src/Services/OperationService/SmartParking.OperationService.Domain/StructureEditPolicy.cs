@@ -1,7 +1,7 @@
 namespace SmartParking.OperationService.Domain;
 
 public sealed record CapacityClaim(Guid? UnitId, string VehicleType, int PendingPayment, int Protected);
-public sealed record HoldSnapshot(Guid[] ProtectedSlots, bool HasLiveCommitments, CapacityClaim[]? Capacities = null);
+public sealed record HoldSnapshot(Guid[] ProtectedSlots, bool HasLiveCommitments, CapacityClaim[]? Capacities = null, Guid[]? OccupiedSlots = null);
 public sealed record PoolCapacity(Guid? UnitId, string VehicleType, int Capacity, int Backup = 0);
 public sealed record EditOutcome(bool SiteActive, Guid[] RemovedSlots, Guid[] RemovedUnits, PoolCapacity[] Capacities);
 public sealed class HoldConflictException : Exception;

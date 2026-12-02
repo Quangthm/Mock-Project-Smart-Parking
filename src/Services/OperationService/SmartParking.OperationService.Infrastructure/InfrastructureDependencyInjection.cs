@@ -81,17 +81,6 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IReservationFacilityOwner>(p => p.GetRequiredService<ReservationFacilityClient>());
         services.AddScoped<Application.Discovery.IHistoricalSiteLocationOwner>(
             p => p.GetRequiredService<ReservationFacilityClient>());
-        services.AddHttpClient<ParkingGateSlotClient>(client =>
-        {
-            client.BaseAddress = new(configuration["Services:Parking"]
-                ?? configuration["Services:Facility"]
-                ?? "http://localhost:5045/");
-            client.Timeout = TimeSpan.FromSeconds(10);
-            client.DefaultRequestHeaders.Add("X-Service-Key", serviceKey);
-        });
-        services.AddScoped<IOperatorGateSlotClaims>(provider =>
-            provider.GetRequiredService<ParkingGateSlotClient>());
-
         services.AddHttpClient<CheckoutPaymentClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");

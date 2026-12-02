@@ -22,65 +22,6 @@ type QuickGateResult =
   | { kind: "reservation"; booking: Booking; action: GateAction }
   | { kind: "walk-in"; plate: string; session: WalkInParkingSession | null; action: GateAction; vehicleType?: string }
 
-function notifyDemoSlotScan(
-  siteId: string,
-  action: GateAction,
-  plate: string,
-  imageUrl?: string,
-  session?: {
-    id: string
-    entryTime: string
-    entryImageUrl: string | null
-    vehicleType: string
-    ticketReference?: string
-    originalPlate?: string
-    normalizedPlate?: string
-    status?: string
-    slotId?: string | null
-    recordedSlotId?: string | null
-  },
-) {
-  if (action === "check-in" && !session?.recordedSlotId && typeof window !== "undefined") {
-    const storageKey = `smartpark:demo-pending-checkins:${siteId}`
-    const pending = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as Array<{
-      plate: string
-      imageUrl?: string
-      vehicleType?: string
-      slotId?: string
-      session?: object
-    }>
-    pending.push({ plate, imageUrl, vehicleType: session?.vehicleType, slotId: session?.slotId ?? undefined, session })
-    window.localStorage.setItem(storageKey, JSON.stringify(pending))
-  }
-  window.dispatchEvent(new CustomEvent(
-    action === "check-in" ? "smartpark:demo-check-in" : "smartpark:demo-check-out",
-    {
-      detail: {
-        siteId,
-        plate,
-        imageUrl,
-        vehicleType: session?.vehicleType,
-        slotId: session?.slotId ?? undefined,
-        recordedSlotId: session?.recordedSlotId ?? undefined,
-        session: session
-          ? {
-              id: session.id,
-              originalPlate: session.originalPlate ?? plate,
-              normalizedPlate: session.normalizedPlate ?? plate.replace(/[^a-zA-Z0-9]/g, "").toUpperCase(),
-              vehicleType: session.vehicleType,
-              ticketReference: session.ticketReference ?? `WALKIN-${session.id.slice(0, 8).toUpperCase()}`,
-              entryTime: session.entryTime,
-              exitTime: null,
-              status: session.status ?? "ACTIVE",
-              entryImageUrl: session.entryImageUrl ?? imageUrl ?? null,
-              exitImageUrl: null,
-            }
-          : undefined,
-      },
-    },
-  ))
-}
-
 interface CheckInOutProps {
   mode: "check-in" | "check-out"
   lot: OperatorSite | null
@@ -99,7 +40,6 @@ export function CheckInOut({
   // Quick lookup state
   const [quickInput, setQuickInput] = useState(initialPlateQuery)
   const [quickResult, setQuickResult] = useState<QuickGateResult | null>(null)
-  const [preferredWalkInSlotId, setPreferredWalkInSlotId] = useState("")
   const [quickError, setQuickError] = useState("")
   const [latestScanImage, setLatestScanImage] = useState("")
   const [latestImageIsUpload, setLatestImageIsUpload] = useState(false)
@@ -138,22 +78,6 @@ export function CheckInOut({
     ? preparedCheckout.result.isMonthlyCovered
     : false
   const [pricingLoading, setPricingLoading] = useState(false)
-
-  function walkInSlotCandidates(vehicleType?: string) {
-    const normalizedVehicleType = vehicleType?.toUpperCase().includes("MOTO") ||
-      vehicleType?.toUpperCase().includes("BIKE")
-      ? "MOTORCYCLE"
-      : vehicleType?.toUpperCase().includes("CAR")
-        ? "CAR"
-        : undefined
-    return (lot?.slots ?? []).filter((slot) => slot.status === "available" &&
-      slot.physicalState !== "OCCUPIED" &&
-      (!slot.reservationState || slot.reservationState === "UNRESERVED") &&
-      slot.isBookable !== false &&
-      (slot.vehicleType === "ANY" || !normalizedVehicleType || slot.vehicleType.toUpperCase() === normalizedVehicleType))
-  }
-
-  useEffect(() => setPreferredWalkInSlotId(""), [lot?.id])
 
   function slotLabel(booking: Booking) {
     return lot?.slots.find((slot) => slot.id === booking.slotId)?.number ?? booking.slotNumber
@@ -382,19 +306,8 @@ export function CheckInOut({
       setConfirmingAction(null)
       setQuickResult(null)
       setQuickInput("")
-      if (action === "check-in") setPreferredWalkInSlotId("")
       setLatestScanImage("")
       setLatestImageIsUpload(false)
-      notifyDemoSlotScan(lot.id, action, updatedBooking.licensePlate, imageData, action === "check-in"
-        ? {
-            id: updatedBooking.id,
-            entryTime: updatedBooking.startTime,
-            entryImageUrl: updatedBooking.entryImageUrl ?? null,
-            vehicleType: "CAR",
-            originalPlate: updatedBooking.licensePlate,
-            slotId: updatedBooking.slotId,
-          }
-        : undefined)
       onDataChanged?.()
     } catch (error) {
       showUiToast("Gate action failed", error instanceof Error ? error.message : "Failed to execute gate action.", "error")
@@ -544,16 +457,12 @@ export function CheckInOut({
       if (!lot) throw new Error("Select a parking site before processing the gate action.")
       let session: WalkInParkingSession
       if (action === "check-in") {
-        const selectedSlotId = import.meta.env.DEV ? preferredWalkInSlotId || undefined : undefined
-        const selectedSlotType = lot.slots.find((slot) => slot.id === selectedSlotId)?.vehicleType
-        const requestedVehicleType = vehicleType ?? result.vehicleType ??
-          (selectedSlotType === "CAR" || selectedSlotType === "MOTORCYCLE" ? selectedSlotType : "CAR")
+        const requestedVehicleType = vehicleType ?? result.vehicleType ?? "CAR"
         session = await reservationApi.walkInCheckIn(
           lot.id,
           result.plate,
           imageData,
           requestedVehicleType,
-          selectedSlotId,
         )
       } else {
         if (!result.session) throw new Error("The active walk-in session was not found.")
@@ -583,20 +492,8 @@ export function CheckInOut({
       showUiToast(action === "check-in" ? "Walk-in checked in" : "Walk-in checked out", `${session.licensePlate} · ${session.slotNumber ?? "No slot assigned"}`)
       setQuickResult(null)
       setQuickInput("")
-      if (action === "check-in") setPreferredWalkInSlotId("")
       setLatestScanImage("")
       setLatestImageIsUpload(false)
-      notifyDemoSlotScan(lot.id, action, session.licensePlate, imageData, action === "check-in"
-        ? {
-            id: session.id,
-            entryTime: session.entryTime,
-            entryImageUrl: session.entryImageUrl,
-            vehicleType: session.vehicleType,
-            ticketReference: `WALKIN-${session.id.slice(0, 8).toUpperCase()}`,
-            originalPlate: session.licensePlate,
-            recordedSlotId: session.slotId,
-          }
-        : undefined)
       onDataChanged?.()
     } catch (error) {
       showUiToast("Walk-in action failed", error instanceof Error ? error.message : "Failed to execute walk-in gate action.", "error")
@@ -707,19 +604,6 @@ export function CheckInOut({
 
       {/* Manual entry follows the camera workflow in both directions. */}
       <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5">
-        {mode === "check-in" && import.meta.env.DEV && (
-          <select
-            aria-label="Choose a parking slot (optional)"
-            className="mb-3 max-w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm text-[var(--fg)] sm:min-w-64"
-            value={preferredWalkInSlotId}
-            onChange={(event) => setPreferredWalkInSlotId(event.target.value)}
-          >
-            <option value="">Assign during slot scan</option>
-            {walkInSlotCandidates().map((slot) => (
-              <option key={slot.id} value={slot.id}>{slot.number} · {slot.vehicleType}</option>
-            ))}
-          </select>
-        )}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="rounded-lg bg-[var(--primary)]/10 p-2 text-[var(--primary)]">

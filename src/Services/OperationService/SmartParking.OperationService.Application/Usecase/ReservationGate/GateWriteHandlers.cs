@@ -10,7 +10,7 @@ using SmartParking.OperationService.Domain.Entities;
 namespace SmartParking.OperationService.Application.Usecase.ReservationGate;
 
 public sealed class CheckOutWalkInCommandHandler(IOperatorIdentityClient identity, IParkingSessionRepository sessions, IOperationsAuditPublisher audit,
-    ISlotAllocationRepository allocations, IOperationsConcurrency guards, IUnitOfWork work, TimeProvider clock, IOperatorGateSlotClaims gateSlots)
+    ISlotAllocationRepository allocations, IOperationsConcurrency guards, IUnitOfWork work, TimeProvider clock, IOccupancyOutboxStore outbox)
     : IRequestHandler<CheckOutWalkInCommand, WalkInParkingSession>
 {
     public async Task<WalkInParkingSession> Handle(CheckOutWalkInCommand request, CancellationToken ct)
@@ -28,17 +28,17 @@ public sealed class CheckOutWalkInCommandHandler(IOperatorIdentityClient identit
             var now = clock.GetUtcNow();
             await GateDeparture.RecordAsync(session, allocations, now, request.ImageData, ct);
             await audit.PublishAsync(GateProjection.Audit(scope, null, session.Id, "VEHICLE_CHECK_OUT", now), ct);
+            outbox.AddSnapshotRequired(request.SiteId, now);
             await work.SaveChangesAsync(ct);
         }
         await transaction.CommitAsync(ct);
-        await GateDeparture.ReleaseScannedSlotAsync(session, gateSlots, ct);
         return GateProjection.WalkIn(session);
     }
 }
 
 public sealed class CheckOutReservationCommandHandler(IOperatorIdentityClient identity, IReservationRepository reservations,
     IParkingSessionRepository sessions, ISlotAllocationRepository allocations, IOperationsAuditPublisher audit,
-    IOperationsConcurrency guards, IUnitOfWork work, TimeProvider clock, IOperatorGateSlotClaims gateSlots)
+    IOperationsConcurrency guards, IUnitOfWork work, TimeProvider clock, IOccupancyOutboxStore outbox)
     : IRequestHandler<CheckOutReservationCommand, ReservationGateEntry>
 {
     // This legacy Gate command records observed physical departure; payment preparation is a separate command.
@@ -62,12 +62,12 @@ public sealed class CheckOutReservationCommandHandler(IOperatorIdentityClient id
             reservation.CompleteParking();
             await GateDeparture.RecordAsync(session, allocations, now, request.ImageData, ct);
             await audit.PublishAsync(GateProjection.Audit(scope, reservation.Id, session.Id, "VEHICLE_CHECK_OUT", now), ct);
+            outbox.AddSnapshotRequired(request.SiteId, now);
             await work.SaveChangesAsync(ct);
         }
         var result = await reservations.FindByIdAsync(scope.TenantId, request.SiteId, reservation.Id, ct)
             ?? throw new InvalidOperationException("Saved reservation is missing.");
         await transaction.CommitAsync(ct);
-        await GateDeparture.ReleaseScannedSlotAsync(session, gateSlots, ct);
         return result;
     }
 }
