@@ -1,8 +1,6 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
+using SmartParking.NotificationAuditService.API.Authentication;
 using SmartParking.NotificationAuditService.API.Extensions;
 using SmartParking.NotificationAuditService.API.Services;
 using SmartParking.NotificationAuditService.Application;
@@ -32,7 +30,8 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
-// JWT Authentication Setup (Supports UserService JWKS RS256, static RSA Public Key, and HMAC SecretKey)
+// JWT authentication: validates UserService tokens against explicitly configured key
+// material (JWKS endpoint, RSA public key PEM or symmetric key). Fails closed without it.
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer();
 
@@ -99,6 +98,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             RoleClaimType = "role"
         };
     });
+builder.Services.AddUserServiceJwtAuthentication(builder.Configuration);
 
 
 builder.Services.AddAuthorization(options =>

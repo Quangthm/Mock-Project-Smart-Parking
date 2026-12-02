@@ -42,6 +42,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<ISessionFineRepository, SessionFineRepository>();
         services.AddScoped<ISessionCheckoutPreparationRepository, SessionCheckoutPreparationRepository>();
         services.AddScoped<IFinancialAppealRepository, FinancialAppealRepository>();
+        services.AddScoped<Application.Passes.IPassSubscriptionRequestRepository, PassSubscriptionRequestRepository>();
         return services;
     }
 }

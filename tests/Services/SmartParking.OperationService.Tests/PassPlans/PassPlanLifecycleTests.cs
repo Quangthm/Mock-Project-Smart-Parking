@@ -320,6 +320,16 @@ public sealed class PassPlanLifecycleTests
         Assert.Equal("CALENDAR_MONTH_PRESERVE_ANCHOR_CLAMP_END", offer.AnchorRule);
         Assert.Equal(100, offer.RefundPolicySummary.VoluntaryBeforeStartPercent);
 
+        var validTerms = currentTerms;
+        currentTerms = validTerms.Select(t => t with { ProductType = "YEARLY" }).ToArray();
+        var wrongProductTypeOffers = await mediator.Send(new GetSitePassOffersQuery(SiteId));
+        Assert.Empty(wrongProductTypeOffers.Offers);
+
+        currentTerms = validTerms.Select(t => t with { SiteId = Guid.NewGuid() }).ToArray();
+        var wrongSiteOffers = await mediator.Send(new GetSitePassOffersQuery(SiteId));
+        Assert.Empty(wrongSiteOffers.Offers);
+        currentTerms = validTerms;
+
         // B2: In-process IPassPlanSnapshotService freezes snapshot cleanly
         var frozen = await snapshotService.ValidateAndFreezeAsync(
             new ValidateAndFreezePassPlanRequest(SiteId, published1.PlanId, 1, "MONTHLY", "MOTORCYCLE"));
