@@ -9,11 +9,16 @@ public class TariffPersistenceAdapter : IParkingTariffPort
 {
     private readonly PaymentDbContext _dbContext;
     private readonly ILogger<TariffPersistenceAdapter> _logger;
+    private readonly TimeProvider _clock;
 
-    public TariffPersistenceAdapter(PaymentDbContext dbContext, ILogger<TariffPersistenceAdapter> logger)
+    public TariffPersistenceAdapter(
+        PaymentDbContext dbContext,
+        ILogger<TariffPersistenceAdapter> logger,
+        TimeProvider? clock = null)
     {
         _dbContext = dbContext;
         _logger = logger;
+        _clock = clock ?? TimeProvider.System;
     }
 
     public async Task<PricingPolicySnapshot?> GetActivePolicyAsync(
@@ -23,6 +28,7 @@ public class TariffPersistenceAdapter : IParkingTariffPort
         CancellationToken cancellationToken = default)
     {
         var vehicleTypeStr = vehicleType.ToString();
+        var now = _clock.GetUtcNow();
 
         _logger.LogDebug(
             "Querying active tariff for TenantId: {TenantId}, SiteId: {SiteId}, VehicleType: {VehicleType}",
@@ -46,19 +52,37 @@ public class TariffPersistenceAdapter : IParkingTariffPort
             return null;
         }
 
-        var latestRevision = await _dbContext.PolicyRevisions
+        var revisions = await _dbContext.PolicyRevisions
             .AsNoTracking()
             .Where(p => p.PolicyId == tariff.Id && p.PolicyType == "TARIFF")
-            .OrderByDescending(p => p.RevisionNumber)
-            .Select(p => p.RevisionNumber)
-            .FirstOrDefaultAsync(cancellationToken);
+            .OrderByDescending(p => p.EffectiveFrom)
+            .ThenByDescending(p => p.RevisionNumber)
+            .ToListAsync(cancellationToken);
 
-        int policyVersion = latestRevision > 0 ? latestRevision : 1;
+        if (revisions.Count == 0)
+        {
+            _logger.LogInformation(
+                "Resolved legacy tariff without PolicyRevisions from PaymentDb. TariffId: {TariffId}, Name: {TariffName}",
+                tariff.Id, tariff.Name);
+            return TariffSnapshotParser.Parse(tariff, policyVersion: 1);
+        }
+
+        var effectiveRevision = revisions.FirstOrDefault(p =>
+            p.EffectiveFrom <= now &&
+            (p.EffectiveTo == null || now < p.EffectiveTo));
+
+        if (effectiveRevision == null)
+        {
+            _logger.LogWarning(
+                "Tariff {TariffId} has {RevisionCount} revision(s), but none is effective at {Now}.",
+                tariff.Id, revisions.Count, now);
+            return null;
+        }
 
         _logger.LogInformation(
-            "Resolved active tariff from PaymentDb. TariffId: {TariffId}, Name: {TariffName}, PolicyVersion (Revision): {PolicyVersion}",
-            tariff.Id, tariff.Name, policyVersion);
+            "Resolved effective tariff from PaymentDb. TariffId: {TariffId}, Name: {TariffName}, PolicyVersion (Revision): {PolicyVersion}",
+            tariff.Id, tariff.Name, effectiveRevision.RevisionNumber);
 
-        return TariffSnapshotParser.Parse(tariff, policyVersion);
+        return TariffSnapshotParser.Parse(tariff, effectiveRevision);
     }
 }

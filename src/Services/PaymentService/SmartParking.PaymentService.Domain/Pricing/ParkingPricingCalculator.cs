@@ -198,6 +198,8 @@ public sealed class ParkingPricingCalculator : IParkingPricingCalculator
 
     private sealed record NormalizedSlice(TimeSpan StartSpan, TimeSpan EndSpan, TimeBlockRule Rule);
 
+    public static void ValidateTimeZone(string timeZoneId) => _ = ResolveTimeZone(timeZoneId);
+
     public static void ValidateTimeBlocks(IReadOnlyList<TimeBlockRule> blocks)
     {
         if (blocks.Count == 0) throw new PricingDomainException("INVALID_PRICING_POLICY", "Time blocks are required.");
