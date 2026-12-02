@@ -61,8 +61,6 @@ public sealed class PublishedSiteLocationTests
             builder.Host.ConfigureContainer<IServiceCollection>((_, services) =>
             {
                 services.AddSingleton(fixture.DataSource);
-                var worker = services.Single(s => s.ImplementationType == typeof(StructureSynchronizationWorker));
-                services.Remove(worker);
             });
         });
         await host.StartAsync();
