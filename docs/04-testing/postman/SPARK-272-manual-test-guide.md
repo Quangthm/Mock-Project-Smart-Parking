@@ -11,12 +11,16 @@ Use the [implementation register](../../05-project-management/decision-log/defer
 Use the example environment with the existing collection. Requests 01–32 retain the original regression coverage. The MVP folders add requests 33–49. Run individually and record status, trace ID, observation time, fixture T, Account role and site. Redact bearer tokens, passwords and private service evidence.
 
 1. Confirm the isolated Compose project and volumes with `docker compose --project-name <project> -f compose.schema-integration.yml ps`. Confirm the existing schemas, active Platform Admin, restored UserService BCrypt dependency, and compatible installed policy history. The schedule needs about 51h20m of compatible history. Ask the environment owner to resolve any gap using approved Strategy A. Keep APIs, host clients and writers disconnected while seeding. Check [local setup](../../../LOCAL-SETUP.md) and the [reservation workflow prerequisites](SPARK-273-manual-test-guide.md#1-prepare-the-local-stack).
-2. Use PowerShell running on .NET 10 or later, with built net10.0 Payment and Operations Domain/Application assemblies from the current checkout. Preview does not access PostgreSQL. It generates the manifest, runs the offline ledger and evaluator checks, and prints identities, timestamps and discovery bindings. The preview window is assumed. First persistence, installed schema constraints, replay, reset, and runtime behavior still require authorized rehearsal.
+2. Run `scripts/seed-mvp-data.ps1` from Windows PowerShell 5.1 or PowerShell 7. Install PowerShell 7 running on .NET 10 or later (for example, PowerShell 7.6), and build the net10.0 Payment and Operations Domain/Application assemblies from the current checkout. The entry point automatically delegates from an older host to that runtime; Windows PowerShell 5.1 alone cannot load these assemblies. Parameters and an optional SecureString password cross an inherited anonymous pipe, without credential files or command-line credentials. Both the project prompt and masked password prompt remain interactive. Preview does not access PostgreSQL. It generates the manifest, runs the offline ledger and evaluator checks, and prints identities, timestamps and discovery bindings. The preview window is assumed. First persistence, installed schema constraints, replay, reset, and runtime behavior still require authorized rehearsal.
 3. After seed verification, configure the discovery dependencies below, then start the approved local APIs. Use **33** at `/health` for User, Facility, Operations and Payment. Their example ports are 5035, 5045, 5055 and 5065. Verify actual URLs. A health response establishes process reachability. Then sign in, verify role scope, and use **36** to confirm all five publication grants. Test Payment and Operations reads only after this preflight.
 
 ```powershell
 # Offline example used for the identifiers and UTC timestamps in this guide
 ./scripts/seed-mvp-data.ps1 -Preview -ReferenceTime '2026-11-28T10:00:00Z'
+
+# The same offline preview from either shell (PowerShell 7 on .NET 10 must be installed)
+powershell.exe -NoProfile -File scripts/seed-mvp-data.ps1 -Preview -ReferenceTime '2026-11-28T10:00:00Z'
+pwsh -NoProfile -File scripts/seed-mvp-data.ps1 -Preview -ReferenceTime '2026-11-28T10:00:00Z'
 
 # The commands below write only when the operator has separately authorized this target.
 $project = 'your-approved-isolated-project'
@@ -27,6 +31,8 @@ $T = [DateTimeOffset]::UtcNow.ToString('o')
 $newT = [DateTimeOffset]::UtcNow.ToString('o')
 ./scripts/seed-mvp-data.ps1 -IsolatedProject $project -Reset -ReferenceTime $newT
 ```
+
+Offline regression checks: `python -m unittest discover -s tests/scripts -p test_mvp_seed.py -v`. These use Python's standard library, exercise both installed shells and scratch workers, and check fixture identities, bindings, fingerprints, money and source schema columns. They do not start Docker, seed a database or establish live replay/reset acceptance. Use the public entry point above; `seed-mvp-data.core.ps1` is its implementation worker.
 
 Use an offset-qualified T near rehearsal time and save the actual committed T in local `referenceTime`. Current queries use the service clock. For the interval baseline set `startAt=T+5h` and `endAt=T+6h` in ISO UTC; do not send the fixed preview timestamp if that interval is now past. The offline availability table assumes evaluation at T. Expect real-time differences if claims, occupancy, pending expiry or protection timing have advanced.
 
