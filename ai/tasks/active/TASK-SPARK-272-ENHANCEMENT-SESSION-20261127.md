@@ -1,5 +1,63 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 2 December 2026 — AV-E2d.2 targeted PostgreSQL qualification
+
+**A14 qualification complete. Four distinct PostgreSQL cases executed once each and passed. Zero failed, skipped or repeated. Independent review and Technical Lead acceptance of .2 are pending.** A13 accepted .1 at its reported controlled level. The Lead published `b35575dbcbf4dc9ad535de9e29e1f37a376de512`. Independent review of its five production files, seven test files and two checkpoint records satisfied A14. The parent was `1b16fd9a9cb8ab7bb4b4611feff9e4a612f18706`.
+
+The worktree at `C:/Github/smart-parking-system` entered clean on `feature/SPARK-272-driver-view-parking-information-and-availability`, 0 ahead and 0 behind its origin tracking ref. Only this session and the v0.11 checkpoint ledger were updated, both unstaged. The .1 controlled results, including the cross-owner occupied tail and empty reserved tail, remain at A13. The earlier .3c query, cancellation and performance measurements retain their original scope.
+
+### A14 execution and observations
+
+HTTP cases used OperationHost TestServer, an ephemeral signed Facility JWT, synthetic registered and authorized visible resources, the actual scoped DiscoveryCapacityBatchReader, EF/Npgsql and the canonical availability calculation. The seven future-mode SELECTs read the DB instant, structure state, structure holds, applicable policies, sessions, allocations and reservations. Referenced accepted policies added the eighth SELECT. Counts came from the scoped command observer. Writer setup, transaction control, direct selection probes and final evidence queries were outside the counts.
+
+| Requirement / published method | Expected and observed result |
+|---|---|
+| PG-E2D-01 — PG_E2d_FutureAdmissionOwnersAndScope | Out-of-lookahead CONFIRMED and proven released CANCELLED phases each omitted the owner with the site excluded and selected its exact UUID with the site included. Both returned exact G/W 5/4. A foreign owner was excluded, with exact G=5 and unknown W. Live named representation and historical protection each returned 4/4. The own OCCUPIED tail at +5h returned 4/4, freed the original bay, and retained actual=true/projected=false on the assigned bay. |
+| PG-E2D-02 — same method | Full and motorcycle-only views returned identical site totals in every phase. Narrowed responses contained exactly the authorized motorcycle row with calculation null. Both views used seven SELECTs for each of the five ordinary cases and eight for the one accepted-revision recovery case. |
+| PG-E2D-03 — PG_E2d_FutureOwnerUnionSentinel | A single canonical reader call used seven SELECTs for three scopes at +2h. Under the 4h horizon the probe returned 2,049 rows including the admission-only owner and the reader returned unknown G/W. Under the 1h horizon it returned 2,048 rows excluding its admission-only owner, with exact 0/0. The healthy scope retained exact 1/1. A connection-local PostgreSQL temporary policy table supplied the two resolved horizons. |
+| PG-E2D-04 — PG04_DatabaseClockForecastAndBufferedHalfOpenStay | Real current and both future HTTP reads returned exact 5/5 with inapplicable B. The visible motorcycle remained actually occupied. Its projected occupation changed from true at +3h59m to false at +4h01m. Full and narrow views agreed. Interval W was inapplicable, G=5 and B changed from 4 to 3 with a 15-minute commercial buffer. The fixture restored the original buffer. |
+| PG-E2D-05 — PG04_ExclusiveForecastBoundaryOnOneDatabaseInstant | A persisted visit and resolved four-hour policy shared one read-only REPEATABLE READ snapshot. One PostgreSQL microsecond before, exactly at and one microsecond after the cutoff yielded exact G/W 0/0, 1/1 and 1/1. Actual occupation stayed true. This precision was measured at the fact-to-domain boundary. |
+
+The HTTP fixture's local site was `71f65a04-13b1-4ee4-8ee6-f1c7584f8052`, its selected local owner `b2e057e5-a434-40cf-8c8b-85681c61ee00` and its excluded foreign owner `a225b935-3b97-4354-b082-cfea47eec02e`. A teardown diagnostic identified the two sentinel fixture site/owner pairs as `c005ce88-6bdc-4c5c-8394-d336fdb23bdc` / `ac31adcc-728f-457d-87c6-c77b86e53415` and `f88685cd-cba6-49e6-a2cc-560664a2099e` / `bfc238e1-37ff-4f7d-b336-31a7fa6df63e`. Each had 2,049 stored reservations. The test directly asserted inclusion and exclusion by owner UUID and measured the selected population separately. The teardown query did not label those UUID pairs by horizon.
+
+### Isolated instance, commands and cleanup
+
+The cached Linux image ID was `sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139`. The sandbox denied the Docker pipe. The permitted tag inspection initially reported the image missing. The engine inventory then listed the image and immutable-ID inspection verified it. Nothing was pulled. An initial preflight container `spark272-e2d2-2fd68f44b581` (`4bf3d36ab19b540a0ca84e6c5c0620979b48be9310548306dc6050818038c1ea`) stopped before schema initialization or test execution because the wrapper expected an entry in Docker's Mounts array. It was removed and both inventories matched. The successful preflight checked HostConfig.Tmpfs and the live kernel mount table.
+
+| Successful run | Observed value |
+|---|---|
+| Container / label | `spark272-e2d2-97969526a997` / `spark272.e2d2=97969526a997` |
+| Container ID | `ec176932707ef8bf321e44c9ce2e173c69799451c33cab4a82433b26b5df89c6` |
+| Database / cluster ID | `spark272_3c_97969526a997` / `7714383808550236201` |
+| Server / binding | PostgreSQL 16.15 / `127.0.0.1:51602` to container port 5432 |
+| Data directory / live mount | `/var/lib/postgresql/data` / tmpfs, verified before schema initialization |
+| Assembly / testhost | `1.0.0+b35575dbcbf4dc9ad535de9e29e1f37a376de512` / .NET 10.0.12, xUnit VSTest adapter 3.1.4 |
+
+The previous test assembly carried the parent commit ID. The bounded build succeeded with zero errors, nine NU1900 audit-metadata warnings and two existing CS9107 warnings. Schema initialization emitted four existing-column notices and the seed completed. The fixture independently matched the loopback host, nonce database and cluster identifier before its synthetic writes. In the commands below, the shell held the generated password and test connection settings only in the qualification process.
+
+```powershell
+dotnet build tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-restore --nologo -m:1 -p:UseSharedCompilation=false
+docker --context desktop-linux ps -a --no-trunc --format '{{.ID}} {{.Names}} {{.State}} {{.Ports}}'
+docker --context desktop-linux volume ls -q
+docker --context desktop-linux image inspect $img --format '{{.Id}}'
+docker --context desktop-linux run -d --pull=never --name $pgName --label "spark272.e2d2=$nonce" --tmpfs /var/lib/postgresql/data -p '127.0.0.1::5432' -e "POSTGRES_DB=$pgDb" -e POSTGRES_PASSWORD $img
+$ci=(docker --context desktop-linux inspect $runId | ConvertFrom-Json)
+docker --context desktop-linux exec $runId cat /proc/self/mountinfo
+docker --context desktop-linux exec $runId pg_isready -q -h 127.0.0.1 -U postgres -d $pgDb
+docker --context desktop-linux exec $runId psql -XAtq -U postgres -d $pgDb -c "select current_database(),system_identifier,current_setting('server_version'),current_setting('data_directory') from pg_control_system()"
+foreach ($file in @('scripts/database/microservices/03b-reservation-operations-service-db.sql','scripts/database/seeds/03b-reservation-policy-defaults.sql')) {
+    Get-Content -Raw -Encoding UTF8 -LiteralPath $file | docker --context desktop-linux exec -i $runId psql -Xq -v ON_ERROR_STOP=1 -U postgres -d $pgDb
+}
+dotnet test tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj --no-build --no-restore --nologo --filter 'FullyQualifiedName~PG_E2d_|FullyQualifiedName~PG04_DatabaseClockForecastAndBufferedHalfOpenStay|FullyQualifiedName~PG04_ExclusiveForecastBoundaryOnOneDatabaseInstant' --logger 'console;verbosity=normal'
+docker --context desktop-linux exec $runId psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d $pgDb -c "select concat_ws('|','DISPOSAL',count(*),count(*) filter(where xact_start is not null),(select count(*) from pg_class where relpersistence='t' and relname='operational_policies')) from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and backend_type='client backend'"
+docker --context desktop-linux rm -f $runId
+git diff --check
+```
+
+The fixture disposed its HTTP client, host, writer context, pools and signing key. Before removal, the DB probe found zero other client backends, zero open client transactions and zero temporary policy relations. The wrapper rechecked the created container ID, name and nonce label before removal. Entry/exit comparisons of every container ID/name/state/port, volume name and matching temporary PEM filename found zero differences. Both attempts ended with 27 pre-existing containers, 47 pre-existing volumes and zero fixture PEM files. Process-local connection, cluster-ID and password variables were cleared. No broker or installed stack started.
+
+The historical v0.7 annex retained its 147,560 bytes and SHA-256 `7ef30ae8afa698589b5889926164f3b817757191318460573db745008a1d8dcf`. Public future selection, actual Facility policy publication/signing, writer authority, performance and activation retain their separate evidence and approval gates.
+
 ## 1 December 2026 — AV-E2d.1 projected CAR point headroom
 
 **A12 controlled implementation complete. Independent architecture review and Technical Lead acceptance are pending.** A11 accepted AV-E2b.3c. Independent post-push review of the qualification source and assertions closed at `1b16fd9a9cb8ab7bb4b4611feff9e4a612f18706`, parent `9b309ef7ea33065b4715df0cb0a337ba000d3291`. The earlier A10 status below records the original handoff. Its 13 PostgreSQL passes over 16 executions, six current-mode SELECTs, 96 successful measurements, 282.66 ms maximum latency and 701,045-byte maximum remain evidence for .3c. The 704,701-byte controlled maximum belongs to .3b. No historical qualification suite was repeated.
