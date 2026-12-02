@@ -388,4 +388,76 @@ public sealed class ReservationGateUseCaseTests
         services.AddSingleton<IReservationAvailabilityRepository>(data);
         return services.BuildServiceProvider();
     }
+
+    private sealed class FakeRepositories : IReservationRepository, IParkingSessionRepository, ISlotAllocationRepository,
+        IOperationsAuditPublisher, IOperatorIdentityClient, IOperationsConcurrency, OperationsUnitOfWork, OperationsUnitOfWorkTransaction, IOperatorGateSlotClaims
+    {
+        public Guid Site { get; } = Guid.NewGuid();
+        public Guid Tenant { get; } = Guid.NewGuid();
+        public List<string> Calls { get; } = [];
+        public ReservationRow? Reservation;
+        public ParkingSessionRow? Session;
+        public SlotAllocationRow? Allocation;
+        public bool AlreadyInside;
+        public bool FailAudit;
+        public Task<OperatorSiteScope> RequireSiteAsync(Guid site, CancellationToken ct) { Calls.Add("identity"); return Task.FromResult(new OperatorSiteScope(Guid.NewGuid(), Tenant, Site)); }
+        public Task<OperatorSiteScope> AuthorizeSiteAsync(Guid site, string bearerToken, CancellationToken ct) => RequireSiteAsync(site, ct);
+        public Task LockSiteAsync(Guid site, CancellationToken ct) { Calls.Add("guard"); return Task.CompletedTask; }
+        public Task LockVehicleAsync(string id, CancellationToken ct)
+        {
+            Assert.Equal(GateRules.NormalizePlate(id), id);
+            Assert.True(Calls.LastIndexOf("guard") < Calls.LastIndexOf("begin"));
+            Calls.Add("plate-guard");
+            return Task.CompletedTask;
+        }
+        public Task<OperationsUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct) { Calls.Add("begin"); return Task.FromResult<OperationsUnitOfWorkTransaction>(this); }
+        public Task<int> SaveChangesAsync(CancellationToken ct = default) { Calls.Add("save"); return Task.FromResult(1); }
+        public Task CommitAsync(CancellationToken ct) { Calls.Add("commit"); return Task.CompletedTask; }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public Task<IOperatorGateSlotLease> ClaimAvailableAsync(Guid tenantId, Guid siteId, string vehicleType,
+            Guid? preferredSlotId, Guid? targetUnitId, bool allowReservedSlot, CancellationToken ct) =>
+            Task.FromResult<IOperatorGateSlotLease>(new SlotLease(new ClaimedParkingSlot(preferredSlotId!.Value, "A01", vehicleType)));
+        public Task ReleaseAsync(Guid tenantId, Guid siteId, Guid slotId, CancellationToken ct)
+        {
+            Calls.Add("release-slot");
+            return Task.CompletedTask;
+        }
+        private sealed class SlotLease(ClaimedParkingSlot slot) : IOperatorGateSlotLease
+        {
+            public ClaimedParkingSlot Slot => slot;
+            public void Commit() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+
+        public IReservationRepository Reservations => this;
+        public IParkingSessionRepository ParkingSessions => this;
+        public ISlotAllocationRepository SlotAllocations => this;
+        Task<ReservationRow?> IReservationRepository.FindForUpdateAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult(Reservation);
+        Task<ParkingSessionRow?> IParkingSessionRepository.FindForUpdateAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) =>
+            Task.FromResult(Session?.Id == id ? Session : null);
+        public Task<bool> HasActivePlateAsync(Guid tenant, Guid site, string plate, CancellationToken ct) { Calls.Add("active-read"); return Task.FromResult(AlreadyInside); }
+        public Task<ParkingSessionRow?> FindByReservationAsync(Guid tenant, Guid site, Guid id, bool active, CancellationToken ct) =>
+            Task.FromResult(Session is not null && Session.ReservationId == id && (Session.ExitTime is null) == active ? Session : null);
+        public Task<SlotAllocationRow?> FindReservedAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult(Allocation);
+        public Task<IReadOnlyList<SlotAllocationRow>> FindActiveForSessionAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<SlotAllocationRow>>(Allocation is { AllocationStatus: "RESERVED" or "OCCUPIED" } ? [Allocation] : []);
+        public Task AddAsync(ParkingSessionRow row, CancellationToken ct) { Calls.Add("add-session"); Session = row; return Task.CompletedTask; }
+        public Task AddAsync(ReservationRow row, CancellationToken ct) { Reservation = row; return Task.CompletedTask; }
+        public Task AddAsync(SlotAllocationRow row, CancellationToken ct) { Allocation = row; return Task.CompletedTask; }
+        public List<OperationsGateAuditV1> Events { get; } = [];
+        public Task PublishAsync(OperationsGateAuditV1 row, CancellationToken ct)
+        {
+            if (FailAudit) throw new ReservationGateException(503, "AUDIT_PUBLISHING_UNAVAILABLE", "Audit is unavailable.");
+            Calls.Add("audit"); Events.Add(row); return Task.CompletedTask;
+        }
+        public void Remove(ReservationRow row) => throw new NotSupportedException();
+        public void Remove(ParkingSessionRow row) => throw new NotSupportedException();
+        public void Remove(SlotAllocationRow row) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReservationGateEntry>> ListAsync(Guid tenant, Guid site, CancellationToken ct) => Task.FromResult<IReadOnlyList<ReservationGateEntry>>([]);
+        public Task<ReservationGateEntry?> FindAsync(Guid tenant, Guid site, string query, CancellationToken ct) => Task.FromResult<ReservationGateEntry?>(null);
+        public Task<ReservationGateEntry?> FindByIdAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult<ReservationGateEntry?>(new(id, Guid.NewGuid(), site, "site", Allocation?.SlotId, "Unassigned", "29A12345", Reservation!.Status,
+            null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), null, null, null, null, DateTimeOffset.UtcNow));
+        public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsAsync(Guid tenant, Guid site, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
+        public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsByAccountAsync(Guid accountId, string? statusFilter, int limit, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
+        public Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenant, Guid site, string plate, CancellationToken ct) => Task.FromResult<WalkInParkingSession?>(null);
+    }
 }
