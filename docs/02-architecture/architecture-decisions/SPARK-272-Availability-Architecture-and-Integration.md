@@ -158,7 +158,9 @@ Qualification established owner inclusion/scope, full versus narrowed visibility
 | Public .2c, FE/chatbot and AV-F | Joint cutover and manual acceptance pending | Confirm compatible producer and consumers, filtering/cards, D12/D13, actual refresh, representative performance and manual journeys. |
 | AV-24 and L03 | Separate Operations work | Source-backed physical-writer plan and separate scaling review. No prerequisite to documenting the read. |
 | D08/SPARK-402, AV-30.1 and Facility 403–409 | Approved direction, coordinated implementation pending | Identify genuine durable producer, idempotent recovery and no-op paths, post-commit evaluation, SignalR scope and consumer reread. |
-| AV-DOC | DOC-A07 accepted the published foundation | DOC-A08/A09 session disposition is ready for independent review. The [active continuation](../../../ai/tasks/active/TASK-SPARK-272-SESSION-20261202.md) tracks unfinished work. AV-DOC.2c and .2d each require separate approval. |
+| AV-DOC | DOC-A07 accepted the published foundation. Independent publication review closed AV-DOC.2b at `8b0bd901e4d2b3dc3b99ed743275d62325a93fc3` and AV-DOC.2c at `5a0657ab002cf31c73a9fb09425af5ffe8a79d23`. | AV-DOC.2d is implemented and awaits publication and independent review. The [active continuation](../../../ai/tasks/active/TASK-SPARK-272-SESSION-20261202.md) tracks unfinished work. |
+
+The [availability calculation guide](../../06-research-and-reference/SmartParking-Availability-Calculation-Guide.md) is a non-normative teaching reference derived from this architecture.
 
 The Facility and Operations tests used controlled inputs. Before live activation, the original Operator assignment, genuine evidence, deployed trust, actual consumption, privacy and failure handling all require joint verification. Existing component registration alone does not establish a working chain.
 

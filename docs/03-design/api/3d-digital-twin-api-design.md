@@ -16,6 +16,8 @@
 
 ## Document Set
 
+> **Historical allocation and reconciliation notice · 2 December 2026.** The five-minute reconciliation-worker cadence and T−5 milestone in this document record earlier design directions. Current reservation and allocation timing follows the [approved SPARK-273 architecture](../../05-project-management/decision-log/SPARK-273-Architecture-Decisions-v0.8.md) and [later amendment](../../05-project-management/decision-log/2026-11-18-SPARK-273-reservation-contract-amendment.md). Current availability, actual occupation and refresh semantics follow the [canonical SPARK-272 architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md). No new polling worker or scheduler is authorized. Implementation and activation require separate evidence. Ten distinct historical source-link targets remain unresolved across eleven references. The independent SPARK-228 layout contract retains its scope.
+
 This document is the **hub** for the 3D Digital Twin contract. It stays normative for the definitions the individual task scopes share:
 
 | Document | Scope | Status |

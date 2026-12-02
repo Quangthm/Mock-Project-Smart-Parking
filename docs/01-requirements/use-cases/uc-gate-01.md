@@ -23,9 +23,9 @@ See the [operation matrix](../srs/authorization-operation-classification.md) and
 
 1. Verify arrival/identity and ticket/QR/manual evidence separately from actual entry.
 2. Validate reservation/monthly rights or account-free walk-in and actual compatible space.
-3. Authorize entry only when physically feasible; early entry uses disclosed extra terms.
-4. Record admitted entry and the session once, even if a reservation-linked entrant stays unlocated. Keep expected assignment separate. Operations records actual placement and movement on authoritative evidence and clears occupation at verified departure. Correlate the claim and the same vehicle to avoid duplicate consumption.
-5. Approved ordinary CAR headroom behavior is warning with explicit acknowledgement or authorized override. Existing admission, physical exclusivity and financial guards apply. AV-24 physical-writer replacement remains separately gated.
+3. In the approved target interaction, warn the Operator when ordinary CAR headroom is zero, negative or unknown. Obtain explicit acknowledgement or an authorized override before applicable entry authorization. The numerical warning is advisory. Identity, rights, physical feasibility and exclusivity, authorization and financial guards still apply.
+4. Authorize entry only when physically feasible; early entry uses disclosed extra terms.
+5. Record admitted entry and the session once, even if a reservation-linked entrant stays unlocated. Keep expected assignment separate. Operations records actual placement and movement on authoritative evidence and clears occupation at verified departure. Correlate the claim and the same vehicle to avoid duplicate consumption.
 
 ## Alternatives and failures
 
@@ -43,7 +43,7 @@ Persist the accepted outcome and history once; failed/unknown work is shown hone
 
 ## Remaining work
 
-Implementation and acceptance evidence pending; use the policy, permission and transition contracts without inventing business defaults.
+Implementation and acceptance evidence for the target warning interaction remain pending. AV-24 physical-writer replacement remains separately gated. Use the policy, permission and transition contracts without inventing business defaults.
 
 ## Reservation first-slice boundary
 
