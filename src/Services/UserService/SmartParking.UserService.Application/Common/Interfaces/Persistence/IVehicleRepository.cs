@@ -5,6 +5,13 @@ namespace UserService.Application.Common.Interfaces.Persistence;
 public interface IVehicleRepository
 {
     Task<IReadOnlyList<RegisteredVehicle>> ListAsync(Guid accountId, CancellationToken ct);
+    Task<VehicleRegistrationEvidenceResult> ReadRegistrationEvidenceAsync(
+        Guid accountId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        int limit,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct);
     Task<RegisteredVehicle?> FindForUpdateAsync(Guid id, Guid accountId, CancellationToken ct);
     Task<RegisteredVehicle?> FindOwnedAsync(Guid id, Guid accountId, bool forUpdate, CancellationToken ct);
     Task LockPlateAsync(string canonicalPlate, CancellationToken ct);
