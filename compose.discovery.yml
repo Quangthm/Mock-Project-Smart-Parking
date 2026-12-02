@@ -36,7 +36,12 @@ services:
       - ${SMARTPARK_DISCOVERY_DOCKER_DIRECTORY}/discovery-ca.crt:/usr/local/share/ca-certificates/smartpark-discovery.crt:ro
       - discovery-operation-keys:/root/.aspnet/DataProtection-Keys
   payment-service:
-    entrypoint: *trust-entrypoint
+    # dash drops environment names containing UUID hyphens before exec. Payment's
+    # explicit site-to-tenant bindings must survive the certificate trust step.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - update-ca-certificates > /dev/null && exec dotnet "SmartParking.$${SERVICE_NAME}.API.dll"
     env_file:
       - ${SMARTPARK_DISCOVERY_DOCKER_DIRECTORY}/pricing-bindings.env
     environment:
