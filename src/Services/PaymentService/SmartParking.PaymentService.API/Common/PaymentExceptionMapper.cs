@@ -189,7 +189,8 @@ public sealed class PaymentExceptionMapper
             "QUOTE_STATUS_INVALID" or
             "TRANSACTION_NOT_SETTLED" or
             "FINANCIAL_TERMS_CHANGED" or
-            "PLAN_VERSION_CONFLICT" => StatusCodes.Status409Conflict,
+            "PLAN_VERSION_CONFLICT" or
+            "SCHEDULED_REVISION_CONFLICT" => StatusCodes.Status409Conflict,
 
             PaymentDomainException.UnsettledPaymentOrder or
             PaymentDomainException.OrderExpired or
@@ -216,6 +217,7 @@ public sealed class PaymentExceptionMapper
             "QUOTE_CURRENCY_MISMATCH" or
             "INVALID_AMOUNT" or
             "INVALID_TEST_AMOUNT" or
+            "INVALID_EFFECTIVE_FROM" or
             "UNSUPPORTED_VEHICLE_TYPE" => StatusCodes.Status400BadRequest,
 
             _ => StatusCodes.Status400BadRequest
