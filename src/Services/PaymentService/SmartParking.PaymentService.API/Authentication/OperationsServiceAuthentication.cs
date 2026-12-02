@@ -14,6 +14,10 @@ public static class OperationsServiceAuthentication
     public const string PassFinancialTermsReadPermission = "pass:financial-terms:read";
     public const string PassFinancialTermsQuotePolicy = "PassFinancialTermsQuote";
     public const string PassFinancialTermsQuotePermission = "pass:financial-terms:quote";
+    public const string MonthlyPassOrderCreationPolicy = "MonthlyPassOrderCreation";
+    public const string MonthlyPassOrderCreationPermission = "pass:orders:create";
+    public const string MonthlyPassLatePaymentReconciliationPolicy = "MonthlyPassLatePaymentReconciliation";
+    public const string MonthlyPassLatePaymentReconciliationPermission = "pass:orders:reconcile-late-payment";
     public const string PassClosuresCompensatePolicy = "PassClosuresCompensate";
     public const string PassClosuresCompensatePermission = "pass:closures:compensate";
 
@@ -92,6 +96,8 @@ public static class OperationsServiceAuthentication
             Add(QuotePolicy, "reservation:quote");
             Add(PassFinancialTermsReadPolicy, PassFinancialTermsReadPermission);
             Add(PassFinancialTermsQuotePolicy, PassFinancialTermsQuotePermission);
+            Add(MonthlyPassOrderCreationPolicy, MonthlyPassOrderCreationPermission);
+            Add(MonthlyPassLatePaymentReconciliationPolicy, MonthlyPassLatePaymentReconciliationPermission);
             Add(PassClosuresCompensatePolicy, PassClosuresCompensatePermission);
         });
     }

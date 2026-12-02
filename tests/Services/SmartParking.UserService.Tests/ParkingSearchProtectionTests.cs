@@ -4,10 +4,11 @@ using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Persistence;
 using SmartParking.OperationService.Tests;
+using Xunit.Abstractions;
 
 namespace SmartParking.UserService.Tests;
 
-public sealed class ParkingSearchProtectionTests
+public sealed class ParkingSearchProtectionTests(ITestOutputHelper output)
 {
     private const string Path = "/api/parking-search?lat=10.123456&lon=106&vehicleType=CAR";
 
@@ -32,30 +33,40 @@ public sealed class ParkingSearchProtectionTests
         Assert.Empty((await host.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
     }
 
-    [Fact]
-    public async Task OnlyExactCountsReachFiltersAndAvailabilityCursors()
+    [Theory]
+    [InlineData(false, "exact", 49, 49, 49)]
+    [InlineData(false, "lowerBound", 48, null, 48)]
+    [InlineData(false, "exact", -2, 0, 0)]
+    [InlineData(false, "lowerBound", -2, null, 0)]
+    [InlineData(false, "lowerBound", 0, null, 0)]
+    [InlineData(true, "exact", 12, 12, 12)]
+    [InlineData(true, "exact", 0, 0, 0)]
+    [InlineData(true, "lowerBound", 8, null, 8)]
+    [InlineData(true, "lowerBound", 0, null, 0)]
+    [InlineData(true, "unknown", 0, null, null)]
+    [InlineData(false, "unknown", 0, null, null)]
+    public async Task ProjectsCanonicalMeasureAndFiltersConfirmedCapacity(bool interval, string quality, int input,
+        int? exact, int? minimum)
     {
         await using var host = await SearchTestHost.Start(capacityMode: "known");
         var source = host.CapacitySource!;
-        var path = Path + "&sort=availability&limit=1";
-        foreach (var suffix in new[] { "", "&startAt=2031-01-01T01:00:00Z&endAt=2031-01-01T02:00:00Z" })
+        source.EvaluationAge = TimeSpan.FromSeconds(2);
+        source.MeasureOverride = quality switch
         {
-            foreach (var measure in new[] { AvailabilityMeasure.AtLeast(2), AvailabilityMeasure.Unknown })
-            {
-                source.MeasureOverride = measure;
-                var items = (await host.Data(Path + "&sort=availability" + suffix)).GetProperty("items");
-                Assert.Equal(ParkingSearchHttpTests.Near, items[0].GetProperty("siteId").GetGuid());
-                Assert.Equal(0, items[0].GetProperty("availability").GetProperty("availableCount").GetInt32());
-                Assert.Equal(ParkingSearchHttpTests.Far, items[1].GetProperty("siteId").GetGuid());
-                Assert.Equal(JsonValueKind.Null, items[1].GetProperty("availability").GetProperty("availableCount").ValueKind);
-                Assert.Empty((await host.Data(path + suffix + "&availableOnly=true")).GetProperty("items").EnumerateArray());
-            }
-            var cursor = (await host.Data(path + suffix)).GetProperty("nextCursor").GetString()!;
-            source.MeasureOverride = AvailabilityMeasure.Known(2);
-            var available = await host.Data(path + suffix + "&availableOnly=true");
-            Assert.Equal(2, available.GetProperty("items")[0].GetProperty("availability").GetProperty("availableCount").GetInt32());
-            await host.Error(path + suffix + "&cursor=" + Uri.EscapeDataString(cursor), 409);
-        }
+            "exact" => AvailabilityMeasure.Known(input),
+            "lowerBound" => AvailabilityMeasure.AtLeast(input),
+            _ => AvailabilityMeasure.Unknown
+        };
+        var path = interval ? Path + "&startAt=2031-01-01T01:00:00Z&endAt=2031-01-01T02:00:00Z" : Path;
+        var items = (await host.Data(path)).GetProperty("items");
+        var far = items.EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == ParkingSearchHttpTests.Far);
+        var stamp = host.Clock.Now - source.EvaluationAge;
+        SearchTestHost.AssertAvailability(far, interval ? "interval" : "current", exact, minimum, quality, stamp,
+            quality == "unknown" ? "unknown" : null, stamp);
+        output.WriteLine(far.GetProperty("availability").GetRawText());
+        var filtered = (await host.Data(path + "&availableOnly=true")).GetProperty("items");
+        Assert.Equal(minimum > 0 ? 1 : 0, filtered.GetArrayLength());
+        if (minimum > 0) Assert.Equal(ParkingSearchHttpTests.Far, filtered[0].GetProperty("siteId").GetGuid());
     }
 
     [QuoteDatabaseFact]
@@ -114,15 +125,22 @@ public sealed class ParkingSearchProtectionTests
         host.Owners.OccupiedSlot = null;
         booking.AcceptedOperationalPolicySnapshot = null;
         await db.SaveChangesAsync();
-        Assert.Null(await Count());
-        Assert.Empty((await host.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
+        // Only this reservation's named bay can be protected. The visit has departed,
+        // leaving 56 other eligible bays and no independent admission or allocation deduction.
+        foreach (var suffix in new[] { "", "&availableOnly=true" })
+        {
+            var items = (await host.Data(Path + suffix)).GetProperty("items");
+            var far = items.EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == site);
+            var evaluatedAt = far.GetProperty("sourceAsOf").GetProperty("operations").GetDateTimeOffset();
+            SearchTestHost.AssertAvailability(far, "current", null, 56, "lowerBound", evaluatedAt, null, evaluatedAt);
+        }
         foreach (var (mode, expected) in new[] { ("partial", "unknown"), ("stale", "stale") })
         {
             await using var gated = await SearchTestHost.Start(capacityMode: mode, operationsConnection: connection);
             var items = (await gated.Data(Path)).GetProperty("items");
             var far = items.EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == site);
-            Assert.Equal(JsonValueKind.Null, far.GetProperty("availability").GetProperty("availableCount").ValueKind);
-            Assert.Equal(expected, far.GetProperty("fieldStatus").GetProperty("availability").GetProperty("freshness").GetString());
+            SearchTestHost.AssertAvailability(far, "current", null, null, "unknown", null, expected, null);
+            Assert.Empty((await gated.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
         }
     }
 }

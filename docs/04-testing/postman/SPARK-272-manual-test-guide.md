@@ -1,5 +1,7 @@
 # SPARK-272 manual search checks
 
+> **Release and evidence · 2 December 2026.** The December 4 PR #122 demo at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` uses four-field exact-only availability and v2 cursors. The published six-field exact/minimum feature and v3 cursors require coordinated consumer cutover. Prepared fixture expectations and existing executable assertions below use the demo contract. The recorded offline 57/56/55 observations and accepted isolated Operations results have separate evidence scopes. Installed rehearsal and manual acceptance remain pending. See the [public parking-search specification](../../03-design/api/SPARK-272-parking-search.md).
+
 Import [the collection](SPARK-272-Parking-Search.postman_collection.json) and [local example environment](SPARK-272-Local.postman_environment.example.json). The MVP examples below use the deterministic A/B/C dataset. Live rehearsal remains pending. The original requests also support other published sites when the tester supplies their coordinates and fixture prerequisites.
 
 Use the [implementation register](../../05-project-management/decision-log/deferred-and-implementation-register.md#mvp-seed-production-follow-ups--28-november-2026) for production follow-ups, including the source and policy evidence behind the fixture limitations below.
@@ -91,6 +93,8 @@ The midpoint averages each coordinate. It is a coordinate midpoint, with approxi
 At the comparison origin and 50 km, the offline expected orders are `01,02,03,04,05` for distance, `01,02,04,03,05` for price and `02,01,04,03,05` for current availability. Price ties at 15,000 VND/hour go to nearer MVP-02. MVP-04 has headroom 42. MVP-05 follows the known counts with unknown headroom. Update `expectedMvpSites` to match the sort before sending **36**.
 
 ## Availability and exceptional cases
+
+For the separately coordinated v3 rehearsal, verify exact positive and certified positive minimum each qualify for the positive-confirmed filter. Zero minimum means no positive capacity proved. Exact zero is an exact result. Unknown and stale evidence expose no count, and stale applicability withdraws both numbers. Keep unsupported motorcycle capacity distinct from true zero, and filtered-empty success distinct from a genuine dependency failure. Keep demo assertions on v2 until coordinated activation.
 
 **37** uses the comparison origin, 50 km, and the installed T+5h to T+6h interval. Compare with the values below. All values are offline expectations at the fixture reference, pending live acceptance. Inspect `data.items[].availability.kind`, `availableCount`, field freshness, `price.kind`, `amountVnd` and `billingUnit`. Current price is hourly. Interval price is the total for the requested stay.
 

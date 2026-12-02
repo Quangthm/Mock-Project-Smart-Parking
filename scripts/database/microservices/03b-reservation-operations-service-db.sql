@@ -467,10 +467,59 @@ CREATE TABLE IF NOT EXISTS subscribed_vehicles (
     license_plate VARCHAR(50) NOT NULL,
     vehicle_type VARCHAR(50) NOT NULL
         CHECK (vehicle_type IN ('CAR', 'MOTORCYCLE', 'OVERSIZED')),
-    transaction_id UUID NOT NULL,
+    transaction_id UUID NOT NULL UNIQUE,
     active_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    expire_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    expire_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_subscribed_vehicles_period CHECK (expire_at > active_at)
 );
+CREATE INDEX IF NOT EXISTS idx_subscribed_vehicles_tenant_site_plate
+    ON subscribed_vehicles(tenant_id, site_id, license_plate);
+
+-- Durable Account-current REQUEST and payment-order workflow for monthly subscriptions.
+CREATE TABLE IF NOT EXISTS pass_subscription_requests (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL,
+    account_id UUID NOT NULL,
+    idempotency_key UUID NOT NULL,
+    fingerprint VARCHAR(128) NOT NULL,
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    vehicle_id UUID NOT NULL,
+    license_plate VARCHAR(50) NOT NULL,
+    vehicle_type VARCHAR(50) NOT NULL CHECK (vehicle_type IN ('CAR', 'MOTORCYCLE', 'OVERSIZED')),
+    plan_id UUID NOT NULL,
+    plan_revision INT NOT NULL,
+    financial_term_id UUID NOT NULL,
+    financial_term_revision INT NOT NULL,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    demo_purchase BOOLEAN NOT NULL DEFAULT FALSE,
+    currency VARCHAR(3) NOT NULL CHECK (currency = 'VND'),
+    payment_hold_minutes INT NOT NULL CHECK (payment_hold_minutes > 0),
+    plan_snapshot_json JSONB NOT NULL,
+    financial_snapshot_json JSONB NOT NULL,
+    state VARCHAR(32) NOT NULL,
+    code VARCHAR(64),
+    admitted_at TIMESTAMPTZ NOT NULL,
+    overall_deadline TIMESTAMPTZ NOT NULL,
+    attempt_id UUID NOT NULL,
+    attempt_number INT NOT NULL,
+    attempt_deadline TIMESTAMPTZ NOT NULL,
+    next_action_at TIMESTAMPTZ NOT NULL,
+    decision_id UUID,
+    decided_at TIMESTAMPTZ,
+    awaiting_reply BOOLEAN NOT NULL,
+    payment_order_id UUID UNIQUE,
+    payment_order_expires_at TIMESTAMPTZ,
+    payment_event_id UUID UNIQUE,
+    payment_transaction_id UUID UNIQUE,
+    active_at TIMESTAMPTZ,
+    expire_at TIMESTAMPTZ,
+    UNIQUE (account_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_pass_subscription_requests_due
+    ON pass_subscription_requests(state, next_action_at);
+ALTER TABLE pass_subscription_requests
+    ADD COLUMN IF NOT EXISTS demo_purchase BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- 9. BẢNG SỰ CỐ VẬN HÀNH (OPERATIONAL INCIDENTS)
 CREATE TABLE IF NOT EXISTS operational_incidents (
