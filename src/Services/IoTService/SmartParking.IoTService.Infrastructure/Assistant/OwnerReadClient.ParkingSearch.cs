@@ -63,9 +63,7 @@ public sealed partial class OwnerReadClient : IPublicParkingSearch
             site.Availability is null || site.Availability.Kind != (query.StartAt.HasValue ? "interval" : "current") ||
             site.FieldStatus?.Facility?.Freshness != "fresh" || site.SourceAsOf?.Facility is null || !Fresh(site.SourceAsOf.Facility.Value)) return false;
 
-        var count = site.Availability.AvailableCount;
-        if (count < 0 || !Consistent(site.FieldStatus.Availability, count.HasValue) ||
-            (count.HasValue && (!site.Availability.AsOf.HasValue || !Fresh(site.Availability.AsOf.Value) || site.SourceAsOf.Operations != site.Availability.AsOf)) || (query.AvailableOnly && !(count > 0))) return false;
+        if (!ValidAvailability(site, query.AvailableOnly)) return false;
         var price = site.Price;
         return !(query.MinTotalVnd is long min && !(price?.AmountVnd >= min)) &&
             !(query.MaxTotalVnd is long max && !(price?.AmountVnd <= max)) &&
@@ -73,6 +71,32 @@ public sealed partial class OwnerReadClient : IPublicParkingSearch
             (price is null || price.Kind == (query.StartAt.HasValue ? "estimate" : "tariff") &&
                 price.AmountVnd >= 0 && price.BillingUnit == (query.StartAt.HasValue ? "total" : "hour") &&
                 price.PolicyVersion > 0 && Fresh(price.AsOf) && site.SourceAsOf.Payment == price.AsOf);
+    }
+
+    private bool ValidAvailability(ParkingSummary site, bool availableOnly)
+    {
+        var value = site.Availability;
+        var count = value.AvailableCount;
+        var minimum = value.MinimumAvailableCount;
+        var legacy = value.CountQuality is null && minimum is null;
+        if (count < 0 || minimum < 0 || !(value.CountQuality switch {
+            null => legacy,
+            "exact" => count.HasValue && minimum == count,
+            "lowerBound" => !count.HasValue && minimum.HasValue,
+            "unknown" => !count.HasValue && !minimum.HasValue,
+            _ => false
+        })) return false;
+
+        var confirmed = count ?? minimum;
+        if (!Consistent(site.FieldStatus.Availability, confirmed.HasValue) ||
+            availableOnly && !(confirmed > 0)) return false;
+        if (!confirmed.HasValue)
+            return value.Reason is "unknown" or "stale" or "not_configured" or "not_supported" &&
+                (site.SourceAsOf.Operations is null || site.SourceAsOf.Operations == value.AsOf);
+        if (value.AsOf is not { } observedAt || !Fresh(observedAt)) return false;
+        if (value.Reason == "closed")
+            return count == 0 && (site.SourceAsOf.Operations is null || legacy && site.SourceAsOf.Operations == observedAt);
+        return value.Reason is null && site.SourceAsOf.Operations == observedAt;
     }
 
     private bool Fresh(DateTimeOffset value) => value != default && options.SearchMaxAgeSeconds > 0 &&

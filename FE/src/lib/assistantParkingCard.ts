@@ -20,12 +20,20 @@ export function assistantParkingCard(value: unknown) {
   const priceFresh = record(fields.price).freshness === "fresh"
   const interval = availability.kind === "interval"
   const count = availability.availableCount
+  const minimum = availability.minimumAvailableCount
+  const exact = availability.countQuality == null && minimum == null
+    || availability.countQuality === "exact" && minimum === count
   let capacity = "Chưa xác định khả năng tiếp nhận; không có nghĩa là hết chỗ."
   if (record(fields.availability).freshness === "stale") capacity = "Dữ liệu khả năng tiếp nhận đã cũ; chưa xác định, không có nghĩa là hết chỗ."
-  else if (availabilityFresh && Number.isSafeInteger(count) && (count as number) >= 0) {
+  else if (availabilityFresh && exact && Number.isSafeInteger(count) && (count as number) >= 0) {
     capacity = availability.reason === "closed" ? "Bãi đang đóng cửa theo thông tin đã công bố."
       : count === 0 ? (interval ? "Không còn khả năng đặt cho toàn bộ khung giờ này." : "Không còn khả năng tiếp nhận thêm xe thông thường tại thời điểm tra cứu.")
         : interval ? `Có thể đặt cho toàn bộ khung giờ: ${count} xe (tham khảo).` : `Có thể tiếp nhận thêm ${count} xe thông thường (tham khảo).`
+  }
+  else if (availabilityFresh && availability.countQuality === "lowerBound" && count == null
+    && availability.reason == null && Number.isSafeInteger(minimum) && (minimum as number) > 0) {
+    capacity = interval ? `Ít nhất ${minimum} xe cho toàn bộ khung giờ (tham khảo, không phải số chỗ chính xác).`
+      : `Ít nhất ${minimum} xe thông thường có thể được tiếp nhận thêm (tham khảo, không phải số chỗ chính xác).`
   }
   let pricing = record(fields.price).freshness === "stale" ? "Giá đã cũ, hiện chưa có giá xác nhận." : "Chưa có giá."
   if (priceFresh && typeof price.amountVnd === "number" && Number.isSafeInteger(price.amountVnd) && price.amountVnd >= 0) {
