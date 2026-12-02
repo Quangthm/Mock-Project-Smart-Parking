@@ -297,6 +297,54 @@ public sealed class FinancialAppealsAndCutoffTests
     }
 
     [Fact]
+    public async Task CheckoutPrepareReplayReusesOriginalBindingAndCapturesNewEvidence()
+    {
+        await using var db = CreateInMemoryDb();
+        var tenantId = Guid.NewGuid();
+        var siteId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var session = new ParkingSessionRow
+        {
+            Id = Guid.NewGuid(), TenantId = tenantId, SiteId = siteId,
+            ReservationId = Guid.NewGuid(),
+            OriginalPlate = "51A99999", NormalizedPlate = "51A99999", VehicleType = "CAR",
+            EntryTime = now.AddHours(-1), SessionStatus = "ACTIVE", CreatedAt = now.AddHours(-1)
+        };
+        db.ParkingSessions.Add(session);
+        await db.SaveChangesAsync();
+
+        var payment = new RecordingCheckoutPaymentClient { ReplayOrderId = Guid.NewGuid() };
+        var prepRepo = new SessionCheckoutPreparationRepository(db);
+        var pricing = new CalculateCheckoutPricingQueryHandler(
+            new FakeOperatorIdentity(Guid.NewGuid(), tenantId, siteId), new ParkingSessionRepository(db), payment);
+        await pricing.Handle(new CalculateCheckoutPricingQuery(siteId, session.ReservationId!.Value, "RESERVATION",
+            "MOTORCYCLE", now, now), default);
+        Assert.Equal((session.Id, "PARKING_SESSION", "CAR", session.EntryTime), payment.LastPricingRequest);
+        Assert.Equal("ACTIVE", session.SessionStatus);
+        Assert.Empty(db.SessionCheckoutPreparations);
+        PrepareSessionCheckoutCommandHandler Handler(DateTimeOffset time) => new(
+            new FakeOperatorIdentity(Guid.NewGuid(), tenantId, siteId), payment, new FakeSubscribedVehicleRepository(),
+            new ParkingSessionRepository(db), new SessionFineRepository(db), prepRepo,
+            new FakeConcurrency(), new TestDbUnitOfWork(db), new StubClock(time));
+
+        var first = await Handler(now).Handle(new PrepareSessionCheckoutCommand(siteId, session.Id, "51A99999", ImageData: "first"), default);
+        var firstPrep = await prepRepo.GetByOrderIdAsync(first.Order!.OrderId);
+        Assert.NotNull(firstPrep);
+
+        var retry = await Handler(now.AddSeconds(2)).Handle(new PrepareSessionCheckoutCommand(siteId, session.Id, "51A99999", ImageData: "retry"), default);
+        Assert.Equal(first.Order.OrderId, retry.Order!.OrderId);
+        var bindings = await db.SessionCheckoutPreparations.Where(prep => prep.PaymentOrderId == retry.Order.OrderId).ToListAsync();
+        Assert.Equal(firstPrep.Id, Assert.Single(bindings).Id);
+        Assert.Equal("retry", session.ExitImageUrl);
+        Assert.Equal("PENDING_PAYMENT", session.SessionStatus);
+
+        payment.ReplayOrderId = Guid.NewGuid();
+        var replacement = await Handler(now.AddMinutes(16)).Handle(new PrepareSessionCheckoutCommand(siteId, session.Id, "51A99999"), default);
+        Assert.Equal(replacement.Order!.OrderId, session.CheckoutPaymentOrderId);
+        Assert.NotNull(await prepRepo.GetByOrderIdAsync(replacement.Order.OrderId));
+    }
+
+    [Fact]
     public void SubmitFinancialAppealValidator_EnforcesReasonLength10AndHttpScheme()
     {
         var validator = new SubmitFinancialAppealCommandValidator();
@@ -472,12 +520,17 @@ public sealed class FinancialAppealsAndCutoffTests
 
     private sealed class RecordingCheckoutPaymentClient(Func<Guid, decimal, bool, Task>? onBeforeReturn = null) : ICheckoutPaymentClient
     {
+        public Guid? ReplayOrderId { get; set; }
+        public (Guid ReferenceId, string ReferenceType, string VehicleType, DateTimeOffset EntryTime) LastPricingRequest { get; private set; }
         public decimal LastPenaltyAmount { get; private set; }
         public bool LastBaseFeeCovered { get; private set; }
 
         public Task<CheckoutPricing> CalculateAsync(Guid tenantId, Guid siteId, Guid referenceId, string referenceType,
-            string vehicleType, DateTimeOffset entryTime, DateTimeOffset pricingCutoffAt, CancellationToken ct) =>
-            throw new NotSupportedException();
+            string vehicleType, DateTimeOffset entryTime, DateTimeOffset pricingCutoffAt, CancellationToken ct)
+        {
+            LastPricingRequest = (referenceId, referenceType, vehicleType, entryTime);
+            return Task.FromResult(new CheckoutPricing(20000, "VND", 60, false));
+        }
 
         public async Task<CheckoutPaymentPreparation> PrepareAsync(Guid tenantId, Guid siteId, Guid sessionId, Guid? reservationId,
             string vehicleType, DateTimeOffset entryTime, DateTimeOffset pricingCutoffAt, string plateNumber, Guid? accountId,
@@ -489,7 +542,7 @@ public sealed class FinancialAppealsAndCutoffTests
             if (onBeforeReturn is not null)
                 await onBeforeReturn(sessionId, penaltyAmount, baseFeeCovered);
 
-            var orderId = Guid.NewGuid();
+            var orderId = ReplayOrderId ?? Guid.NewGuid();
             var total = (baseFeeCovered ? 0m : 20000m) + penaltyAmount;
             return new CheckoutPaymentPreparation(
                 new CheckoutPricing((long)total, "VND", 60, total == 0),

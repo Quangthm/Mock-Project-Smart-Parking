@@ -148,7 +148,11 @@ public sealed class DecideFinancialAppealCommandHandler(
             }
         }
 
-        var latestPrep = await preparations.GetLatestBySessionAsync(session.Id, ct);
+        // A retry can leave an unbound preparation. The linked order owns the active cutoff.
+        var linkedPrep = session.CheckoutPaymentOrderId is { } activeOrderId
+            ? await preparations.GetByOrderIdAsync(activeOrderId, ct)
+            : null;
+        var latestPrep = linkedPrep ?? await preparations.GetLatestBySessionAsync(session.Id, ct);
         var hasActiveFrozenCutoff = latestPrep is not null &&
             latestPrep.CutoffAt >= fine.IssuedAt &&
             ((latestPrep.PaymentOrderId.HasValue && session.CheckoutPaymentOrderId == latestPrep.PaymentOrderId) ||

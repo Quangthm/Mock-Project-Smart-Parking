@@ -43,23 +43,30 @@ public sealed record PrepareSessionCheckoutCommand(
 
 public sealed class CalculateCheckoutPricingQueryHandler(
     IOperatorIdentityClient identity,
+    IParkingSessionRepository sessions,
     ICheckoutPaymentClient payment) : IRequestHandler<CalculateCheckoutPricingQuery, CheckoutPricing>
 {
     public async Task<CheckoutPricing> Handle(CalculateCheckoutPricingQuery request, CancellationToken ct)
     {
         if (request.ReferenceType is not ("RESERVATION" or "PARKING_SESSION"))
             throw new ReservationGateException(400, "INVALID_REFERENCE_TYPE", "Checkout reference type is invalid.");
-        if (request.EntryTime > request.ExitTime)
+        var scope = await identity.RequireSiteAsync(request.SiteId, ct);
+        var session = request.ReferenceType == "RESERVATION"
+            ? await sessions.FindByReservationAsync(scope.TenantId, request.SiteId, request.ReferenceId, true, ct)
+            : await sessions.FindByIdAsync(request.ReferenceId, ct);
+        if (session is null || session.TenantId != scope.TenantId || session.SiteId != request.SiteId || session.ExitTime is not null)
+            throw new ReservationGateException(404, "PARKING_SESSION_NOT_FOUND", "Active parking session was not found.");
+        if (session.EntryTime > request.ExitTime)
             throw new ReservationGateException(400, "INVALID_TIME_RANGE", "Checkout time range is invalid.");
 
-        var scope = await identity.RequireSiteAsync(request.SiteId, ct);
+        // Checkout preparation prices the actual parked visit, including reservation-originated sessions.
         return await payment.CalculateAsync(
             scope.TenantId,
             request.SiteId,
-            request.ReferenceId,
-            request.ReferenceType,
-            request.VehicleType,
-            request.EntryTime,
+            session.Id,
+            "PARKING_SESSION",
+            session.VehicleType,
+            session.EntryTime,
             request.ExitTime,
             ct);
     }
@@ -308,10 +315,18 @@ internal static class GateCheckout
         await guards.LockSiteAsync(observed.SiteId, ct);
         var session = await sessions.FindForUpdateAsync(observed.TenantId, observed.SiteId, observed.Id, ct)
             ?? throw new ReservationGateException(404, "PARKING_SESSION_NOT_FOUND", "Parking session was not found.");
+        var bound = await preparations.GetByOrderIdAsync(orderId, ct);
+        var prep = bound ?? await preparations.GetByIdAsync(preparationId, ct);
+        if (prep is null || prep.TenantId != session.TenantId || prep.SiteId != session.SiteId || prep.SessionId != session.Id ||
+            (prep.PaymentOrderId is { } linkedOrder && linkedOrder != orderId) ||
+            (bound is not null && session.CheckoutPaymentOrderId is { } currentOrder && currentOrder != orderId))
+        {
+            throw new ReservationGateException(409, "CHECKOUT_ORDER_CONFLICT", "The checkout order no longer matches this parking session.");
+        }
+
         session.CaptureCheckoutImage(imageData);
         session.AwaitCheckoutPayment(orderId);
-        var prep = await preparations.GetLatestBySessionAsync(session.Id, ct);
-        if (prep is not null && prep.Id == preparationId && prep.PaymentOrderId is null)
+        if (prep.PaymentOrderId is null)
             prep.BindPaymentOrder(orderId, now);
         if (appeals is not null)
         {

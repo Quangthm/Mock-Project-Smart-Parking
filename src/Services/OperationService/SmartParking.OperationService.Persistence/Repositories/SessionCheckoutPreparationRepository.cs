@@ -16,6 +16,9 @@ public sealed class SessionCheckoutPreparationRepository(ReservationDbContext db
         db.SessionCheckoutPreparations
             .FirstOrDefaultAsync(x => x.PaymentOrderId == orderId, ct);
 
+    public Task<SessionCheckoutPreparation?> GetByIdAsync(Guid preparationId, CancellationToken ct = default) =>
+        db.SessionCheckoutPreparations.FirstOrDefaultAsync(x => x.Id == preparationId, ct);
+
     public async Task AddAsync(SessionCheckoutPreparation preparation, CancellationToken ct = default) =>
         await db.SessionCheckoutPreparations.AddAsync(preparation, ct);
 }

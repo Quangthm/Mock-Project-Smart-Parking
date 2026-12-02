@@ -176,6 +176,9 @@ function NotificationInbox({ showBookingReminders }: { showBookingReminders: boo
             }}
           >
             <strong style={{ fontFamily: "Be Vietnam Pro" }}>Notifications</strong>
+            <button type="button" className="min-h-9 px-1 text-xs font-semibold text-[var(--primary)] disabled:opacity-60" disabled={busy} onClick={() => void sync()}>
+              Refresh
+            </button>
             <button
               type="button"
               disabled={!unread || busy}
@@ -198,7 +201,6 @@ function NotificationInbox({ showBookingReminders }: { showBookingReminders: boo
           {error && (
             <div className="space-y-2 px-4 py-3 text-sm">
               <p role="alert">{error}</p>
-              <button className="btn-outline" type="button" disabled={busy} onClick={() => void sync()}>Refresh</button>
             </div>
           )}
           {reminders.length > 0 && (

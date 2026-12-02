@@ -98,13 +98,15 @@
 .driver-passes-pagination button { min-height: 44px; border-radius: 999px; }
 .driver-passes-pagination button:focus-visible { outline: 2px solid var(--focus-ink, var(--focus)); outline-offset: -3px; }
 .driver-support-page { display: grid; gap: 22px; min-width: 0; }
-.driver-support-layout { display: grid; grid-template-columns: minmax(280px, .82fr) minmax(0, 1.18fr); align-items: start; gap: 20px; }
-.driver-support-form, .driver-ticket-history { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 22px; border: 1px solid var(--border); border-radius: 20px; background: var(--card); }
+.driver-support-layout { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); align-items: start; gap: 20px; }
+.driver-support-form, .driver-ticket-history { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; min-width: 0; padding: 22px; border: 1px solid var(--border); border-radius: 20px; background: var(--card); }
 .driver-support-form h2 { margin: 0; color: var(--fg); font-size: 1.25rem; }
 .driver-support-form > p { margin: -6px 0 6px; color: var(--muted); font-size: .875rem; }
 .driver-support-form label, .operator-ticket-decision-form > label { color: var(--fg); font-size: .875rem; font-weight: 650; }
 .driver-support-form .input, .operator-ticket-decision-form .input { width: 100%; min-height: 44px; border-radius: 13px; color: var(--fg); background: var(--bg); font-size: 1rem; }
+.driver-support-select { min-width: 0; max-width: 100%; }
 .driver-support-select .sp-rounded-select-trigger {
+  max-width: 100%;
   background: var(--bg);
   border-radius: 13px;
   font-weight: 500;
@@ -114,6 +116,9 @@
 .driver-support-success { display: flex; align-items: center; gap: 8px; padding: 11px 13px; border-radius: 12px; background: var(--status-available-bg); color: var(--badge-success-fg); font-size: .875rem; }
 .driver-ticket-history-header { margin-bottom: 2px; }
 .driver-ticket-card { display: grid; gap: 12px; padding: 17px; border: 1px solid var(--border); border-radius: 15px; background: var(--bg); }
+.driver-ticket-thread { display: grid; gap: 10px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.driver-ticket-thread p { margin: 0; white-space: pre-wrap; }
+.driver-ticket-thread > button { justify-self: start; }
 .driver-ticket-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .driver-ticket-card-head h3 { margin: 0; color: var(--fg); font-size: 1rem; }
 .driver-ticket-card-head p { margin: 4px 0 0; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
