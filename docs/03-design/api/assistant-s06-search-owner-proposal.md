@@ -1,5 +1,7 @@
 # S06 G01 — source revalidation and bounded owner proposal
 
+> **Current contract · 2 December 2026.** Use the [public parking-search specification](SPARK-272-parking-search.md) and [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) for approved public wire, owner boundaries and release applicability. The December 4 PR #122 demo at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` uses four-field exact-only availability and v2 cursors. The published six-field exact/minimum feature and v3 cursors require coordinated consumer cutover. The earlier owner findings and proposed shapes below retain their historical context.
+
 | Metadata | Value |
 | --- | --- |
 | Status | P01–P04 source/offline implemented under user authorization; S06 PARTIAL; deployment OPEN |

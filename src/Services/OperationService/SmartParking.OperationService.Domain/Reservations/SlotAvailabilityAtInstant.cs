@@ -29,6 +29,11 @@ internal sealed class SlotAvailabilityAtInstant
         return true;
     }
 
+    public ResourceOccupationObservation ProjectOccupation(Guid id, AvailabilityTarget target,
+        bool actuallyOccupied, AvailabilityCoverage coverage) =>
+        new(id, coverage.HasFlag(AvailabilityCoverage.Visits) ? actuallyOccupied : null,
+            Occupation(id, target, target.TargetAt, coverage));
+
     public bool? Free(NamedCapacityResource resource, AvailabilityTarget target, DateTimeOffset at,
         bool wholeStay, AvailabilityCoverage coverage)
     {
@@ -68,8 +73,9 @@ internal sealed class SlotAvailabilityAtInstant
             else if (protection == true) overlay = "PROTECTED";
             else if (protection == false && !UnlocatedCommitment && !Commercial.Contains(id) && !Allocated.Contains(id)) overlay = "UNRESERVED";
         }
-        return new(id, coverage.HasFlag(AvailabilityCoverage.Visits) ? actuallyOccupied : null,
-            Occupation(id, target, target.TargetAt, coverage), Present(Commercial, disputed || UnlocatedCommitment, namedReservationKnown),
+        var occupation = ProjectOccupation(id, target, actuallyOccupied, coverage);
+        return new(id, occupation.ActuallyOccupied, occupation.OccupiedAtTarget,
+            Present(Commercial, disputed || UnlocatedCommitment, namedReservationKnown),
             Present(Pending, disputed || UnlocatedCommitment), protection, Present(Allocated, AllocationUnknown.Contains(id)),
             resource.FixedBackup, resource.EligibleAtPoint, disputed, overlay, general, intervalCompatible);
     }

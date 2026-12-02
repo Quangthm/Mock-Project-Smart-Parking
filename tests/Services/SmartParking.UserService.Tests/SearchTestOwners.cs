@@ -27,6 +27,9 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
     public decimal FarLatitude = 10.13m;
     public long? FarPrice;
     public long NearPrice = 10000;
+    public bool CloseNear = true;
+    public FacilityWindow? FarWindow;
+    public TimeSpan CandidateAge, AdvanceAtPrices;
     public int CandidateCalls, PriceCalls;
     public int Calls, PaymentStatus, Stalled;
     public TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -57,7 +60,7 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data = new
                 { items, at = query.GetProperty("at"), startAt = day, endAt = query.GetProperty("endAt"),
-                  asOf = mode == "stale" ? clock.Now.AddMinutes(-2) : clock.Now } }) };
+                  asOf = mode == "stale" ? clock.Now.AddMinutes(-2) : clock.Now - CandidateAge } }) };
         }
         Assert.Null(request.Headers.Authorization);
         Assert.False(request.Headers.Contains("X-Account-Id"));
@@ -71,7 +74,7 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             var stamp = StaleFacility ? clock.Now.AddHours(-1) : Future ? clock.Now.AddMinutes(1) : clock.Now;
             object row = new { siteId = first ? ParkingSearchHttpTests.Far : ParkingSearchHttpTests.Near, name = first ? FarName : NearName, address = "Synthetic", latitude = first ? FarLatitude : 10.123456m,
                 longitude = 106m, lotType = "outdoor", supportedVehicleTypes = new[] { "CAR", "MOTORCYCLE" }, configurationVersion = ParkingSearchHttpTests.FirstVersion, asOf = stamp,
-                serviceWindow = first ? null : new { state = "closed", from = clock.Now.AddDays(-1), to = clock.Now.AddDays(1), asOf = stamp } };
+                serviceWindow = first ? FarWindow : CloseNear ? new FacilityWindow(clock.Now.AddDays(-1), clock.Now.AddDays(1), "closed", stamp) : null };
             if (Wrap) row = new { siteId = ParkingSearchHttpTests.Near, name = "Wrap", address = "Synthetic", latitude = 0,
                 longitude = -179.999, lotType = "outdoor", supportedVehicleTypes = new[] { "CAR", "MOTORCYCLE" },
                 configurationVersion = ParkingSearchHttpTests.FirstVersion, asOf = stamp };
@@ -104,6 +107,7 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
                 finally { SawCancellation = ct.IsCancellationRequested; }
             }
             var interval = body.GetProperty("startAt").ValueKind != JsonValueKind.Null;
+            if (AdvanceAtPrices != TimeSpan.Zero) clock.Now += AdvanceAtPrices;
             var stamp = StalePrice ? clock.Now.AddMinutes(-10) : clock.Now;
             var rows = body.GetProperty("siteIds").EnumerateArray().Select(id => new { siteId = id.GetGuid(),
                 price = id.GetGuid() == ParkingSearchHttpTests.Near || FarPrice.HasValue

@@ -1,13 +1,15 @@
 using MassTransit;
+using MediatR;
 using SmartParking.Contracts.AccountAccess;
+using SmartParking.OperationService.Application.Passes;
 using SmartParking.OperationService.Application.Reservations;
 
 namespace SmartParking.OperationService.Infrastructure.Reservations;
 
 public sealed class AccountAccessDecisionConsumer(
     IReservationRequestRepository requests,
-    IReservationCancellationRequestRepository cancellations)
-    : IConsumer<AccountAccessDecisionV1>
+    IReservationCancellationRequestRepository cancellations,
+    IMediator mediator) : IConsumer<AccountAccessDecisionV1>
 {
     public async Task Consume(ConsumeContext<AccountAccessDecisionV1> context)
     {
@@ -24,9 +26,14 @@ public sealed class AccountAccessDecisionConsumer(
             return;
         }
 
-        var request = await requests.FindForWorkerAsync(decision.WorkflowId, context.CancellationToken);
-        if (request?.AccountCheck is null) return;
-        var saga = await context.GetSendEndpoint(new Uri($"queue:{AdmissionMessages.SagaQueue}"));
-        await saga.Send(decision, send => send.CorrelationId = decision.WorkflowId, context.CancellationToken);
+        var reservation = await requests.FindForWorkerAsync(decision.WorkflowId, context.CancellationToken);
+        if (reservation?.AccountCheck is not null)
+        {
+            var saga = await context.GetSendEndpoint(new Uri($"queue:{AdmissionMessages.SagaQueue}"));
+            await saga.Send(decision, send => send.CorrelationId = decision.WorkflowId, context.CancellationToken);
+            return;
+        }
+
+        await mediator.Send(new RecordPassSubscriptionAccessDecisionCommand(decision), context.CancellationToken);
     }
 }
