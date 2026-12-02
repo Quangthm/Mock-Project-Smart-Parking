@@ -565,7 +565,10 @@ export function CheckInOut({
           plateNumber: result.plate,
           imageData,
         })
-        if (settlement === "PENDING") return
+        if (settlement === "PENDING") {
+          if (payment === "CASH") setHistoryRefresh((current) => current + 1)
+          return
+        }
         session = settlement === "FREE"
           ? await reservationApi.walkInCheckOut(lot.id, result.session.id, result.plate, imageData)
           : result.session
