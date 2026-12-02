@@ -3,6 +3,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SmartParking.PaymentService.API.Authentication;
+using SmartParking.PaymentService.Application.Integrations;
 using SmartParking.PaymentService.Domain.Exceptions;
 using SmartParking.PaymentService.Domain.Pricing;
 
@@ -70,6 +71,20 @@ public sealed class PaymentExceptionMapper
                 StatusCodes.Status503ServiceUnavailable,
                 "AUTHENTICATION_KEYS_UNAVAILABLE",
                 "Authentication keys are temporarily unavailable.")),
+            [typeof(PaymentIntegrationPersistenceException)] = _ => new(PaymentErrorResponse.Error(
+                StatusCodes.Status503ServiceUnavailable,
+                PaymentIntegrationPersistenceException.ErrorCode,
+                "Payment integration configuration is temporarily unavailable. Retry the request.")),
+            [typeof(PaymentIntegrationException)] = exception =>
+            {
+                var pie = (PaymentIntegrationException)exception;
+                var details = pie.Errors?.Select(err => new PaymentErrorDetail(err.Property, err.Message)).ToArray();
+                return new(PaymentErrorResponse.Error(
+                    StatusCodes.Status400BadRequest,
+                    pie.Code,
+                    pie.Message,
+                    details));
+            },
             [typeof(PaymentDomainException)] = exception => MapPaymentDomainException((PaymentDomainException)exception),
             [typeof(PricingDomainException)] = exception => MapPricingDomainException((PricingDomainException)exception),
             [typeof(DbUpdateConcurrencyException)] = _ => new(PaymentErrorResponse.Error(
