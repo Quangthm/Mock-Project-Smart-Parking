@@ -8,8 +8,16 @@ import {
   type Structure,
   type Unit,
 } from "./parkingApi"
-import { isSlotBookable } from "./operationalLayout"
-import { ALLOWED_PARKING_MODELS, inferLotType } from "./3d/parking3DConfig"
+import {
+  isSlotBookable,
+  mapPrivateResourceToSlotAxes,
+  resolveLayoutAvailability,
+} from "./operationalLayout"
+import {
+  ALLOWED_PARKING_MODELS,
+  PARKING_MODEL_ASSET_REVISIONS,
+  inferLotType,
+} from "./3d/parking3DConfig"
 import type {
   OperationalLayoutProjection,
   OperationalServiceAvailability,
@@ -156,6 +164,8 @@ export interface OperatorSite {
   } | null
   modelUrl?: string
   modelFileName?: string
+  modelAssetRevision?: string | null
+  registeredMappingRevision?: string | null
   lotType?: LotType
   assignmentPermissions?: string[]
   operationalLayout?: OperationalLayoutProjection | null
@@ -375,6 +385,14 @@ export function siteFromOperationalLayout(
     units,
   })
 
+  const modelFileName = ALLOWED_PARKING_MODELS[inferredType]?.fileName
+  const expectedModelAssetRevision = modelFileName
+    ? PARKING_MODEL_ASSET_REVISIONS?.[modelFileName] ?? null
+    : null
+  const resolvedAvailability = resolveLayoutAvailability(projection, {
+    expectedModelAssetRevision,
+  })
+
   return {
     id: projection.siteId,
     tenantId,
@@ -399,13 +417,60 @@ export function siteFromOperationalLayout(
     layout: projection,
     serviceAvailability: projection.serviceAvailability ?? null,
     modelUrl: ALLOWED_PARKING_MODELS[inferredType]?.path,
-    modelFileName: ALLOWED_PARKING_MODELS[inferredType]?.fileName,
+    modelFileName,
+    modelAssetRevision:
+      expectedModelAssetRevision ??
+      projection.privateAvailability?.binding?.modelAssetRevision ??
+      null,
+    registeredMappingRevision:
+      projection.privateAvailability?.binding?.registeredMappingRevision ?? null,
     units,
     slots: projection.slots.map((slot) => {
       const floor = floorById.get(slot.floorId)
       const zoneId = slot.zoneCode
         ? zoneUnitIds.get(`${slot.floorId}:${slot.zoneCode}`)
         : undefined
+
+      if (resolvedAvailability) {
+        if (resolvedAvailability.isNeutral) {
+          const neutralPhysical: PhysicalState =
+            slot.physicalState === "MAINTENANCE" || slot.physicalState === "UNAVAILABLE"
+              ? slot.physicalState
+              : "UNKNOWN"
+          return {
+            id: slot.slotId,
+            unitId: zoneId ?? slot.floorId,
+            number: slot.slotCode,
+            floor: floor?.level ?? floorIndex.get(slot.floorId) ?? 1,
+            status: neutralPhysical === "MAINTENANCE" ? "maintenance" : "disabled",
+            vehicleType: slot.supportedVehicleType,
+            operationalStatus: neutralPhysical,
+            isPhysicallyOccupied: false,
+            reservationState: "UNRESERVED",
+            physicalState: neutralPhysical,
+            isBookable: false,
+          }
+        }
+
+        // Strict SlotId join only — never join by slotCode, array index, or GLB filename.
+        const resource = resolvedAvailability.resourcesBySlotId.get(slot.slotId)
+        const axes = mapPrivateResourceToSlotAxes(resource, slot.physicalState)
+        const reservationState = axes.reservationState ?? "UNRESERVED"
+
+        return {
+          id: slot.slotId,
+          unitId: zoneId ?? slot.floorId,
+          number: slot.slotCode,
+          floor: floor?.level ?? floorIndex.get(slot.floorId) ?? 1,
+          status: derivedSlotStatus(axes.physicalState, reservationState),
+          vehicleType: slot.supportedVehicleType,
+          operationalStatus: LEGACY_OPERATIONAL_STATUS[axes.physicalState] || "UNKNOWN",
+          isPhysicallyOccupied: axes.physicalState === "OCCUPIED",
+          reservationState,
+          physicalState: axes.physicalState,
+          isBookable: resource?.calculation?.generallyAvailable === true,
+        }
+      }
 
       return {
         id: slot.slotId,

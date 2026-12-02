@@ -26,7 +26,7 @@ import { loadOwnerModelUrl } from "../../../lib/3d/ownerModelStorage"
 import { useModelStructure } from "../../../lib/3d/modelSlotCapacity"
 import { formatSlotLabel, mapSlotVisualState, type PhysicalState, type ReservationState } from "../../../lib/operationalLayout"
 import { suggestSlotCode } from "../../../lib/3d/meshSlotMapping"
-import { resolveActiveSiteId } from "../../../lib/structureRules"
+import { isSlotCoveredByLiveMaintenance, resolveActiveSiteId } from "../../../lib/structureRules"
 import { AccessPathsPanel } from "./AccessPathsPanel"
 import { CapacitySummary } from "./CapacitySummary"
 import { RegisteredSlotsPanel } from "./RegisteredSlotsPanel"
@@ -311,21 +311,35 @@ export function ParkingStructure({ sites = [], selectedSiteId, onSiteChange }: P
   // BACKUP hold keeps its cyan appearance (SPARK-228). The single-axis `status`
   // stays inside the legacy vocabulary; `slotAxes` carries the reservation axis.
   const modelSlots = useMemo(
-    () =>
-      slots.map((slot) => ({
-        id: slot.id,
-        number: slot.code,
-        floor: 1,
-        status: slot.isPhysicallyOccupied
-          ? "occupied" as const
-          : !ACTIVE_OPERATIONAL_SET.has(slot.operationalStatus)
-            ? "maintenance" as const
-            : slot.reservationState && slot.reservationState !== "NONE"
-              ? "reserved" as const
-              : "available" as const,
-        ...slotAxes(slot),
-      })),
-    [slots],
+    () => {
+      const windows = structure?.serviceState?.windows
+      const nowMs = Date.now()
+      return slots.map((slot) => {
+        const axes = slotAxes(slot)
+        const liveMaintenance =
+          !slot.isPhysicallyOccupied &&
+          axes.physicalState !== "OCCUPIED" &&
+          axes.physicalState !== "UNAVAILABLE" &&
+          isSlotCoveredByLiveMaintenance(slot, windows, unitById, nowMs)
+        const effectiveAxes = liveMaintenance
+          ? { ...axes, physicalState: "MAINTENANCE" as PhysicalState }
+          : axes
+        return {
+          id: slot.id,
+          number: slot.code,
+          floor: 1,
+          status: slot.isPhysicallyOccupied
+            ? "occupied" as const
+            : liveMaintenance || !ACTIVE_OPERATIONAL_SET.has(slot.operationalStatus)
+              ? "maintenance" as const
+              : slot.reservationState && slot.reservationState !== "NONE"
+                ? "reserved" as const
+                : "available" as const,
+          ...effectiveAxes,
+        }
+      })
+    },
+    [slots, structure?.serviceState?.windows, unitById],
   )
 
   const selectedMeshKeySignature = registrationSelection.map((item) => item.key).join("|")
@@ -669,6 +683,7 @@ export function ParkingStructure({ sites = [], selectedSiteId, onSiteChange }: P
           key={compatibilitySlot.id}
           siteId={siteId}
           slot={compatibilitySlot}
+          units={units}
           onClose={() => setCompatibilitySlotId(null)}
           onChanged={refresh}
         />

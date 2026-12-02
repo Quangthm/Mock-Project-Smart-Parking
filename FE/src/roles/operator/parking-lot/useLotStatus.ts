@@ -20,10 +20,13 @@ import {
   formatSlotLabel,
   isLayoutStale,
   layoutAgeSeconds,
+  mapPrivateResourceToSlotAxes,
   mapSlotVisualState,
+  resolveLayoutAvailability,
   type OperationalLayoutProjection,
   type PhysicalState,
   type ReservationState,
+  type ResolvedLayoutAvailability,
   type SlotVisualState,
   type SlotVisualStateDto,
 } from "../../../lib/operationalLayout"
@@ -164,6 +167,8 @@ export interface UseLotStatusOptions {
   refreshOnResume?: boolean
   connectionState?: LayoutConnectionState
   syncState?: LayoutSyncOutcome | "pending"
+  expectedModelAssetRevision?: string | null
+  expectedRegisteredMappingRevision?: string | null
 }
 
 export type SlotProjectionLookup = (
@@ -556,7 +561,8 @@ export function useLotStatus(
     lastLayoutRef.current = null
     setFetchedLayout(null)
     setRefreshFailed(false)
-    // A zone selection is site-scoped: never carry it across a site switch.
+    // A floor/zone selection is site-scoped: never carry it across a site switch.
+    setSelectedFloor(1)
     setSelectedZone("all")
   }, [site?.id])
 
@@ -655,6 +661,14 @@ export function useLotStatus(
         return isOutdoor || selectedFloor === "all" || floor === selectedFloor
       })
   }, [site, isOutdoor, selectedFloor])
+
+  // Keep the floor filter valid for multi-floor sites: if the selected floor
+  // exceeds the current site's floor count, reset rather than showing 0 slots.
+  useEffect(() => {
+    if (isOutdoor || selectedFloor === "all" || !site) return
+    if (selectedFloor >= 1 && selectedFloor <= site.floors) return
+    setSelectedFloor(site.floors >= 1 ? 1 : "all")
+  }, [isOutdoor, selectedFloor, site])
 
   // Keep the zone filter valid for the current site/floor: if the selected zone
   // is no longer offered, fall back to "all" instead of showing zero slots.
@@ -858,35 +872,130 @@ export function useLotStatus(
   const projectionSlots = useMemo(() => {
     const map = new Map<string, SlotVisualStateDto>()
     for (const slot of activeLayout?.slots ?? []) {
-      map.set(slot.slotCode, slot)
-      map.set(slot.slotId, slot)
+      // Strict registered SlotId join only — never join by display label, index, or GLB filename.
+      if (slot.slotId) map.set(slot.slotId, slot)
     }
     return map
   }, [activeLayout])
 
   const projectedFor = useCallback<SlotProjectionLookup>((slot) => {
-    const direct = slot as AxesAwareSlot
-    return (
-      projectionSlots.get(slot.id) ??
-      projectionSlots.get(slot.number) ??
-      (direct.slotCode ? projectionSlots.get(direct.slotCode) : undefined)
-    )
+    return projectionSlots.get(slot.id)
   }, [projectionSlots])
 
+  const availabilitySummary = useMemo<ResolvedLayoutAvailability | null>(
+    () =>
+      resolveLayoutAvailability(activeLayout, {
+        expectedModelAssetRevision:
+          options.expectedModelAssetRevision ?? site?.modelAssetRevision ?? null,
+        expectedRegisteredMappingRevision:
+          options.expectedRegisteredMappingRevision ?? site?.registeredMappingRevision ?? null,
+      }),
+    [
+      activeLayout,
+      options.expectedModelAssetRevision,
+      options.expectedRegisteredMappingRevision,
+      site?.modelAssetRevision,
+      site?.registeredMappingRevision,
+    ],
+  )
+
   const allSlots: OperatorSlot[] = useMemo(() => (site?.slots ?? []).map((slot) => {
+    const projected = projectedFor(slot)
+    if (availabilitySummary?.isNeutral) {
+      const structural = projected?.physicalState ?? slot.physicalState
+      if (structural === "MAINTENANCE") {
+        return {
+          ...slot,
+          status: "maintenance",
+          physicalState: "MAINTENANCE",
+          reservationState: "UNRESERVED",
+          isPhysicallyOccupied: false,
+          isBookable: false,
+        }
+      }
+      if (structural === "UNAVAILABLE") {
+        return {
+          ...slot,
+          status: "disabled",
+          physicalState: "UNAVAILABLE",
+          reservationState: "UNRESERVED",
+          isPhysicallyOccupied: false,
+          isBookable: false,
+        }
+      }
+      return {
+        ...slot,
+        status: "disabled",
+        physicalState: "UNKNOWN",
+        reservationState: "UNRESERVED",
+        isPhysicallyOccupied: false,
+        isBookable: false,
+      }
+    }
     const assignment = demoAssignments[slot.id]
     const pending = pendingDemoAssignments[slot.id]
-    const projected = projectedFor(slot)
     return reconcileSlotAssignment(slot, assignment, pending, projected)
-  }), [site, demoAssignments, pendingDemoAssignments, projectedFor])
+  }), [site, availabilitySummary, demoAssignments, pendingDemoAssignments, projectedFor])
 
   const slotView = useCallback((slot: OperatorSlot): SlotView => {
-    return resolveOperatorSlotView(slot, projectedFor(slot))
-  }, [projectedFor])
+    const projected = projectedFor(slot)
+    if (availabilitySummary) {
+      if (availabilitySummary.isNeutral) {
+        const structural = projected?.physicalState ?? slot.physicalState
+        if (structural === "MAINTENANCE") {
+          return {
+            physicalState: "MAINTENANCE",
+            reservationState: null,
+            visualState: "maintenance",
+          }
+        }
+        if (structural === "UNAVAILABLE") {
+          return {
+            physicalState: "UNAVAILABLE",
+            reservationState: null,
+            visualState: "unavailable",
+          }
+        }
+        return {
+          physicalState: "UNKNOWN",
+          reservationState: null,
+          visualState: "unknown",
+        }
+      }
+      const resource = availabilitySummary.resourcesBySlotId.get(slot.id)
+      const axes = mapPrivateResourceToSlotAxes(
+        resource,
+        projected?.physicalState ?? slot.physicalState,
+      )
+      if (axes.physicalState === "OCCUPIED" && slot.demoSession) {
+        return {
+          physicalState: "OCCUPIED",
+          reservationState: axes.reservationState,
+          visualState: "occupied",
+        }
+      }
+      return axes
+    }
+    return resolveOperatorSlotView(slot, projected)
+  }, [availabilitySummary, projectedFor])
 
-  const STATUS_FILTER_PREDICATES = useMemo(
-    () => createStatusFilterPredicates(projectedFor),
-    [projectedFor],
+  const STATUS_FILTER_PREDICATES = useMemo<Record<Exclude<LotVisualFilter, "all">, (slot: OperatorSlot) => boolean>>(
+    () => {
+      if (!availabilitySummary) return createStatusFilterPredicates(projectedFor)
+      return {
+        available: (slot) => slotView(slot).visualState === "available",
+        occupied: (slot) => slotView(slot).physicalState === "OCCUPIED",
+        reserved: (slot) => {
+          const reservation = slotView(slot).reservationState
+          return reservation === "RESERVED" || reservation === "PROTECTED"
+        },
+        backup: (slot) => slotView(slot).reservationState === "BACKUP",
+        maintenance: (slot) => slotView(slot).physicalState === "MAINTENANCE",
+        unknown: (slot) => slotView(slot).visualState === "unknown",
+        unavailable: (slot) => slotView(slot).physicalState === "UNAVAILABLE",
+      }
+    },
+    [availabilitySummary, projectedFor, slotView],
   )
 
   const filteredSlots = useMemo(() => allSlots.filter((slot) => {
@@ -957,6 +1066,7 @@ export function useLotStatus(
     vehicleTypeFilter, setVehicleTypeFilter, statusFilter, setStatusFilter, searchQuery, setSearchQuery,
     inspectedSlot, setInspectedSlot, threeError, setThreeError, isOutdoor, availableZones,
     site, allSlots, filteredSlots, counts, slotView, layout: activeLayout,
+    availabilitySummary,
     serviceAvailability: fetchedLayout?.serviceAvailability ?? site?.serviceAvailability ?? null,
     isStale, staleAgeSeconds, isRefreshing: refreshing, refreshFailed, refreshLayout,
     scanSlots, isScanning, lastScanAt, scanError,

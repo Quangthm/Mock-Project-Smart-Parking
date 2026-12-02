@@ -9,7 +9,6 @@ import {
   formatMaintenanceScope,
   isoToLocalInput,
   localInputToIso,
-  nextMaintenanceBoundaryMs,
   validateMaintenanceWindow,
   validateWindowExtension,
 } from "../../../lib/structureRules"
@@ -330,15 +329,6 @@ export function ServiceAvailabilityPanel({
   const windows = serviceState?.windows ?? fallbackWindows ?? []
   const hasPendingWindow = windows.some((window) => !window.cancelledAt && window.enforcementState === "pending")
 
-  // Exactly one single-shot timer at the next window boundary; no polling interval.
-  // The extra second lets the server clock pass the boundary before the re-read.
-  useEffect(() => {
-    const delayMs = nextMaintenanceBoundaryMs(windows)
-    if (delayMs === null) return
-    const timer = window.setTimeout(() => onChanged(), Math.min(delayMs + 1000, 2_147_483_647))
-    return () => window.clearTimeout(timer)
-  }, [windows, onChanged])
-
   const lifecycleInactive =
     structure.site.isActive === false || structure.site.status === "INACTIVE" || structure.site.status === "SUSPENDED"
 
@@ -398,7 +388,7 @@ export function ServiceAvailabilityPanel({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {hasPendingWindow && (
+          {(windows.length > 0 || hasPendingWindow) && (
             <button
               type="button"
               className="btn-ghost px-3 py-1.5 text-xs"

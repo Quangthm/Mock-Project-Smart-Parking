@@ -11,8 +11,9 @@ import {
   SLOT_VISUAL_STATE_LABELS,
 } from "../../../lib/3d/parking3DConfig"
 import {
+  availabilityQualityLabel,
+  formatAvailabilityMeasure,
   formatSlotLabel,
-  operationalFixtureMode,
   type OperationalLayoutProjection,
   type PhysicalState,
   type ReservationState,
@@ -123,6 +124,32 @@ const SERVICE_AVAILABILITY_LABELS: Record<string, string> = {
   SCHEDULED: "Maintenance scheduled",
 }
 
+const AVAILABILITY_STATUS_COPY: Record<string, { label: string; className: string }> = {
+  evaluated: {
+    label: "Evaluated",
+    className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  },
+  degraded: {
+    label: "Degraded",
+    className: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  },
+  unavailable: {
+    label: "Unavailable",
+    className: "bg-slate-500/20 text-slate-700 dark:text-slate-300",
+  },
+  drift: {
+    label: "Revision drift",
+    className: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+  },
+}
+
+const QUALITY_BADGE_CLASSES: Record<string, string> = {
+  exact: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  lowerBound: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  inapplicable: "bg-slate-500/15 text-slate-600 dark:text-slate-300",
+  unknown: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+}
+
 export function LotStatus({
   lot,
   initialSlotCode = "",
@@ -138,7 +165,7 @@ export function LotStatus({
     viewMode, setViewMode, selectedFloor, setSelectedFloor, selectedZone, setSelectedZone,
     vehicleTypeFilter, setVehicleTypeFilter, statusFilter, setStatusFilter, searchQuery, setSearchQuery,
     inspectedSlot, setInspectedSlot, threeError, setThreeError, isOutdoor, availableZones,
-    site, allSlots, filteredSlots, counts, slotView, layout, serviceAvailability,
+    site, allSlots, filteredSlots, counts, slotView, layout, availabilitySummary, serviceAvailability,
     scanSlots, isScanning, lastScanAt, scanError,
     isStale, staleAgeSeconds, isRefreshing, refreshLayout,
   } = useLotStatus(lot, initialSlotCode, initialStatusFilter, {
@@ -275,6 +302,67 @@ export function LotStatus({
           )
         })}
       </div>
+
+      {/* Authoritative whole-site CAR availability from Operations .3b (SPARK-407-B/C).
+          Whole-site totals never derive from floor/zone filters or legacy local metrics. */}
+      {availabilitySummary && (
+        <section
+          aria-label="Site CAR Availability"
+          className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-3 transition-opacity duration-300"
+          style={dimStyle}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-[var(--fg)]">Site CAR Availability</h2>
+              <span
+                className={`rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
+                  (AVAILABILITY_STATUS_COPY[availabilitySummary.status] ?? AVAILABILITY_STATUS_COPY.unavailable).className
+                }`}
+              >
+                {(AVAILABILITY_STATUS_COPY[availabilitySummary.status] ?? AVAILABILITY_STATUS_COPY.unavailable).label}
+              </span>
+              {availabilitySummary.reason && (
+                <span className="text-xs font-mono text-[var(--muted)]">{availabilitySummary.reason}</span>
+              )}
+            </div>
+            <span className="text-[11px] text-[var(--muted)]">
+              Whole-site certified measures (independent of floor/zone filters)
+            </span>
+          </div>
+
+          {availabilitySummary.notice && (
+            <p role="status" className="text-xs text-[var(--muted)]">
+              {availabilitySummary.notice}
+            </p>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[
+              { key: "g", title: "General availability (G)", measure: availabilitySummary.g },
+              { key: "w", title: "Walk-in availability (W)", measure: availabilitySummary.w },
+              { key: "b", title: "Interval availability (B)", measure: availabilitySummary.b },
+            ].map((item) => {
+              const qualityClass = QUALITY_BADGE_CLASSES[item.measure.quality] ?? QUALITY_BADGE_CLASSES.unknown
+              return (
+                <div
+                  key={item.key}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--muted)]">{item.title}</span>
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${qualityClass}`}>
+                      {availabilityQualityLabel(item.measure.quality)}
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-[var(--fg)]">
+                    {formatAvailabilityMeasure(item.measure)}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Navigation Filter Bar */}
       <div
@@ -429,8 +517,11 @@ export function LotStatus({
                   slots={filteredSlots}
                   layout={layout}
                   showStaleBanner={false}
-                  selectedSlotId={inspectedSlot?.id || inspectedSlot?.number}
-                  focusSlotId={searchQuery.trim() || null}
+                  selectedSlotId={inspectedSlot?.id ?? null}
+                  focusSlotId={searchQuery.trim() && filteredSlots.length === 1 ? filteredSlots[0].id : null}
+                  availabilityNeutral={availabilitySummary?.isNeutral === true}
+                  expectedModelAssetRevision={site.modelAssetRevision ?? null}
+                  expectedRegisteredMappingRevision={site.registeredMappingRevision ?? null}
                   onSelectSlot={(slot) => setInspectedSlot(filteredSlots.find((item) => item.id === slot.id) ?? null)}
                   height={420}
                   interactive={true}

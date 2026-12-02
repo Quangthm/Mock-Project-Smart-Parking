@@ -15,6 +15,7 @@ import {
   SLOT_TYPES,
   VEHICLE_CATEGORIES,
   registrationCodeIssues,
+  resolveRegistrationUnitId,
   resolveSlotPrimary,
   summarizeRegistration,
   toggleSlotCategory,
@@ -208,8 +209,9 @@ export function SlotRegistrationPanel({
     for (const item of items) {
       setCurrentKey(item.key)
       try {
+        const targetUnitId = resolveRegistrationUnitId(item.name, units, unitId)
         const slotId = await parkingApi.slot(siteId, {
-          unitId,
+          unitId: targetUnitId,
           code: item.code.trim(),
           vehicleType: resolution.primary ?? undefined,
           primaryVehicleType: resolution.primary ?? undefined,

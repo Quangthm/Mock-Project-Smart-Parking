@@ -70,7 +70,7 @@ export function EmergencyPanel({
     effectiveUntilLocal: "",
   })
 
-  // Track the previous site so a manual Refresh or the expiry timer (reload) never clears an
+  // Track the previous site so a manual Refresh (reload) never clears an
   // in-progress draft — only an actual site switch does.
   const prevSiteIdRef = useRef(siteId)
 
@@ -261,28 +261,6 @@ export function EmergencyPanel({
   const resolvedIncidents = incidents.filter((i) => i.status === "resolved")
   const visibleIncidents = incidentView === "reported" ? openIncidents : resolvedIncidents
   const activeRestrictions = restrictions.filter((item) => !item.releasedAt)
-
-  const onRestrictionsChangedRef = useRef(onRestrictionsChanged)
-  onRestrictionsChangedRef.current = onRestrictionsChanged
-
-  // Exactly one single-shot timer at the earliest effective_until across the active restrictions —
-  // never a polling interval. When that instant passes, the restriction list and the lot map both
-  // refresh once so an auto-expired closure disappears without a manual click.
-  useEffect(() => {
-    const soonest = restrictions.reduce<number | null>((earliest, item) => {
-      if (item.releasedAt || !item.effectiveUntil) return earliest
-      const at = new Date(item.effectiveUntil).getTime()
-      if (Number.isNaN(at)) return earliest
-      return earliest === null || at < earliest ? at : earliest
-    }, null)
-    if (soonest === null) return
-    const delayMs = Math.max(1000, soonest - Date.now() + 2500)
-    const timer = window.setTimeout(() => {
-      setReload((value) => value + 1)
-      onRestrictionsChangedRef.current?.()
-    }, Math.min(delayMs, 2_147_483_647))
-    return () => window.clearTimeout(timer)
-  }, [restrictions])
 
   return (
     <div className="space-y-6">

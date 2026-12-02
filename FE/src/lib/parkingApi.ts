@@ -88,6 +88,7 @@ export type ServiceStateName =
 
 export interface MaintenanceWindow {
   id: string
+  scope?: "SITE" | "UNIT" | "SLOT" | string | null
   start: string
   end: string
   /** `pending` until an external acknowledgement exists; never "in force" by default. */

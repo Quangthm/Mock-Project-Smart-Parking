@@ -6,9 +6,9 @@
 //  1. Every owner/operator Refresh button must actually re-read from the server. Owner -> Operators
 //     passes a live list, so the roster effect must fetch when `reload > 0` even though
 //     `liveOperators` is supplied, and the Refresh button must also bump the shared owner list.
-//  2. A timed emergency closure (`effective_until`) must auto-expire and the UI must pick that up
-//     with a single-shot timer (never a polling `setInterval`), while a manual Refresh or that timer
-//     must NOT wipe an in-progress restriction draft (only a real site change may).
+//  2. SPARK-406 (F-R03 / D20): EmergencyPanel retires boundary-driven auto-expiry timers (no
+//     setTimeout/setInterval on effective_until), while a manual Refresh must NOT wipe an
+//     in-progress restriction draft (only a real site change may).
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -93,7 +93,7 @@ test('OperatorDashboard refreshes sites and slots from the status toolbar', () =
 });
 
 // ---------------------------------------------------------------------------
-// Hotfix 2.4 — Emergency panel refresh + single-shot expiry timer
+// Hotfix 2.4 / SPARK-406 — Emergency panel manual refresh + retired expiry timer
 // ---------------------------------------------------------------------------
 
 test('EmergencyPanel exposes a manual Refresh button', () => {
@@ -112,10 +112,15 @@ test('EmergencyPanel re-fetches on reload and never polls', () => {
   assert.equal(emergencyPanel.includes('setInterval'), false, 'no polling interval is allowed');
 });
 
-test('EmergencyPanel schedules exactly one single-shot timer at the earliest effective_until', () => {
-  assert.ok(emergencyPanel.includes('window.setTimeout('), 'a single-shot timeout must be used');
-  assert.ok(emergencyPanel.includes('2_147_483_647'), 'the delay must be capped for setTimeout');
-  assert.ok(emergencyPanel.includes('effectiveUntil'), 'the timer must consider effectiveUntil');
+test('SPARK-406: EmergencyPanel retires boundary-driven auto-refresh timers on effectiveUntil', () => {
+  assert.equal(emergencyPanel.includes('setTimeout'), false, 'no boundary-driven setTimeout is allowed');
+  assert.equal(emergencyPanel.includes('setInterval'), false, 'no polling interval is allowed');
+  assert.equal(emergencyPanel.includes('2_147_483_647'), false, 'no capped expiry timer is allowed');
+  assert.equal(
+    emergencyPanel.includes('onRestrictionsChangedRef'),
+    false,
+    'unused timer callback ref must be removed',
+  );
 });
 
 test('EmergencyPanel resets the draft only on a real site change', () => {

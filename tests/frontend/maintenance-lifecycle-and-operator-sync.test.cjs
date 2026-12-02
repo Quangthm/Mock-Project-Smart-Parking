@@ -124,46 +124,12 @@ const documentStub = {
 const HOUR = 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
-// P2.6 — boundary timer and scope formatting (pure helpers)
+// P2.6 / SPARK-406 — boundary timer retired, scope formatting (pure helpers)
 // ---------------------------------------------------------------------------
 
-test('nextMaintenanceBoundaryMs returns ms until the earliest future start or end', () => {
+test('SPARK-406: nextMaintenanceBoundaryMs is retired from structureRules', () => {
   const rules = loadModule('lib/structureRules.ts');
-  const now = Date.parse('2026-11-22T10:00:00Z');
-
-  const windows = [
-    { start: '2026-11-22T09:00:00Z', end: '2026-11-22T12:00:00Z', cancelledAt: null },
-    { start: '2026-11-23T08:00:00Z', end: '2026-11-23T09:00:00Z', cancelledAt: null },
-  ];
-
-  // The first window already started, so the only future instant of it is its end
-  // (2h away); the tomorrow window is further out.
-  assert.equal(rules.nextMaintenanceBoundaryMs(windows, now), 2 * HOUR);
-
-  // A window that starts later wins over a later end of the current one.
-  const soonStart = [
-    { start: '2026-11-22T10:30:00Z', end: '2026-11-22T11:00:00Z', cancelledAt: null },
-    { start: '2026-11-22T09:00:00Z', end: '2026-11-22T12:00:00Z', cancelledAt: null },
-  ];
-  assert.equal(rules.nextMaintenanceBoundaryMs(soonStart, now), 30 * 60 * 1000);
-});
-
-test('nextMaintenanceBoundaryMs ignores cancelled windows and past instants', () => {
-  const rules = loadModule('lib/structureRules.ts');
-  const now = Date.parse('2026-11-22T10:00:00Z');
-
-  assert.equal(
-    rules.nextMaintenanceBoundaryMs(
-      [
-        { start: '2026-11-22T10:15:00Z', end: '2026-11-22T11:15:00Z', cancelledAt: '2026-11-22T09:30:00Z' },
-        { start: '2026-11-22T08:00:00Z', end: '2026-11-22T09:00:00Z', cancelledAt: null },
-      ],
-      now,
-    ),
-    null,
-  );
-  assert.equal(rules.nextMaintenanceBoundaryMs([], now), null);
-  assert.equal(rules.nextMaintenanceBoundaryMs([{ start: '2026-11-22T08:00:00Z', end: '2026-11-22T09:00:00Z' }], now), null);
+  assert.equal(rules.nextMaintenanceBoundaryMs, undefined);
 });
 
 test('formatMaintenanceScope labels whole-site, unit-scoped and slot-scoped windows', () => {
@@ -178,16 +144,20 @@ test('formatMaintenanceScope labels whole-site, unit-scoped and slot-scoped wind
   ];
   const label = code => operationalLayout.formatSlotLabel(code);
 
-  assert.equal(rules.formatMaintenanceScope({ unitId: null, slotId: null }, units, slots), 'Whole site');
-  assert.equal(rules.formatMaintenanceScope({ unitId: 'floor-1', slotId: null }, units, slots), 'FLOOR: Level 1');
-  assert.equal(rules.formatMaintenanceScope({ unitId: 'zone-a', slotId: null }, units, slots), 'ZONE: Zone A');
+  assert.equal(rules.formatMaintenanceScope({ scope: 'SITE', unitId: null, slotId: null }, units, slots), 'Whole site');
+  assert.equal(rules.formatMaintenanceScope({ scope: 'UNIT', unitId: 'floor-1', slotId: null }, units, slots), 'FLOOR: Level 1');
+  assert.equal(rules.formatMaintenanceScope({ scope: 'UNIT', unitId: 'zone-a', slotId: null }, units, slots), 'ZONE: Zone A');
   assert.equal(
-    rules.formatMaintenanceScope({ unitId: 'zone-a', slotId: 'slot-1' }, units, slots, label),
+    rules.formatMaintenanceScope({ scope: 'SLOT', unitId: 'zone-a', slotId: 'slot-1' }, units, slots, label),
     'CAR-001 (Zone A)',
   );
   assert.equal(
-    rules.formatMaintenanceScope({ unitId: 'zone-a', slotId: 'missing' }, units, slots, label),
+    rules.formatMaintenanceScope({ scope: 'SLOT', unitId: 'zone-a', slotId: 'missing' }, units, slots, label),
     'missing (Zone A)',
+  );
+  assert.equal(
+    rules.formatMaintenanceScope({ unitId: null, slotId: null }, units, slots),
+    'Scope unavailable',
   );
 });
 
@@ -382,10 +352,12 @@ test('useLotStatus filters statusFilter "maintenance" down to MAINTENANCE slots 
 
 const FE_SRC = path.join(__dirname, '../../FE/src');
 
-test('ServiceAvailabilityPanel never polls with setInterval', () => {
+test('ServiceAvailabilityPanel never polls or schedules boundary timers and keeps manual refresh', () => {
   const source = fs.readFileSync(path.join(FE_SRC, 'roles/owner/structure/ServiceAvailabilityPanel.tsx'), 'utf8');
   assert.equal(source.includes('setInterval'), false);
-  assert.equal(source.includes('nextMaintenanceBoundaryMs'), true);
+  assert.equal(source.includes('setTimeout'), false);
+  assert.equal(source.includes('nextMaintenanceBoundaryMs'), false);
+  assert.match(source, /onClick=\{onChanged\}/);
 });
 
 test('the dead localStorage SpaceDetailModal is gone', () => {

@@ -289,3 +289,87 @@ test('SPARK-395: LotStatus.tsx binds each zone option to the zone id (not its fi
   assert.match(source, /<option\s+key=\{z\.id\}\s+value=\{z\.id\}/, 'option binds key and value to z.id');
   assert.doesNotMatch(source, /z\.name\.slice\(0,\s*1\)/, 'the legacy first-letter value is gone');
 });
+
+test('SPARK-395: multi-floor site switch and stale floor reset prevent empty slot views', () => {
+  const harness = createReactHarness();
+  const { module } = loadUseLotStatus(harness);
+
+  const threeFloorSite = {
+    id: 'multi-3',
+    name: 'Multi 3',
+    floors: 3,
+    units: [
+      { id: 'f1', type: 'FLOOR', name: 'G', parentId: null },
+      { id: 'f2', type: 'FLOOR', name: 'L1', parentId: null },
+      { id: 'f3', type: 'FLOOR', name: 'L2', parentId: null },
+      { id: 'z3', type: 'ZONE', name: 'Zone 3', parentId: 'f3' },
+    ],
+    slots: [
+      { id: 's-f1', number: 'CarParkingSpace_001', unitId: 'f1', floor: 1, vehicleType: 'CAR', status: 'available' },
+      { id: 's-f3', number: 'CarParkingSpace_003', unitId: 'z3', floor: 3, vehicleType: 'CAR', status: 'available' },
+    ],
+  };
+
+  const twoFloorSite = {
+    id: 'multi-2',
+    name: 'Multi 2',
+    floors: 2,
+    units: [
+      { id: 'b1', type: 'FLOOR', name: 'B1', parentId: null },
+      { id: 'b2', type: 'FLOOR', name: 'B2', parentId: null },
+    ],
+    slots: [
+      { id: 's-b1', number: 'B1_Car_001', unitId: 'b1', floor: 1, vehicleType: 'CAR', status: 'available' },
+      { id: 's-b2', number: 'B2_Car_001', unitId: 'b2', floor: 2, vehicleType: 'CAR', status: 'available' },
+    ],
+  };
+
+  let rendered = harness.render(() => module.useLotStatus(threeFloorSite, '', 'all', {}));
+  rendered.effects.forEach(effect => effect());
+  rendered.result.setSelectedFloor(3);
+  rendered.result.setSelectedZone('z3');
+  rendered = harness.render(() => module.useLotStatus(threeFloorSite, '', 'all', {}));
+  assert.equal(rendered.result.selectedFloor, 3);
+  assert.equal(rendered.result.selectedZone, 'z3');
+  assert.deepEqual(rendered.result.filteredSlots.map(s => s.id), ['s-f3']);
+
+  // Stale floor > site.floors resets to floor 1.
+  rendered.result.setSelectedFloor(9);
+  rendered = harness.render(() => module.useLotStatus(threeFloorSite, '', 'all', {}));
+  rendered.effects.forEach(effect => effect());
+  rendered = harness.render(() => module.useLotStatus(threeFloorSite, '', 'all', {}));
+  assert.equal(rendered.result.selectedFloor, 1);
+  assert.deepEqual(rendered.result.filteredSlots.map(s => s.id), ['s-f1']);
+
+  // Switching to another multi-floor site resets both selectedFloor (to 1) and selectedZone (to "all").
+  rendered.result.setSelectedFloor(3);
+  rendered.result.setSelectedZone('z3');
+  rendered = harness.render(() => module.useLotStatus(threeFloorSite, '', 'all', {}));
+  rendered = harness.render(() => module.useLotStatus(twoFloorSite, '', 'all', {}));
+  rendered.effects.forEach(effect => effect());
+  rendered = harness.render(() => module.useLotStatus(twoFloorSite, '', 'all', {}));
+  assert.equal(rendered.result.selectedFloor, 1);
+  assert.equal(rendered.result.selectedZone, 'all');
+  assert.deepEqual(rendered.result.filteredSlots.map(s => s.id), ['s-b1']);
+});
+
+test('SPARK-394/395: search/zone filtering never mutates registered slot.id or raw slot.number and LotStatus shares filteredSlots across 3D/Grid/List', () => {
+  const harness = createReactHarness();
+  const { module } = loadUseLotStatus(harness);
+
+  let rendered = harness.render(() => module.useLotStatus(SEARCH_SITE, '', 'all', {}));
+  rendered.result.setSearchQuery('CAR-001');
+  rendered = harness.render(() => module.useLotStatus(SEARCH_SITE, '', 'all', {}));
+  assert.equal(rendered.result.filteredSlots.length, 1);
+  assert.equal(rendered.result.filteredSlots[0].id, 's-car');
+  assert.equal(rendered.result.filteredSlots[0].number, 'CarParkingSpace_001');
+
+  const source = fs.readFileSync(
+    path.join(__dirname, '../../FE/src/roles/operator/parking-lot/LotStatus.tsx'),
+    'utf8',
+  );
+  assert.match(source, /<Parking3DViewer[\s\S]*slots=\{filteredSlots\}/, '3D viewer consumes filteredSlots');
+  assert.match(source, /selectedSlotId=\{inspectedSlot\?\.id \?\? null\}/, '3D selection uses registered slot.id');
+  assert.match(source, /focusSlotId=\{searchQuery\.trim\(\) && filteredSlots\.length === 1 \? filteredSlots\[0\]\.id : null\}/, '3D focus uses registered slot.id');
+  assert.match(source, /\{filteredSlots\.map\(\(slot\) => \{[\s\S]*key=\{slot\.id\}/, '2D grid and list iterate filteredSlots keyed by slot.id');
+});
