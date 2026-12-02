@@ -1,4 +1,5 @@
 using SmartParking.OperationService.Application.DTOs;
+using SmartParking.OperationService.Application.Usecase.ParkingSessions.Queries.InternalParkingHistory;
 using SmartParking.OperationService.Domain.Entities;
 
 namespace SmartParking.OperationService.Application.Common.Interfaces.Persistence;
@@ -10,5 +11,9 @@ public interface IParkingSessionRepository : IRepository<ParkingSessionRow>
     Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenantId, Guid siteId, string plate, CancellationToken ct);
     Task<bool> HasActivePlateAsync(Guid tenantId, Guid siteId, string plate, CancellationToken ct);
     Task<ParkingSessionRow?> FindByReservationAsync(Guid tenantId, Guid siteId, Guid reservationId, bool active, CancellationToken ct);
-    Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsByAccountAsync(Guid accountId, string? statusFilter, int limit, CancellationToken ct);
+    Task<IReadOnlyList<InternalParkingHistorySession>> ListInternalHistoryAsync(
+        Guid accountId,
+        string? statusFilter,
+        IReadOnlyList<InternalRegistrationPeriod> periods,
+        CancellationToken ct);
 }

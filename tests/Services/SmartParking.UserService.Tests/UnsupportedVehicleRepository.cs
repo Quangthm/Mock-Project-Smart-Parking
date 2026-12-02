@@ -7,13 +7,6 @@ namespace SmartParking.UserService.Tests;
 internal sealed class UnsupportedVehicleRepository : IVehicleRepository, IRegistrationClaimRepository
 {
     public Task<IReadOnlyList<RegisteredVehicle>> ListAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();
-    public Task<VehicleRegistrationEvidenceResult> ReadRegistrationEvidenceAsync(
-        Guid accountId,
-        DateTimeOffset fromUtc,
-        DateTimeOffset toUtc,
-        int limit,
-        DateTimeOffset asOfUtc,
-        CancellationToken ct) => throw new NotSupportedException();
     public Task<RegisteredVehicle?> FindForUpdateAsync(Guid id, Guid accountId, CancellationToken ct) => throw new NotSupportedException();
     public Task<RegisteredVehicle?> FindOwnedAsync(Guid id, Guid accountId, bool forUpdate, CancellationToken ct) => throw new NotSupportedException();
     public Task LockPlateAsync(string plate, CancellationToken ct) => throw new NotSupportedException();
@@ -21,6 +14,9 @@ internal sealed class UnsupportedVehicleRepository : IVehicleRepository, IRegist
     public Task<bool> HasHistoryAsync(string plate, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> TryAddAsync(RegisteredVehicle vehicle, CancellationToken ct) => throw new NotSupportedException();
     public Task<VehicleBinding?> ResolveBindingAsync(Guid accountId, Guid vehicleId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<VehicleRegistrationPeriodEvidence>> ReadParkingHistoryPeriodsAsync(
+        Guid accountId, IReadOnlyList<Guid>? selectedVehicleIds, CancellationToken ct) =>
+        throw new NotSupportedException();
     public Task<VehicleRegistrationClaim?> FindPendingAsync(Guid accountId, string plate, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<VehicleRegistrationClaim>> ListPendingAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> OwnsImageAsync(Guid accountId, Guid claimId, Guid assetId, CancellationToken ct) => throw new NotSupportedException();

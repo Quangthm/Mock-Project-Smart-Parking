@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useApp } from "../../../context/AppContext"
 import { getSessionGeneration } from "../../../lib/authApi"
 import type { OwnReservation } from "../../../lib/reservationsApi"
@@ -10,6 +10,8 @@ import { Badge, type BadgeTone } from "../../../components/ui/Badge"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { useReservationHistory, type HistorySite } from "./useReservationHistory"
 import { ReservationInvoice } from "./ReservationInvoice"
+import { driverApi, type DriverParkingSession } from "../../../lib/driverApi"
+import { vehiclesApi, type RegisteredVehicle } from "../../../lib/vehiclesApi"
 import "../../../booking-support.css"
 import "./reservation-history.css"
 
@@ -53,6 +55,60 @@ export function BookingHistory() {
   }))
   const detail = history.detail.data
   const detailSite = detail ? history.sites[detail.siteId] : undefined
+  const [parkingPage, setParkingPage] = useState(1)
+  const [parkingStatus, setParkingStatus] = useState<"ALL" | "ACTIVE" | "COMPLETED">("ALL")
+  const [parkingSessions, setParkingSessions] = useState<DriverParkingSession[]>([])
+  const [parkingLoading, setParkingLoading] = useState(false)
+  const [parkingError, setParkingError] = useState("")
+  const [parkingHasMore, setParkingHasMore] = useState(false)
+  const [parkingRetry, setParkingRetry] = useState(0)
+  const [vehicleMode, setVehicleMode] = useState<"ALL" | "SELECTED">("ALL")
+  const [vehicles, setVehicles] = useState<RegisteredVehicle[]>([])
+  const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>([])
+  useEffect(() => {
+    if (!scope) return
+    let active = true
+    vehiclesApi.list()
+      .then(items => { if (active) setVehicles(items) })
+      .catch(() => { if (active) setVehicles([]) })
+    return () => { active = false }
+  }, [scope])
+  useEffect(() => {
+    if (!scope) return
+    let active = true
+    setParkingLoading(true)
+    setParkingError("")
+    driverApi.getParkingHistory({
+      vehicleIds: vehicleMode === "ALL" ? null : selectedVehicleIds,
+      status: parkingStatus,
+      page: parkingPage,
+      pageSize: 8,
+    }).then(page => {
+      if (!active) return
+      setParkingSessions(page.items)
+      setParkingHasMore(page.hasMore)
+    }).catch(error => {
+      if (!active) return
+      setParkingError(error instanceof Error ? error.message : "Failed to load parking history.")
+      setParkingSessions([])
+      setParkingHasMore(false)
+    }).finally(() => {
+      if (active) setParkingLoading(false)
+    })
+    return () => { active = false }
+  }, [scope, parkingStatus, parkingPage, parkingRetry, vehicleMode, selectedVehicleIds])
+  const parkingRecords: ParkingHistoryRecord[] = parkingSessions.map(session => ({
+    id: session.id,
+    plate: session.plate,
+    title: `Parking site · ${session.siteId.slice(0, 8)}`,
+    slot: "—",
+    vehicleType: session.vehicleType,
+    status: session.status,
+    kind: session.classification === "RESERVATION" ? "Reservation" : "Walk-in",
+    startedAt: session.entryTime,
+    endedAt: session.exitTime,
+    showDuration: true,
+  }))
   if (!scope) return <p role="status">Sign in as a Driver to view your reservation history.</p>
   return <div className="driver-history-list reservation-history">
     <PageHeader title="Booking History" variant="compact" description="Your reservations and their recorded outcomes." actions={
@@ -73,6 +129,69 @@ export function BookingHistory() {
         return <ReservationInvoice key={`${scope}:${id}`} sessionId={reservation.parkingSessionId} orderId={reservation.orderId} />
       }}
       pagination={{ page: history.pageNumber, hasNext: history.hasNext, onPrevious: history.previous, onNext: history.next }} />
+    <section className="reservation-history-hint" aria-label="Parking session history status">
+      <label htmlFor="parking-history-status">Parking status</label>
+      <select
+        id="parking-history-status"
+        value={parkingStatus}
+        onChange={event => {
+          setParkingStatus(event.target.value as "ALL" | "ACTIVE" | "COMPLETED")
+          setParkingPage(1)
+        }}
+      >
+        <option value="ALL">All statuses</option>
+        <option value="ACTIVE">Active</option>
+        <option value="COMPLETED">Completed</option>
+      </select>
+      <label htmlFor="parking-history-vehicles">Vehicle selection</label>
+      <select
+        id="parking-history-vehicles"
+        value={vehicleMode}
+        onChange={event => {
+          setVehicleMode(event.target.value as "ALL" | "SELECTED")
+          setParkingPage(1)
+        }}
+      >
+        <option value="ALL">All vehicles</option>
+        <option value="SELECTED">Selected vehicles</option>
+      </select>
+      {vehicleMode === "SELECTED" && <fieldset>
+        <legend>Vehicles</legend>
+        {vehicles.length === 0 ? <span>No active registered vehicles</span> : vehicles.map(vehicle =>
+          <label key={vehicle.id}>
+            <input
+              type="checkbox"
+              checked={selectedVehicleIds.includes(vehicle.id)}
+              onChange={event => {
+                setSelectedVehicleIds(current =>
+                  event.target.checked
+                    ? [...current, vehicle.id].filter((id, index, ids) => ids.indexOf(id) === index)
+                    : current.filter(id => id !== vehicle.id))
+                setParkingPage(1)
+              }}
+            />
+            {vehicle.canonicalPlate || vehicle.rawPlate}
+          </label>)}
+      </fieldset>}
+    </section>
+    <ParkingHistory
+      title="Parking session history"
+      scope="Your account only"
+      scopeKey={`${scope}:parking:${parkingStatus}:${parkingPage}`}
+      records={parkingRecords}
+      dateLabel="Entry"
+      emptyMessage="No parking sessions are available for your account."
+      loading={parkingLoading}
+      quietLoading={parkingLoading}
+      error={parkingError}
+      onRetry={() => setParkingRetry(current => current + 1)}
+      pagination={{
+        page: parkingPage,
+        hasNext: parkingHasMore,
+        onPrevious: () => setParkingPage(current => Math.max(1, current - 1)),
+        onNext: () => setParkingPage(current => current + 1),
+      }}
+    />
     {history.selectedId && <Modal title="Reservation details" className="reservation-history-modal" onClose={history.closeDetails}>
       {history.detail.loading ? <p role="status" className="reservation-history-loading">Loading reservation details…</p>
         : history.detail.error ? <div role="alert" className="reservation-history-error"><p>{history.detail.error}</p><button type="button" className="btn-outline" onClick={history.retryDetails}>Retry details</button></div>

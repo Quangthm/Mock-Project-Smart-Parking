@@ -3,24 +3,22 @@ import { request } from "./authApi"
 export interface DriverParkingSession {
   id: string
   reservationId?: string | null
-  tenantId: string
   siteId: string
-  accessItemId?: string | null
-  accountId?: string | null
-  currentSlotId?: string | null
-  slotNumber?: string | null
-  originalPlate?: string | null
-  normalizedPlate?: string | null
+  plate: string
   vehicleType: string
-  ticketReference?: string | null
+  classification: "RESERVATION" | "WALK_IN"
   entryTime: string
-  entryImageUrl?: string | null
   exitTime?: string | null
-  exitImageUrl?: string | null
   status: string
-  version: number
-  createdAt: string
-  locationScannedAt?: string | null
+  duration?: string | null
+}
+
+export interface DriverParkingHistoryPage {
+  items: DriverParkingSession[]
+  page: number
+  pageSize: number
+  totalCount: number
+  hasMore: boolean
 }
 
 type ResponseEnvelope<T> = {
@@ -29,33 +27,31 @@ type ResponseEnvelope<T> = {
   message?: string
 }
 
-const reservationServer = (
-  import.meta.env.VITE_RESERVATION_API_BASE_URL ?? "http://localhost:5055"
+const userServer = (
+  import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5035"
 ).replace(/\/$/, "")
 
 export const driverApi = {
   async getParkingHistory(options?: {
-    status?: "ALL" | "ACTIVE" | "COMPLETED"
-    limit?: number
-  }): Promise<DriverParkingSession[]> {
-    const params = new URLSearchParams()
-    if (options?.status && options.status !== "ALL") {
-      params.append("status", options.status)
-    }
-    if (options?.limit) {
-      params.append("limit", options.limit.toString())
-    }
-
-    const query = params.toString() ? `?${params.toString()}` : ""
-    const response = await request<ResponseEnvelope<DriverParkingSession[]>>(
-      query,
-      "GET",
-      undefined,
-      "/api/parking-sessions/my-history",
-      reservationServer,
+    vehicleIds?: string[] | null
+    status?: "ALL" | "ACTIVE" | "COMPLETED" | "PARKING" | "PENDING_PAYMENT"
+    page?: number
+    pageSize?: number
+  }): Promise<DriverParkingHistoryPage> {
+    const response = await request<ResponseEnvelope<DriverParkingHistoryPage>>(
+      "/me/parking-sessions/search",
+      "POST",
+      options ? {
+        vehicleIds: options.vehicleIds ?? undefined,
+        status: options.status ?? "ALL",
+        page: options.page ?? 1,
+        pageSize: options.pageSize ?? 20,
+      } : undefined,
+      "/api",
+      userServer,
     )
 
-    if (!response.success || !Array.isArray(response.data)) {
+    if (!response.success || !response.data || !Array.isArray(response.data.items)) {
       throw new Error(response.message || "Failed to load driver parking history.")
     }
 

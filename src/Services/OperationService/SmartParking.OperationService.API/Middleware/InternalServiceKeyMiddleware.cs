@@ -10,6 +10,7 @@ public sealed class InternalServiceKeyMiddleware(RequestDelegate next, IConfigur
     {
         if (context.Request.Path.StartsWithSegments("/internal") &&
             !context.Request.Path.StartsWithSegments("/internal/pass-plans") &&
+            !context.Request.Path.StartsWithSegments("/internal/parking-sessions") &&
             !ResourceAvailabilityEndpoint.IsCanonical(context))
         {
             var key = configuration["Services:Key"]

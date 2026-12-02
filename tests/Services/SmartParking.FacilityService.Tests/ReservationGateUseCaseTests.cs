@@ -7,10 +7,14 @@ using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Application.Common.Models.Exceptions;
 using SmartParking.OperationService.Application.Reservations;
 using SmartParking.OperationService.Application.Usecase.ReservationGate;
+using SmartParking.OperationService.Application.Usecase.ParkingSessions.Queries.InternalParkingHistory;
+using SmartParking.OperationService.Application.DTOs;
+using SmartParking.Contracts.Audit;
 using SmartParking.OperationService.Domain;
 using SmartParking.OperationService.Domain.Entities;
 
 using OperationsUnitOfWork = SmartParking.OperationService.Application.Common.Interfaces.Persistence.IUnitOfWork;
+using OperationsUnitOfWorkTransaction = SmartParking.OperationService.Application.Common.Interfaces.Persistence.IUnitOfWorkTransaction;
 
 namespace SmartParking.FacilityService.Tests;
 
@@ -440,6 +444,8 @@ public sealed class ReservationGateUseCaseTests
             Task.FromResult(Session is not null && Session.ReservationId == id && (Session.ExitTime is null) == active ? Session : null);
         public Task<SlotAllocationRow?> FindReservedAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult(Allocation);
         public Task<IReadOnlyList<SlotAllocationRow>> FindActiveForSessionAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<SlotAllocationRow>>(Allocation is { AllocationStatus: "RESERVED" or "OCCUPIED" } ? [Allocation] : []);
+        public Task<IReadOnlyList<SlotAllocationRow>> FindActiveForVisitAsync(Guid tenant, Guid site, Guid sessionId, Guid? reservationId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SlotAllocationRow>>(Allocation is { AllocationStatus: "RESERVED" or "OCCUPIED" } ? [Allocation] : []);
         public Task AddAsync(ParkingSessionRow row, CancellationToken ct) { Calls.Add("add-session"); Session = row; return Task.CompletedTask; }
         public Task AddAsync(ReservationRow row, CancellationToken ct) { Reservation = row; return Task.CompletedTask; }
         public Task AddAsync(SlotAllocationRow row, CancellationToken ct) { Allocation = row; return Task.CompletedTask; }
@@ -457,7 +463,9 @@ public sealed class ReservationGateUseCaseTests
         public Task<ReservationGateEntry?> FindByIdAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult<ReservationGateEntry?>(new(id, Guid.NewGuid(), site, "site", Allocation?.SlotId, "Unassigned", "29A12345", Reservation!.Status,
             null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), null, null, null, null, DateTimeOffset.UtcNow));
         public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsAsync(Guid tenant, Guid site, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
-        public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsByAccountAsync(Guid accountId, string? statusFilter, int limit, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
+        public Task<IReadOnlyList<InternalParkingHistorySession>> ListInternalHistoryAsync(
+            Guid accountId, string? statusFilter, IReadOnlyList<InternalRegistrationPeriod> periods,
+            CancellationToken ct) => Task.FromResult<IReadOnlyList<InternalParkingHistorySession>>([]);
         public Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenant, Guid site, string plate, CancellationToken ct) => Task.FromResult<WalkInParkingSession?>(null);
     }
 }

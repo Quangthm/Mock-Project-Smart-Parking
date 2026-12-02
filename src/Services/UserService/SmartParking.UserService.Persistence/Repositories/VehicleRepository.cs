@@ -12,71 +12,6 @@ public sealed class VehicleRepository(AppDbContext db) : IVehicleRepository
             .Where(v => v.AccountId != null && v.AccountId == accountId && v.DeletedAt == null && (v.VehicleType == "CAR" || v.VehicleType == "MOTORCYCLE") && v.CanonicalPlate != "")
             .OrderBy(v => v.CreatedAt).ToArrayAsync(ct);
 
-    public async Task<VehicleRegistrationEvidenceResult> ReadRegistrationEvidenceAsync(
-        Guid accountId,
-        DateTimeOffset fromUtc,
-        DateTimeOffset toUtc,
-        int limit,
-        DateTimeOffset asOfUtc,
-        CancellationToken ct)
-    {
-        if (accountId == Guid.Empty)
-            throw new ArgumentException("AccountId is required.", nameof(accountId));
-        if (toUtc <= fromUtc)
-            throw new ArgumentException("Requested range is invalid.", nameof(toUtc));
-        if (limit is < 1 or > UserService.Application.Usecase.Vehicles.VehicleRegistrationEvidenceLimits.MaximumPeriods)
-            throw new ArgumentOutOfRangeException(nameof(limit));
-
-        var maxItems = limit + 1;
-        var ownedRelevant = await db.RegisteredVehicles.AsNoTracking()
-            .Where(vehicle => vehicle.AccountId == accountId
-                && vehicle.CreatedAt < toUtc
-                && (vehicle.DeletedAt == null || vehicle.DeletedAt > fromUtc))
-            .OrderBy(vehicle => vehicle.CreatedAt)
-            .ThenBy(vehicle => vehicle.Id)
-            .Take(maxItems)
-            .ToArrayAsync(ct);
-
-        var candidatePlates = ownedRelevant
-            .Select(vehicle => vehicle.CanonicalPlate)
-            .Where(plate => !string.IsNullOrWhiteSpace(plate))
-            .Distinct()
-            .ToArray();
-
-        var integrityRelevant = candidatePlates.Length == 0
-            ? await db.RegisteredVehicles.AsNoTracking()
-                .Where(vehicle => vehicle.AccountId == null
-                    && vehicle.CreatedAt < toUtc
-                    && (vehicle.DeletedAt == null || vehicle.DeletedAt > fromUtc))
-                .OrderBy(vehicle => vehicle.CreatedAt)
-                .ThenBy(vehicle => vehicle.Id)
-                .Take(maxItems)
-                .ToArrayAsync(ct)
-            : await db.RegisteredVehicles.AsNoTracking()
-                .Where(vehicle => candidatePlates.Contains(vehicle.CanonicalPlate)
-                    && vehicle.CreatedAt < toUtc
-                    && (vehicle.DeletedAt == null || vehicle.DeletedAt > fromUtc))
-                .OrderBy(vehicle => vehicle.CanonicalPlate)
-                .ThenBy(vehicle => vehicle.CreatedAt)
-                .ThenBy(vehicle => vehicle.Id)
-                .Take(maxItems)
-                .ToArrayAsync(ct);
-
-        var integrityBoundExceeded = candidatePlates.Length > 0
-            && integrityRelevant.Length == maxItems;
-
-        return VehicleRegistrationEvidenceEvaluator.Evaluate(
-            accountId,
-            fromUtc,
-            toUtc,
-            limit,
-            asOfUtc,
-            ownedRelevant,
-            integrityRelevant,
-            integrityBoundExceeded,
-            provenanceEstablished: false);
-    }
-
     public async Task<RegisteredVehicle?> FindForUpdateAsync(Guid id, Guid accountId, CancellationToken ct)
     {
         var vehicle = await db.RegisteredVehicles.FromSqlInterpolated(
@@ -107,6 +42,38 @@ public sealed class VehicleRepository(AppDbContext db) : IVehicleRepository
         db.RegisteredVehicles.AsNoTracking().Where(v => v.Id == vehicleId && v.AccountId == accountId && v.DeletedAt == null
             && v.CanonicalPlate != "" && (v.VehicleType == "CAR" || v.VehicleType == "MOTORCYCLE"))
             .Select(v => new VehicleBinding(v.Id, accountId, v.VehicleType, v.BindingRevision, v.CanonicalPlate)).SingleOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<VehicleRegistrationPeriodEvidence>> ReadParkingHistoryPeriodsAsync(
+        Guid accountId,
+        IReadOnlyList<Guid>? selectedVehicleIds,
+        CancellationToken ct)
+    {
+        var query = db.RegisteredVehicles.AsNoTracking()
+            .Where(v => v.AccountId == accountId
+                && v.CanonicalPlate != ""
+                && (v.VehicleType == "CAR" || v.VehicleType == "MOTORCYCLE")
+                && v.Id != Guid.Empty);
+
+        if (selectedVehicleIds is not null)
+        {
+            if (selectedVehicleIds.Count == 0)
+                return [];
+            var ids = selectedVehicleIds.Distinct().ToArray();
+            query = query.Where(v => ids.Contains(v.Id));
+        }
+
+        return await query
+            .OrderBy(v => v.CreatedAt)
+            .ThenBy(v => v.Id)
+            .Take(101)
+            .Select(v => new VehicleRegistrationPeriodEvidence(
+                v.Id,
+                v.CanonicalPlate,
+                v.VehicleType,
+                v.CreatedAt,
+                v.DeletedAt))
+            .ToArrayAsync(ct);
+    }
 
     public async Task<RegisteredVehicle?> FindOwnedAsync(Guid id, Guid accountId, bool forUpdate, CancellationToken ct)
     {
