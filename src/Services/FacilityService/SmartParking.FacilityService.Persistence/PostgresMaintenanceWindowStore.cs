@@ -44,9 +44,19 @@ public sealed class PostgresMaintenanceWindowStore(
     }
 
     private static MaintenanceWindow Window(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetGuid(2),
-        r.IsDBNull(3) ? null : r.GetGuid(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.GetDateTime(5), r.GetDateTime(6),
-        r.GetString(7), r.GetGuid(8), r.GetDateTime(9), r.IsDBNull(10) ? null : r.GetDateTime(10), r.GetString(11),
-        r.IsDBNull(12) ? null : r.GetGuid(12), r.IsDBNull(13) ? null : r.GetDateTime(13), r.GetInt64(14));
+        r.IsDBNull(3) ? null : r.GetGuid(3), r.IsDBNull(4) ? null : r.GetGuid(4),
+        EnsureUtc(r.GetDateTime(5)), EnsureUtc(r.GetDateTime(6)),
+        r.GetString(7), r.GetGuid(8), EnsureUtc(r.GetDateTime(9)),
+        r.IsDBNull(10) ? null : EnsureUtc(r.GetDateTime(10)), r.GetString(11),
+        r.IsDBNull(12) ? null : r.GetGuid(12),
+        r.IsDBNull(13) ? null : EnsureUtc(r.GetDateTime(13)), r.GetInt64(14));
+
+    private static DateTime EnsureUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
 
     private static async Task EnsureSiteAsync(
         NpgsqlConnection db, NpgsqlTransaction? tx, OwnerScope owner, Guid siteId, CancellationToken ct)
@@ -74,7 +84,9 @@ public sealed class PostgresMaintenanceWindowStore(
         OwnerScope owner, Guid siteId, DateTime start, DateTime end, string reason, CancellationToken ct,
         Guid? unitId = null, Guid? slotId = null)
     {
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
+        start = EnsureUtc(start);
+        end = EnsureUtc(end);
+        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct, requireOutbox: true);
         var db = txScope.Connection;
         var tx = txScope.Transaction;
         await EnsureSiteAsync(db, tx, owner, siteId, ct);
@@ -143,15 +155,15 @@ public sealed class PostgresMaintenanceWindowStore(
                 ? FullLayoutResources
                 : StructureOnlyResources;
 
-            await txScope.StageActionAsync(async token =>
+            await txScope.StageRequiredAsync(async token =>
             {
-                if (layoutInvalidations is not null)
-                    await layoutInvalidations.StageAsync(owner.TenantId, siteId, resources, token);
+                if (maintenancePublisher is null)
+                    throw new InvalidOperationException("IFacilityMaintenancePublisher is required to stage FacilityMaintenanceChangedV1.");
 
-                if (maintenancePublisher is not null)
-                    await maintenancePublisher.StageChangedAsync(
-                        BuildEvent(eventId, occurredAt, window, scope, "UPSERTED"), token);
+                await maintenancePublisher.StageChangedAsync(
+                    BuildEvent(eventId, occurredAt, window, scope, "UPSERTED"), token);
             }, ct);
+            await txScope.StageAsync(layoutInvalidations, owner.TenantId, siteId, resources, ct);
             await txScope.CommitWithoutStagingAsync(ct);
             return window;
         }
@@ -176,11 +188,15 @@ public sealed class PostgresMaintenanceWindowStore(
     public async Task<MaintenanceWindow> ExtendAsync(
         OwnerScope owner, Guid siteId, Guid windowId, DateTime newEnd, CancellationToken ct)
     {
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
+        newEnd = EnsureUtc(newEnd);
+        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct, requireOutbox: true);
         var db = txScope.Connection;
         var tx = txScope.Transaction;
         await EnsureSiteAsync(db, tx, owner, siteId, ct);
         var current = await LockAsync(db, tx, owner, siteId, windowId, ct);
+        var occurredAt = _clock.GetUtcNow();
+        if (occurredAt.UtcDateTime >= current.End)
+            throw new StructureException("STRUCTURE_IN_USE", "Only a maintenance window that has not ended can be extended.");
         // Extension can widen a closure into a period another live window already owns.
         // Mirrors the create-time cross-scope guard so the caller gets STRUCTURE_IN_USE
         // instead of relying solely on the database exclusion constraints.
@@ -205,7 +221,6 @@ public sealed class PostgresMaintenanceWindowStore(
         }
 
         var eventId = Guid.NewGuid();
-        var occurredAt = _clock.GetUtcNow();
         try
         {
             MaintenanceWindow window;
@@ -213,7 +228,7 @@ public sealed class PostgresMaintenanceWindowStore(
                 UPDATE structure_maintenance_windows
                 SET service_window = tstzrange(lower(service_window), $4::timestamptz, '[)'),
                     enforcement_state='acknowledged', enforcement_ref=$5, acknowledged_at=$6,
-                    end_notified_at=NULL, revision=revision+1
+                    revision=revision+1
                 WHERE id=$1 AND tenant_id=$2 AND site_id=$3 AND cancelled_at IS NULL
                 RETURNING {Columns}
                 """, windowId, owner.TenantId, siteId, newEnd, eventId, occurredAt))
@@ -232,15 +247,15 @@ public sealed class PostgresMaintenanceWindowStore(
                     ? FullLayoutResources
                     : StructureOnlyResources;
 
-                await txScope.StageActionAsync(async token =>
+                await txScope.StageRequiredAsync(async token =>
                 {
-                    if (layoutInvalidations is not null)
-                        await layoutInvalidations.StageAsync(owner.TenantId, siteId, resources, token);
+                    if (maintenancePublisher is null)
+                        throw new InvalidOperationException("IFacilityMaintenancePublisher is required to stage FacilityMaintenanceChangedV1.");
 
-                    if (maintenancePublisher is not null)
-                        await maintenancePublisher.StageChangedAsync(
-                            BuildEvent(eventId, occurredAt, window, scope, "UPSERTED"), token);
+                    await maintenancePublisher.StageChangedAsync(
+                        BuildEvent(eventId, occurredAt, window, scope, "UPSERTED"), token);
                 }, ct);
+                await txScope.StageAsync(layoutInvalidations, owner.TenantId, siteId, resources, ct);
             }
 
             await txScope.CommitWithoutStagingAsync(ct);
@@ -254,7 +269,7 @@ public sealed class PostgresMaintenanceWindowStore(
 
     public async Task CancelAsync(OwnerScope owner, Guid siteId, Guid windowId, CancellationToken ct)
     {
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
+        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct, requireOutbox: true);
         var db = txScope.Connection;
         var tx = txScope.Transaction;
         await EnsureSiteAsync(db, tx, owner, siteId, ct);
@@ -267,7 +282,7 @@ public sealed class PostgresMaintenanceWindowStore(
             await using var other = Command(db, tx, """
                 SELECT 1 FROM structure_maintenance_windows
                 WHERE site_id=$1 AND tenant_id=$2 AND id<>$3 AND cancelled_at IS NULL
-                  AND service_window @> now()
+                  AND service_window @> $6::timestamptz
                   AND (
                       (unit_id IS NULL AND slot_id IS NULL)
                       OR ($5::uuid IS NULL AND $4::uuid IS NOT NULL AND unit_id = $4)
@@ -275,7 +290,7 @@ public sealed class PostgresMaintenanceWindowStore(
                       OR ($5::uuid IS NOT NULL AND slot_id = $5)
                   )
                 LIMIT 1
-                """, siteId, owner.TenantId, windowId, current.UnitId, current.SlotId);
+                """, siteId, owner.TenantId, windowId, current.UnitId, current.SlotId, occurredAt);
             if (await other.ExecuteScalarAsync(ct) is not null)
                 throw new StructureException("STRUCTURE_IN_USE", "Another maintenance window still covers this period.");
         }
@@ -283,10 +298,10 @@ public sealed class PostgresMaintenanceWindowStore(
         MaintenanceWindow? cancelled = null;
         await using (var command = Command(db, tx, $"""
             UPDATE structure_maintenance_windows
-            SET cancelled_at=now(), revision=revision+1
+            SET cancelled_at=$4, revision=revision+1
             WHERE id=$1 AND tenant_id=$2 AND site_id=$3 AND cancelled_at IS NULL
             RETURNING {Columns}
-            """, windowId, owner.TenantId, siteId))
+            """, windowId, owner.TenantId, siteId, occurredAt))
         await using (var reader = await command.ExecuteReaderAsync(ct))
         {
             if (await reader.ReadAsync(ct)) cancelled = Window(reader);
@@ -301,15 +316,15 @@ public sealed class PostgresMaintenanceWindowStore(
                 ? FullLayoutResources
                 : StructureOnlyResources;
 
-            await txScope.StageActionAsync(async token =>
+            await txScope.StageRequiredAsync(async token =>
             {
-                if (layoutInvalidations is not null)
-                    await layoutInvalidations.StageAsync(owner.TenantId, siteId, resources, token);
+                if (maintenancePublisher is null)
+                    throw new InvalidOperationException("IFacilityMaintenancePublisher is required to stage FacilityMaintenanceChangedV1.");
 
-                if (maintenancePublisher is not null)
-                    await maintenancePublisher.StageChangedAsync(
-                        BuildEvent(eventId, occurredAt, cancelled, scope, "CLEARED"), token);
+                await maintenancePublisher.StageChangedAsync(
+                    BuildEvent(eventId, occurredAt, cancelled, scope, "CLEARED"), token);
             }, ct);
+            await txScope.StageAsync(layoutInvalidations, owner.TenantId, siteId, resources, ct);
         }
 
         await txScope.CommitWithoutStagingAsync(ct);
@@ -365,52 +380,6 @@ public sealed class PostgresMaintenanceWindowStore(
         }
 
         return new MaintenanceWindowScope(units, slots);
-    }
-
-    // Watermarks make each boundary transition observable exactly once, however often the ticker runs.
-    public async Task<int> NotifyDueBoundariesAsync(DateTime now, CancellationToken ct)
-    {
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
-        var db = txScope.Connection;
-        var tx = txScope.Transaction;
-        var affected = new HashSet<(Guid TenantId, Guid SiteId)>();
-        var total = 0;
-
-        async Task<int> MarkAsync(string sql)
-        {
-            var count = 0;
-            await using var command = Command(db, tx, sql, now);
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                affected.Add((reader.GetGuid(0), reader.GetGuid(1)));
-                count++;
-            }
-            return count;
-        }
-
-        total += await MarkAsync("""
-            UPDATE structure_maintenance_windows
-            SET start_notified_at = $1
-            WHERE cancelled_at IS NULL AND enforcement_state='acknowledged'
-              AND lower(service_window) <= $1 AND upper(service_window) > $1 AND start_notified_at IS NULL
-            RETURNING tenant_id, site_id
-            """);
-        total += await MarkAsync("""
-            UPDATE structure_maintenance_windows
-            SET end_notified_at = $1
-            WHERE cancelled_at IS NULL AND enforcement_state='acknowledged'
-              AND upper(service_window) <= $1 AND end_notified_at IS NULL
-            RETURNING tenant_id, site_id
-            """);
-
-        foreach (var (tenantId, siteId) in affected)
-        {
-            await txScope.StageAsync(layoutInvalidations, tenantId, siteId, FullLayoutResources, ct);
-        }
-
-        await txScope.CommitWithoutStagingAsync(ct);
-        return total;
     }
 
     private static FacilityMaintenanceChangedV1 BuildEvent(

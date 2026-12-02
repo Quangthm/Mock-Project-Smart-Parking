@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Npgsql;
-using NpgsqlTypes;
 using SmartParking.Contracts.Facility;
 using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
 using SmartParking.FacilityService.Application.Common.Interfaces.Services;
@@ -8,9 +7,9 @@ using SmartParking.FacilityService.Domain;
 
 namespace SmartParking.FacilityService.Persistence;
 
-// Immediate physical closure storage. Every mutation writes the restriction row, the parking-slot
-// state, the audit row and both integration events inside ONE FacilityOutboxTransaction so a
-// message can never be published for state that was rolled back.
+// Immediate structural closure storage. Every mutation writes the restriction row, the audit row
+// and both integration events inside ONE FacilityOutboxTransaction without overwriting slot physical
+// states, so a message can never be published for state that was rolled back.
 public sealed class PostgresEmergencyRestrictionStore(
     NpgsqlDataSource source,
     ParkingDbContext? context = null,
@@ -29,14 +28,16 @@ public sealed class PostgresEmergencyRestrictionStore(
         Guid siteId,
         CancellationToken ct)
     {
+        var now = _clock.GetUtcNow();
         await using var db = await source.OpenConnectionAsync(ct);
         await using var cmd = Command(db, null, $"""
             SELECT {Columns}
             FROM structure_emergency_restrictions
             WHERE tenant_id=$1 AND site_id=$2 AND released_at IS NULL
-              AND (effective_until IS NULL OR effective_until > now())
+              AND effective_from <= $3
+              AND (effective_until IS NULL OR effective_until > $3)
             ORDER BY created_at DESC
-            """, tenantId, siteId);
+            """, tenantId, siteId, now);
 
         var results = new List<EmergencyRestriction>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -57,7 +58,7 @@ public sealed class PostgresEmergencyRestrictionStore(
         DateTimeOffset? effectiveUntil,
         CancellationToken ct)
     {
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
+        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct, requireOutbox: true);
         var db = txScope.Connection;
         var tx = txScope.Transaction;
 
@@ -71,20 +72,6 @@ public sealed class PostgresEmergencyRestrictionStore(
 
         var affectedSlotIds = await ResolveAffectedSlotsAsync(db, tx, tenantId, siteId, scope, unitId, slotId, ct);
         var effectiveFrom = _clock.GetUtcNow();
-
-        // NEVER displaces a parked vehicle: occupied bays keep their state but stay in scope so
-        // admission and future reservations covering them are still blocked.
-        if (affectedSlotIds.Count > 0)
-        {
-            var state = mode == EmergencyRestrictionRules.ForcedMaintenanceMode ? "MAINTENANCE" : "UNAVAILABLE";
-            await using var update = Command(db, tx, """
-                UPDATE parking_slots
-                SET physical_state = $1, updated_at = now()
-                WHERE tenant_id = $2 AND site_id = $3 AND id = ANY($4::uuid[])
-                  AND deleted_at IS NULL AND physical_state <> 'OCCUPIED'
-                """, state, tenantId, siteId, AddUuids(affectedSlotIds));
-            await update.ExecuteNonQueryAsync(ct);
-        }
 
         EmergencyRestriction created;
         await using (var insert = Command(db, tx, $"""
@@ -108,34 +95,39 @@ public sealed class PostgresEmergencyRestrictionStore(
 
         var eventId = Guid.NewGuid();
         var occurredAt = _clock.GetUtcNow();
-        await txScope.StageActionAsync(async token =>
+        await txScope.StageRequiredAsync(async token =>
         {
-            if (layoutInvalidations is not null)
-                await layoutInvalidations.StageAsync(tenantId, siteId,
-                    [
-                        LayoutInvalidationResources.Structure,
-                        LayoutInvalidationResources.FullLayout,
-                        LayoutInvalidationResources.CapacitySummary
-                    ], token);
+            if (restrictionsPublisher is null)
+                throw new InvalidOperationException("IFacilityCapacityRestrictionPublisher is required to stage FacilityCapacityRestrictedV1.");
 
-            if (restrictionsPublisher is not null)
-                await restrictionsPublisher.StageRestrictedAsync(
-                    new FacilityCapacityRestrictedV1(
-                        eventId,
-                        FacilityCapacityRestrictionTopology.CurrentSchemaVersion,
-                        occurredAt,
-                        tenantId,
-                        siteId,
-                        created.Id,
-                        created.Mode,
-                        created.Scope,
-                        created.UnitId,
-                        created.AffectedSlotIds,
-                        created.EffectiveFrom,
-                        created.EffectiveUntil,
-                        created.Reason),
-                    token);
+            await restrictionsPublisher.StageRestrictedAsync(
+                new FacilityCapacityRestrictedV1(
+                    eventId,
+                    FacilityCapacityRestrictionTopology.CurrentSchemaVersion,
+                    occurredAt,
+                    tenantId,
+                    siteId,
+                    created.Id,
+                    created.Mode,
+                    created.Scope,
+                    created.UnitId,
+                    created.AffectedSlotIds,
+                    created.EffectiveFrom,
+                    created.EffectiveUntil,
+                    created.Reason),
+                token);
         }, ct);
+
+        await txScope.StageAsync(
+            layoutInvalidations,
+            tenantId,
+            siteId,
+            [
+                LayoutInvalidationResources.Structure,
+                LayoutInvalidationResources.FullLayout,
+                LayoutInvalidationResources.CapacitySummary
+            ],
+            ct);
 
         await txScope.CommitWithoutStagingAsync(ct);
         return created;
@@ -149,17 +141,20 @@ public sealed class PostgresEmergencyRestrictionStore(
         string actorRole,
         CancellationToken ct)
     {
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
+        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct, requireOutbox: true);
         var db = txScope.Connection;
         var tx = txScope.Transaction;
 
+        var occurredAt = _clock.GetUtcNow();
         EmergencyRestriction released;
         await using (var release = Command(db, tx, $"""
             UPDATE structure_emergency_restrictions
-            SET released_at = now(), released_by = $4
-            WHERE id = $1 AND tenant_id = $2 AND site_id = $3 AND released_at IS NULL
+            SET released_at = $5, released_by = $4
+            WHERE id = $1 AND tenant_id = $2 AND site_id = $3
+              AND released_at IS NULL
+              AND (effective_until IS NULL OR effective_until > $5)
             RETURNING {Columns}
-            """, restrictionId, tenantId, siteId, actorId))
+            """, restrictionId, tenantId, siteId, actorId, occurredAt))
         await using (var r = await release.ExecuteReaderAsync(ct))
         {
             if (!await r.ReadAsync(ct))
@@ -172,173 +167,40 @@ public sealed class PostgresEmergencyRestrictionStore(
             released = Map(r);
         }
 
-        // Only bays this restriction itself closed are reopened, and only when nothing else still
-        // covers them (another live restriction or an acknowledged maintenance window at now()).
-        if (released.AffectedSlotIds.Count > 0)
-            await RestoreSlotsAsync(db, tx, tenantId, siteId, released.AffectedSlotIds, ct);
-
         await AuditAsync(db, tx, tenantId, siteId, actorId, actorRole,
             "EMERGENCY_RESTRICTION_RELEASED", released.Scope, released.Id, released.Reason, ct);
 
         var eventId = Guid.NewGuid();
-        var occurredAt = _clock.GetUtcNow();
-        await txScope.StageActionAsync(async token =>
+        await txScope.StageRequiredAsync(async token =>
         {
-            if (layoutInvalidations is not null)
-                await layoutInvalidations.StageAsync(tenantId, siteId,
-                    [
-                        LayoutInvalidationResources.Structure,
-                        LayoutInvalidationResources.FullLayout,
-                        LayoutInvalidationResources.CapacitySummary
-                    ], token);
+            if (restrictionsPublisher is null)
+                throw new InvalidOperationException("IFacilityCapacityRestrictionPublisher is required to stage FacilityCapacityRestrictionReleasedV1.");
 
-            if (restrictionsPublisher is not null)
-                await restrictionsPublisher.StageReleasedAsync(
-                    new FacilityCapacityRestrictionReleasedV1(
-                        eventId,
-                        FacilityCapacityRestrictionTopology.CurrentSchemaVersion,
-                        occurredAt,
-                        tenantId,
-                        siteId,
-                        released.Id,
-                        released.AffectedSlotIds),
-                    token);
+            await restrictionsPublisher.StageReleasedAsync(
+                new FacilityCapacityRestrictionReleasedV1(
+                    eventId,
+                    FacilityCapacityRestrictionTopology.CurrentSchemaVersion,
+                    occurredAt,
+                    tenantId,
+                    siteId,
+                    released.Id,
+                    released.AffectedSlotIds),
+                token);
         }, ct);
+
+        await txScope.StageAsync(
+            layoutInvalidations,
+            tenantId,
+            siteId,
+            [
+                LayoutInvalidationResources.Structure,
+                LayoutInvalidationResources.FullLayout,
+                LayoutInvalidationResources.CapacitySummary
+            ],
+            ct);
 
         await txScope.CommitWithoutStagingAsync(ct);
         return released;
-    }
-
-    public async Task<int> ExpireDueAsync(DateTimeOffset now, CancellationToken ct)
-    {
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
-        var db = txScope.Connection;
-        var tx = txScope.Transaction;
-
-        // FOR UPDATE SKIP LOCKED lets concurrent replicas claim disjoint rows, so a due restriction
-        // is closed and its bays restored exactly once even when several ticks overlap.
-        var expired = new List<EmergencyRestriction>();
-        await using (var claim = Command(db, tx, $"""
-            UPDATE structure_emergency_restrictions
-            SET released_at = $1, released_by = NULL
-            WHERE id IN (
-                SELECT id
-                FROM structure_emergency_restrictions
-                WHERE released_at IS NULL
-                  AND effective_until IS NOT NULL
-                  AND effective_until <= $1
-                ORDER BY effective_until
-                FOR UPDATE SKIP LOCKED
-            )
-            RETURNING {Columns}
-            """, now))
-        await using (var reader = await claim.ExecuteReaderAsync(ct))
-        {
-            while (await reader.ReadAsync(ct)) expired.Add(Map(reader));
-        }
-
-        // Nothing expired: never write an empty outbox record.
-        if (expired.Count == 0)
-        {
-            await txScope.RollbackAsync(ct);
-            return 0;
-        }
-
-        foreach (var item in expired)
-        {
-            if (item.AffectedSlotIds.Count > 0)
-                await RestoreSlotsAsync(db, tx, item.TenantId, item.SiteId, item.AffectedSlotIds, ct);
-            await AuditAsync(db, tx, item.TenantId, item.SiteId, actorId: null, "system",
-                "EMERGENCY_RESTRICTION_EXPIRED", item.Scope, item.Id, item.Reason, ct);
-        }
-
-        var occurredAt = _clock.GetUtcNow();
-        var sites = new HashSet<(Guid TenantId, Guid SiteId)>();
-        foreach (var item in expired) sites.Add((item.TenantId, item.SiteId));
-        await txScope.StageActionAsync(async token =>
-        {
-            foreach (var (siteTenantId, siteSiteId) in sites)
-            {
-                if (layoutInvalidations is not null)
-                    await layoutInvalidations.StageAsync(siteTenantId, siteSiteId,
-                        [
-                            LayoutInvalidationResources.Structure,
-                            LayoutInvalidationResources.FullLayout,
-                            LayoutInvalidationResources.CapacitySummary
-                        ], token);
-            }
-
-            if (restrictionsPublisher is not null)
-            {
-                foreach (var item in expired)
-                    await restrictionsPublisher.StageReleasedAsync(
-                        new FacilityCapacityRestrictionReleasedV1(
-                            Guid.NewGuid(),
-                            FacilityCapacityRestrictionTopology.CurrentSchemaVersion,
-                            occurredAt,
-                            item.TenantId,
-                            item.SiteId,
-                            item.Id,
-                            item.AffectedSlotIds),
-                        token);
-            }
-        }, ct);
-
-        await txScope.CommitWithoutStagingAsync(ct);
-        return expired.Count;
-    }
-
-    // Reopens only the bays a restriction itself closed, and only when nothing else still covers them
-    // (another live restriction or an acknowledged maintenance window at now()). Shared by the manual
-    // ReleaseAsync path and the automatic ExpireDueAsync path so the SQL exists exactly once.
-    private static async Task RestoreSlotsAsync(
-        NpgsqlConnection db,
-        NpgsqlTransaction tx,
-        Guid tenantId,
-        Guid siteId,
-        IReadOnlyList<Guid> affectedSlotIds,
-        CancellationToken ct)
-    {
-        await using var restore = Command(db, tx, """
-            UPDATE parking_slots slot
-            SET physical_state = 'AVAILABLE', updated_at = now()
-            WHERE slot.tenant_id = $1 AND slot.site_id = $2 AND slot.id = ANY($3::uuid[])
-              AND slot.deleted_at IS NULL
-              AND slot.physical_state IN ('MAINTENANCE', 'UNAVAILABLE')
-              AND NOT EXISTS (
-                  SELECT 1 FROM structure_emergency_restrictions other
-                  JOIN spatial_units slot_unit ON slot_unit.id = slot.spatial_unit_id
-                  LEFT JOIN spatial_units other_unit
-                      ON other_unit.id = other.unit_id AND other_unit.deleted_at IS NULL
-                  WHERE other.tenant_id = $1 AND other.site_id = $2
-                    AND other.released_at IS NULL
-                    AND (other.effective_until IS NULL OR other.effective_until > now())
-                    AND (
-                        other.scope = 'SITE'
-                        OR other.slot_id = slot.id
-                        OR (other.scope = 'UNIT' AND other_unit.id IS NOT NULL
-                            AND slot_unit.path LIKE other_unit.path || '%')
-                    )
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM structure_maintenance_windows mw
-                  JOIN spatial_units slot_unit ON slot_unit.id = slot.spatial_unit_id
-                  LEFT JOIN spatial_units mw_unit
-                      ON mw_unit.id = mw.unit_id AND mw_unit.deleted_at IS NULL
-                  WHERE mw.site_id = $2 AND mw.tenant_id = $1
-                    AND mw.cancelled_at IS NULL
-                    AND mw.enforcement_state = 'acknowledged'
-                    AND mw.service_window @> now()
-                    AND (
-                        (mw.unit_id IS NULL AND mw.slot_id IS NULL)
-                        OR mw.slot_id = slot.id
-                        OR (mw.slot_id IS NULL AND mw.unit_id IS NOT NULL
-                            AND mw_unit.id IS NOT NULL
-                            AND slot_unit.path LIKE mw_unit.path || '%')
-                    )
-              )
-            """, tenantId, siteId, AddUuids(affectedSlotIds));
-        await restore.ExecuteNonQueryAsync(ct);
     }
 
     private static async Task<List<Guid>> ResolveAffectedSlotsAsync(
@@ -485,12 +347,6 @@ public sealed class PostgresEmergencyRestrictionStore(
             return [];
         }
     }
-
-    private static NpgsqlParameter AddUuids(IReadOnlyList<Guid> values) => new()
-    {
-        NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid,
-        Value = values.ToArray()
-    };
 
     private static NpgsqlCommand Command(
         NpgsqlConnection db,

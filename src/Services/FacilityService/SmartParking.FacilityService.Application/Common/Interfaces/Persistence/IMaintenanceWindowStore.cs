@@ -17,8 +17,6 @@ public interface IMaintenanceWindowStore
         Task.FromResult(new MaintenanceWindowScope(
             unitId is { } unit ? [unit] : [],
             slotId is { } slot ? [slot] : []));
-
-    Task<int> NotifyDueBoundariesAsync(DateTime now, CancellationToken ct) => Task.FromResult(0);
 }
 
 public sealed record ServiceState(string State, DateTime? ClosedUntil, IReadOnlyList<MaintenanceWindow> Windows);

@@ -22,6 +22,7 @@ public sealed class OperationalMaintenanceOverlay
         DateTime now,
         IReadOnlyDictionary<Guid, Guid?> unitParents)
     {
+        now = EnsureUtc(now);
         _windows = windows;
         _unitParents = unitParents;
         _now = now;
@@ -55,11 +56,13 @@ public sealed class OperationalMaintenanceOverlay
     public OperationalServiceAvailabilityDto? ServiceAvailability { get; }
 
     // Applies the maintenance overlay to a projected slot. Returns the slot unchanged
-    // when it is occupied by a vehicle or not covered by an enforced window.
+    // when not covered by an enforced window, and preserves OCCUPIED, administrative
+    // UNAVAILABLE, and UNKNOWN states while setting IsBookable = false.
     public SlotVisualStateDto Apply(SlotVisualStateDto slot, Guid slotUnitId)
     {
-        if (slot.PhysicalState == PhysicalState.OCCUPIED) return slot;
         if (!IsBlocked(slot.SlotId, slotUnitId)) return slot;
+        if (slot.PhysicalState is PhysicalState.OCCUPIED or PhysicalState.UNAVAILABLE or PhysicalState.UNKNOWN)
+            return slot with { IsBookable = false };
         return slot with { PhysicalState = PhysicalState.MAINTENANCE, IsBookable = false };
     }
 
@@ -67,7 +70,9 @@ public sealed class OperationalMaintenanceOverlay
         => _windows.Any(window => IsEnforcedNow(window) && Covers(window, slotId, slotUnitId));
 
     private bool IsEnforcedNow(MaintenanceWindow window)
-        => window.EnforcementState == AcknowledgedState && MaintenanceWindowState.Covers(window, _now);
+        => window.CancelledAt is null
+            && window.EnforcementState == AcknowledgedState
+            && MaintenanceWindowState.Covers(window, _now);
 
     private bool Covers(MaintenanceWindow window, Guid slotId, Guid slotUnitId)
     {
@@ -79,15 +84,24 @@ public sealed class OperationalMaintenanceOverlay
 
     private bool IsInSubtree(Guid unitId, Guid ancestorId)
     {
+        var visited = new HashSet<Guid>();
         var current = unitId;
         for (var depth = 0; depth < MaxDepth; depth++)
         {
             if (current == ancestorId) return true;
+            if (!visited.Add(current)) return false;
             if (!_unitParents.TryGetValue(current, out var parent) || parent is not { } next) return false;
             current = next;
         }
         return false;
     }
+
+    private static DateTime EnsureUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
 
     private static DateTimeOffset? ToOffset(DateTime? value)
         => value is { } instant ? new DateTimeOffset(DateTime.SpecifyKind(instant, DateTimeKind.Utc)) : null;

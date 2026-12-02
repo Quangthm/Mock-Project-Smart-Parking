@@ -127,4 +127,53 @@ public sealed class OperationalLayoutMaintenanceProjectionTests
         Assert.False(future.IsBlocked(Guid.NewGuid(), BlockInZoneA));
         Assert.Equal(MaintenanceWindowState.Scheduled, future.ServiceAvailability!.State);
     }
+
+    [Fact]
+    public void HalfOpenBoundaries_DeactivateWindowAtExactEndWithoutTicker()
+    {
+        var window = Window();
+
+        var beforeStart = new OperationalMaintenanceOverlay([window], "ACTIVE", WindowStart.AddMilliseconds(-1), UnitParents);
+        Assert.False(beforeStart.IsBlocked(Guid.NewGuid(), BlockInZoneA));
+        Assert.Equal(MaintenanceWindowState.Scheduled, beforeStart.ServiceAvailability!.State);
+        Assert.Empty(beforeStart.ServiceAvailability.ActiveWindows);
+
+        var atStart = new OperationalMaintenanceOverlay([window], "ACTIVE", WindowStart, UnitParents);
+        Assert.True(atStart.IsBlocked(Guid.NewGuid(), BlockInZoneA));
+        Assert.Equal(MaintenanceWindowState.Maintenance, atStart.ServiceAvailability!.State);
+        Assert.Single(atStart.ServiceAvailability.ActiveWindows);
+
+        var beforeEnd = new OperationalMaintenanceOverlay([window], "ACTIVE", WindowEnd.AddMilliseconds(-1), UnitParents);
+        Assert.True(beforeEnd.IsBlocked(Guid.NewGuid(), BlockInZoneA));
+
+        var atEnd = new OperationalMaintenanceOverlay([window], "ACTIVE", WindowEnd, UnitParents);
+        Assert.False(atEnd.IsBlocked(Guid.NewGuid(), BlockInZoneA));
+        Assert.Equal(MaintenanceWindowState.Active, atEnd.ServiceAvailability!.State);
+        Assert.Empty(atEnd.ServiceAvailability.ActiveWindows);
+    }
+
+    [Fact]
+    public void EnforcedWindow_PreservesOccupiedUnavailableAndUnknownStates_AndHandlesCyclicUnits()
+    {
+        var overlay = Overlay(Window());
+
+        var occupied = overlay.Apply(Slot(Guid.NewGuid(), PhysicalState.OCCUPIED), BlockInZoneA);
+        Assert.Equal(PhysicalState.OCCUPIED, occupied.PhysicalState);
+        Assert.False(occupied.IsBookable);
+
+        var unavailable = overlay.Apply(Slot(Guid.NewGuid(), PhysicalState.UNAVAILABLE), BlockInZoneA);
+        Assert.Equal(PhysicalState.UNAVAILABLE, unavailable.PhysicalState);
+        Assert.False(unavailable.IsBookable);
+
+        var unknown = overlay.Apply(Slot(Guid.NewGuid(), PhysicalState.UNKNOWN), BlockInZoneA);
+        Assert.Equal(PhysicalState.UNKNOWN, unknown.PhysicalState);
+        Assert.False(unknown.IsBookable);
+
+        var cyclicA = Guid.NewGuid();
+        var cyclicB = Guid.NewGuid();
+        var cyclicOverlay = new OperationalMaintenanceOverlay(
+            [Window(unitId: ZoneA)], "ACTIVE", Now,
+            new Dictionary<Guid, Guid?> { [cyclicA] = cyclicB, [cyclicB] = cyclicA });
+        Assert.False(cyclicOverlay.IsBlocked(Guid.NewGuid(), cyclicA));
+    }
 }

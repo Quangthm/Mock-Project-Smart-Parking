@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -12,8 +13,8 @@ using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
 using SmartParking.FacilityService.Application.Common.Security;
 using SmartParking.FacilityService.Application.DTOs;
 using SmartParking.FacilityService.Domain;
-using SmartParking.FacilityService.Infrastructure;
 using SmartParking.FacilityService.Infrastructure.Messaging;
+using SmartParking.FacilityService.Persistence;
 using SmartParking.FacilityService.Tests.TestDoubles;
 
 namespace SmartParking.FacilityService.Tests;
@@ -342,58 +343,88 @@ public sealed class EmergencyRestrictionTests
         Assert.False(overlay.IsBlocked(slot.SlotId, BlockInZoneA));
     }
 
-    // --------------------------------------------------------------- ticker
-
     [Fact]
-    public async Task Ticker_RunsMaintenanceBoundaryAndEmergencyExpiryOnTheSameTick()
+    public void Overlay_HalfOpenUtcBoundaries_AndOpenEndedRestrictions_AreEvaluatedWithoutTicker()
     {
-        var maintenance = new RecordingMaintenanceWindowStore();
-        var emergency = new FakeEmergencyRestrictionStore();
+        var from = new DateTimeOffset(Now);
+        var until = new DateTimeOffset(Now.AddHours(2));
+        var finite = Restriction("EMERGENCY", "SITE") with { EffectiveFrom = from, EffectiveUntil = until };
+        var openEnded = Restriction("EMERGENCY", "SITE") with { EffectiveFrom = from, EffectiveUntil = null };
+        var slot = Slot(Guid.NewGuid());
 
-        await Ticker(maintenance, emergency).RunTickAsync(CancellationToken.None);
+        Assert.False(new OperationalRestrictionOverlay([finite], Now.AddMilliseconds(-1), UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
+        Assert.True(new OperationalRestrictionOverlay([finite], Now, UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
+        Assert.True(new OperationalRestrictionOverlay([finite], until.UtcDateTime.AddMilliseconds(-1), UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
+        // Half-open [EffectiveFrom, EffectiveUntil): natural expiry at exact EffectiveUntil without ReleasedAt.
+        Assert.False(new OperationalRestrictionOverlay([finite], until.UtcDateTime, UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
 
-        Assert.Equal(1, maintenance.NotifyCalls);
-        Assert.Equal(1, emergency.ExpireDueCalls);
+        Assert.False(new OperationalRestrictionOverlay([openEnded], Now.AddMilliseconds(-1), UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
+        Assert.True(new OperationalRestrictionOverlay([openEnded], Now, UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
+        Assert.True(new OperationalRestrictionOverlay([openEnded], Now.AddDays(30), UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
+
+        var manuallyReleased = openEnded with { ReleasedAt = new DateTimeOffset(Now.AddMinutes(5)) };
+        Assert.False(new OperationalRestrictionOverlay([manuallyReleased], Now.AddMinutes(10), UnitParents).IsBlocked(slot.SlotId, BlockInZoneA));
     }
 
     [Fact]
-    public async Task Ticker_ContinuesWhenTheEmergencyStoreIsNotRegistered()
+    public void Overlay_PreservesOccupiedAdministrativeUnavailableAndUnknownStates_AndHandlesUnitCyclesSafely()
     {
-        var maintenance = new RecordingMaintenanceWindowStore();
+        var forcedMaintenance = new OperationalRestrictionOverlay(
+            [Restriction("FORCED_MAINTENANCE", "SITE")], Now, UnitParents);
 
-        // The expiry store is optional; its absence must not stop the maintenance boundary sweep.
-        await Ticker(maintenance, emergency: null).RunTickAsync(CancellationToken.None);
+        var occupied = Slot(Guid.NewGuid(), PhysicalState.OCCUPIED);
+        var occupiedApplied = forcedMaintenance.Apply(occupied, BlockInZoneA);
+        Assert.Equal(PhysicalState.OCCUPIED, occupiedApplied.PhysicalState);
+        Assert.False(occupiedApplied.IsBookable);
+        Assert.True(forcedMaintenance.IsBlocked(occupied.SlotId, BlockInZoneA));
 
-        Assert.Equal(1, maintenance.NotifyCalls);
+        // Administrative UNAVAILABLE must survive an overlapping FORCED_MAINTENANCE restriction.
+        var unavailable = Slot(Guid.NewGuid(), PhysicalState.UNAVAILABLE);
+        var unavailableApplied = forcedMaintenance.Apply(unavailable, BlockInZoneA);
+        Assert.Equal(PhysicalState.UNAVAILABLE, unavailableApplied.PhysicalState);
+        Assert.False(unavailableApplied.IsBookable);
+        Assert.True(forcedMaintenance.IsBlocked(unavailable.SlotId, BlockInZoneA));
+
+        var unknown = Slot(Guid.NewGuid(), PhysicalState.UNKNOWN);
+        var unknownApplied = forcedMaintenance.Apply(unknown, BlockInZoneA);
+        Assert.Equal(PhysicalState.UNKNOWN, unknownApplied.PhysicalState);
+        Assert.False(unknownApplied.IsBookable);
+
+        var cyclicA = Guid.NewGuid();
+        var cyclicB = Guid.NewGuid();
+        var cyclicParents = new Dictionary<Guid, Guid?> { [cyclicA] = cyclicB, [cyclicB] = cyclicA };
+        var cyclicOverlay = new OperationalRestrictionOverlay(
+            [Restriction("EMERGENCY", "UNIT", unitId: ZoneA)], Now, cyclicParents);
+        Assert.False(cyclicOverlay.IsBlocked(Guid.NewGuid(), cyclicA));
+    }
+
+    // --------------------------------------------------- ticker retirement & SQL contract
+
+    [Fact]
+    public void TickerRetirement_RemovesTickerTypeAndExpiryBoundaryInterfaceMethods()
+    {
+        Assert.Null(typeof(IEmergencyRestrictionStore).GetMethod("ExpireDueAsync"));
+        Assert.Null(typeof(IMaintenanceWindowStore).GetMethod("NotifyDueBoundariesAsync"));
+        Assert.Null(typeof(MassTransitFacilityCapacityRestrictionPublisher).Assembly
+            .GetType("SmartParking.FacilityService.Infrastructure.MaintenanceBoundaryTickerWorker"));
     }
 
     [Fact]
-    public async Task Ticker_StillExpiresWhenTheMaintenanceBoundaryThrows()
+    public void SlotEligibilitySql_IncludesStructuralEmergencyAndMaintenancePredicatesWithoutExcludingOccupied()
     {
-        var maintenance = new RecordingMaintenanceWindowStore(() => throw new InvalidOperationException("boundary down"));
-        var emergency = new FakeEmergencyRestrictionStore();
+        var sqlType = typeof(ReservationSlotReader).Assembly
+            .GetType("SmartParking.FacilityService.Persistence.SlotEligibilitySql", throwOnError: true)!;
+        var decision = (string)sqlType.GetField("Decision", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
 
-        // A transient failure in one sweep must not prevent the other from running on the same tick.
-        await Ticker(maintenance, emergency).RunTickAsync(CancellationToken.None);
-
-        Assert.Equal(1, maintenance.NotifyCalls);
-        Assert.Equal(1, emergency.ExpireDueCalls);
-    }
-
-    [Fact]
-    public async Task Ticker_SwallowsAnEmergencyExpiryFailure()
-    {
-        var maintenance = new RecordingMaintenanceWindowStore();
-        var emergency = new FakeEmergencyRestrictionStore
-        {
-            OnExpireDue = () => throw new InvalidOperationException("expiry down")
-        };
-
-        // A failing expiry sweep is logged, never rethrown out of the tick.
-        await Ticker(maintenance, emergency).RunTickAsync(CancellationToken.None);
-
-        Assert.Equal(1, maintenance.NotifyCalls);
-        Assert.Equal(1, emergency.ExpireDueCalls);
+        Assert.Contains("structure_emergency_restrictions", decision, StringComparison.Ordinal);
+        Assert.Contains("structure_maintenance_windows", decision, StringComparison.Ordinal);
+        Assert.Contains("r.released_at IS NULL", decision, StringComparison.Ordinal);
+        Assert.Contains("r.effective_from<=@start", decision, StringComparison.Ordinal);
+        Assert.Contains("r.effective_until>@start", decision, StringComparison.Ordinal);
+        Assert.Contains("r.effective_from<@end", decision, StringComparison.Ordinal);
+        Assert.Contains("r.effective_until IS NULL", decision, StringComparison.Ordinal);
+        Assert.Contains("ancestors", decision, StringComparison.Ordinal);
+        Assert.DoesNotContain("OCCUPIED", decision, StringComparison.Ordinal);
     }
 
     // -------------------------------------------------------------- helpers
@@ -429,51 +460,6 @@ public sealed class EmergencyRestrictionTests
         return (context.Response.StatusCode, document.RootElement.GetProperty("code").GetString());
     }
 
-    private static MaintenanceBoundaryTickerWorker Ticker(
-        IMaintenanceWindowStore maintenance, IEmergencyRestrictionStore? emergency)
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(maintenance);
-        if (emergency is not null) services.AddSingleton(emergency);
-        var provider = services.BuildServiceProvider();
-        return new MaintenanceBoundaryTickerWorker(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<MaintenanceBoundaryTickerWorker>.Instance);
-    }
-
-    private sealed class RecordingMaintenanceWindowStore : IMaintenanceWindowStore
-    {
-        private readonly Func<Task>? _onNotify;
-
-        public RecordingMaintenanceWindowStore(Func<Task>? onNotify = null) => _onNotify = onNotify;
-
-        public int NotifyCalls { get; private set; }
-
-        public async Task<int> NotifyDueBoundariesAsync(DateTime now, CancellationToken ct)
-        {
-            NotifyCalls++;
-            if (_onNotify is not null) await _onNotify();
-            return 0;
-        }
-
-        public Task<IReadOnlyList<MaintenanceWindow>> ListAsync(OwnerScope owner, Guid siteId, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<MaintenanceWindow?> GetByIdAsync(OwnerScope owner, Guid siteId, Guid windowId, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task<MaintenanceWindow> CreateAsync(OwnerScope owner, Guid siteId, DateTime start, DateTime end,
-            string reason, CancellationToken ct, Guid? unitId = null, Guid? slotId = null)
-            => throw new NotSupportedException();
-
-        public Task<MaintenanceWindow> ExtendAsync(OwnerScope owner, Guid siteId, Guid windowId, DateTime newEnd,
-            CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public Task CancelAsync(OwnerScope owner, Guid siteId, Guid windowId, CancellationToken ct)
-            => throw new NotSupportedException();
-    }
-
     private sealed class FakeEmergencyRestrictionStore : IEmergencyRestrictionStore
     {
         public EmergencyRestriction? Created { get; init; }
@@ -502,15 +488,6 @@ public sealed class EmergencyRestrictionTests
         {
             LastReleasedId = restrictionId;
             return Task.FromResult(Released);
-        }
-
-        public int ExpireDueCalls { get; private set; }
-        public Func<Task<int>>? OnExpireDue { get; init; }
-
-        public Task<int> ExpireDueAsync(DateTimeOffset now, CancellationToken ct)
-        {
-            ExpireDueCalls++;
-            return OnExpireDue?.Invoke() ?? Task.FromResult(0);
         }
     }
 

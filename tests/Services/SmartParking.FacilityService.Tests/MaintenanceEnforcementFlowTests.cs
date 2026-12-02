@@ -1,4 +1,5 @@
 using MassTransit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -121,19 +122,34 @@ public sealed class MaintenanceEnforcementFlowTests
     }
 
     [Fact]
-    public async Task BoundaryTicker_NotifiesStoreForDueTransitions()
+    public void MaintenanceWindowState_EvaluatesHalfOpenUtcBoundaries_WithoutTicker()
     {
-        var store = new FakeWindowStore();
-        var services = new ServiceCollection();
-        services.AddSingleton<IMaintenanceWindowStore>(store);
-        await using var provider = services.BuildServiceProvider();
-        var ticker = new MaintenanceBoundaryTickerWorker(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<MaintenanceBoundaryTickerWorker>.Instance);
+        var start = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 12, 1, 11, 0, 0, DateTimeKind.Utc);
+        var window = ExistingWindow(start, end);
 
-        await ticker.RunTickAsync(CancellationToken.None);
+        Assert.False(MaintenanceWindowState.Covers(window, start.AddTicks(-1)));
+        Assert.True(MaintenanceWindowState.Covers(window, start));
+        Assert.True(MaintenanceWindowState.Covers(window, end.AddTicks(-1)));
+        Assert.False(MaintenanceWindowState.Covers(window, end));
+        Assert.False(MaintenanceWindowState.Covers(window with { CancelledAt = start }, start.AddMinutes(10)));
 
-        Assert.Equal(1, store.NotifyBoundariesCalls);
+        Assert.Equal(MaintenanceWindowState.Scheduled, MaintenanceWindowState.Derive([window], "ACTIVE", start.AddSeconds(-1)));
+        Assert.Equal(MaintenanceWindowState.Maintenance, MaintenanceWindowState.Derive([window], "ACTIVE", start));
+        Assert.Equal(MaintenanceWindowState.Maintenance, MaintenanceWindowState.Derive([window], "ACTIVE", end.AddSeconds(-1)));
+        Assert.Equal(MaintenanceWindowState.Active, MaintenanceWindowState.Derive([window], "ACTIVE", end));
+    }
+
+    [Fact]
+    public void MaintenanceWindowRules_Extend_RejectsExactEndBoundary()
+    {
+        var start = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 12, 1, 11, 0, 0, DateTimeKind.Utc);
+
+        var error = Assert.Throws<StructureException>(() =>
+            MaintenanceWindowRules.Extend(start, end, null, end.AddHours(1), end));
+
+        Assert.Equal("STRUCTURE_IN_USE", error.Code);
     }
 
     [Fact]
@@ -203,19 +219,25 @@ public sealed class MaintenanceEnforcementFlowTests
     }
 
     [Fact]
-    public async Task FacilityMessaging_RegistersNoOpPublisherWhenOutboxDisabled_AndMassTransitPublisherWhenEnabled()
+    public async Task FacilityMessaging_RegistersRequiredMassTransitPublishersWhenLayoutOutboxDisabled()
     {
         var disabledServices = new ServiceCollection();
+        disabledServices.AddLogging();
+        disabledServices.AddDbContext<ParkingDbContext>(options =>
+            options.UseNpgsql("Host=localhost;Port=1;Database=unused;Username=unused;Password=unused"));
         disabledServices.AddFacilityMessaging(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Messaging:LayoutOutboxEnabled"] = "false" })
             .Build());
         await using (var disabledProvider = disabledServices.BuildServiceProvider())
         {
-            var publisher = disabledProvider.GetRequiredService<IFacilityMaintenancePublisher>();
-            Assert.IsType<NoOpFacilityMaintenancePublisher>(publisher);
-            await publisher.StageChangedAsync(new FacilityMaintenanceChangedV1(
-                Guid.Empty, 1, Guid.Empty, 0, DateTimeOffset.UtcNow, Guid.Empty, Guid.Empty,
-                "UPSERTED", "SCHEDULED", "SITE", null, [], [], DateTimeOffset.UtcNow, null, "NoOp"));
+            Assert.IsType<MassTransitFacilityMaintenancePublisher>(
+                disabledProvider.GetRequiredService<IFacilityMaintenancePublisher>());
+            Assert.IsType<MassTransitFacilityCapacityRestrictionPublisher>(
+                disabledProvider.GetRequiredService<IFacilityCapacityRestrictionPublisher>());
+            Assert.IsType<MassTransitFacilityStructurePublisher>(
+                disabledProvider.GetRequiredService<IFacilityStructurePublisher>());
+            Assert.IsType<NoOpLayoutInvalidationPublisher>(
+                disabledProvider.GetRequiredService<ILayoutInvalidationPublisher>());
         }
 
         var enabledServices = new ServiceCollection();
@@ -230,7 +252,14 @@ public sealed class MaintenanceEnforcementFlowTests
         Assert.Contains(enabledServices, d =>
             d.ServiceType == typeof(IFacilityMaintenancePublisher) &&
             d.ImplementationType == typeof(MassTransitFacilityMaintenancePublisher));
+        Assert.Contains(enabledServices, d =>
+            d.ServiceType == typeof(IFacilityStructurePublisher) &&
+            d.ImplementationType == typeof(MassTransitFacilityStructurePublisher));
+        Assert.Contains(enabledServices, d =>
+            d.ServiceType == typeof(ILayoutInvalidationPublisher) &&
+            d.ImplementationType == typeof(MassTransitLayoutInvalidationPublisher));
         Assert.Equal("smartpark.facility.maintenance-changed.v1", FacilityMaintenanceTopology.ChangedExchangeName);
+        Assert.Equal("smartpark.facility.structure-changed.v1", FacilityStructureTopology.ChangedExchangeName);
     }
 
     // --- Fakes --------------------------------------------------------------------------------
@@ -252,7 +281,6 @@ public sealed class MaintenanceEnforcementFlowTests
         public int CreateCalls { get; private set; }
         public int ExtendCalls { get; private set; }
         public int CancelCalls { get; private set; }
-        public int NotifyBoundariesCalls { get; private set; }
         public StructureException? ThrowOnCancel { get; set; }
 
         public void Seed(MaintenanceWindow window) => Current = window;
@@ -295,12 +323,6 @@ public sealed class MaintenanceEnforcementFlowTests
             if (Current is not null)
                 Current = Current with { CancelledAt = DateTime.UtcNow, Revision = Current.Revision + 1 };
             return Task.CompletedTask;
-        }
-
-        public Task<int> NotifyDueBoundariesAsync(DateTime now, CancellationToken ct)
-        {
-            NotifyBoundariesCalls++;
-            return Task.FromResult(0);
         }
     }
 }

@@ -29,8 +29,4 @@ public interface IEmergencyRestrictionStore
         Guid actorId,
         string actorRole,
         CancellationToken ct);
-
-    // Closes every restriction whose `effective_until` has passed, restores the bays it closed and
-    // stages the release event, so a timed closure never lingers in physical state after it expires.
-    Task<int> ExpireDueAsync(DateTimeOffset now, CancellationToken ct);
 }
