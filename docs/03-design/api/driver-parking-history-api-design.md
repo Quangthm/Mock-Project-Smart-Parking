@@ -2,89 +2,157 @@
 
 | Metadata | Value |
 | --- | --- |
-| Status | APPROVED / IMPLEMENTED |
-| Contract version / date | 1.0 / 2026-11-12 |
-| Owning service / author | OperationService / SmartPark Team |
-| Jira design / implementation / verification | SPARK-217 / SPARK-218 / SPARK-220 / SPARK-241 |
-| Requirements baseline | SRS v1.1 (FR-GATE-08, BR-GATE-02, BR-GATE-03, BR-GATE-04, BR-PAY-05, BR-PAY-06, M-04, UC-GATE-02) |
-| Implementation | In Progress |
+| Status | IMPLEMENTED |
+| Contract version / date | 2.0 / 2026-12-02 |
+| Owning services | UserService (Driver access, registration facts, pagination); OperationService (session matching) |
+| Jira | SPARK-241 |
+| Implementation status | Source implemented; focused automated verification described below |
 
 ## Overview
 
-Provides authenticated Drivers access to their authoritative parking sessions (both active and completed) sourced directly from `OperationService`.
+Driver history is composed server-side. The Driver frontend sends the Driver JWT and search options to UserService. UserService authenticates the Driver, resolves the current trusted AccountId, validates selected vehicles against that Account, reads authoritative registration periods, and makes one authenticated request to OperationService. OperationService matches sessions and returns unpaginated, Driver-safe rows. UserService sorts and paginates the result.
 
-| Traceability | Reference |
-| --- | --- |
-| Applicable FR / BR / UC / US | FR-GATE-08, BR-GATE-02, BR-GATE-03, BR-GATE-04, BR-PAY-05, BR-PAY-06, M-04, UC-GATE-02, US-D04 |
-| Permission / service ownership | OperationService / Driver Role (`account_id` claim) |
-| Approved decisions | Strict adherence to SmartPark Coding Skill: `[Authorize]`, fail-closed actor claim extraction without spoofable headers, repository separation with `IParkingSessionRepository`. |
+## Public UserService API
 
-## API Specification
-
-### Endpoint: GET /api/parking-sessions/my-history
+### `POST /api/me/parking-sessions/search`
 
 | Item | Contract |
 | --- | --- |
-| Method / URL | `GET /api/parking-sessions/my-history` |
-| Availability | Implemented in Sprint 3 |
-| Authentication | Bearer JWT (Driver account) |
-| Freshness / invocation origin | TOKEN / REQUEST |
-| Permission / account state | Authenticated Driver (`AccountId` matching token claims: `account_id` or `NameIdentifier`) |
-| Resource scope | Own account sessions |
-| Content type | `application/json` |
-| Headers | `Authorization: Bearer <token>` |
+| Authentication | Driver Bearer JWT; route requires the `driver` role |
+| Account scope | Resolved from the authenticated actor and current account authorization. `accountId` is not accepted from the request body. |
+| Request content type | `application/json` |
+| Pagination owner | UserService |
 
-#### Query Parameters
+#### Request
 
-| Field | Location | Type / format | Required / nullable | Constraints and meaning | Example |
-| --- | --- | --- | --- | --- | --- |
-| `status` | query | string | Optional / null allowed | Filter by session status: `ALL`, `ACTIVE`, `COMPLETED` (default: `ALL`) | `ACTIVE` |
-| `limit` | query | integer | Optional | Max items to return (1-100, default 50) | `20` |
-
-#### Request Sample
-
-```http
-GET /api/parking-sessions/my-history?status=ALL HTTP/1.1
-Host: localhost:5055
-Authorization: Bearer eyJhbGciOi...
-Accept: application/json
+```json
+{
+  "vehicleIds": ["60000000-0000-0000-0000-000000000001"],
+  "status": "ALL",
+  "page": 1,
+  "pageSize": 20
+}
 ```
 
-#### Response Sample (200 OK)
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `vehicleIds` | array of UUIDs or `null` | Omitted/null includes all applicable registration periods owned by the authenticated Account. An explicit selection must contain only vehicles owned by that Account. An empty array selects no vehicle-derived periods but still permits independently Account-owned reservation history. |
+| `status` | string or `null` | `ALL` (default), `ACTIVE`, `COMPLETED`, `PARKING`, or `PENDING_PAYMENT`. |
+| `page` | integer | 1-based page number; default `1`. Must be at least `1`. |
+| `pageSize` | integer | Default `20`; range `1`–`100`. |
+
+UserService rejects unavailable/foreign selected VehicleIds without returning ownership details. It rejects ambiguous history when a registration period overlaps another Account's period for the same canonical plate; this identity check is global by canonical plate and is not bypassed by a vehicle-category discrepancy. Intervals use strict half-open boundaries: a session entry must be later than `registeredAt` and earlier than `removedAt`, when present. Non-overlapping historical periods remain eligible.
+
+#### Success response
 
 ```json
 {
   "success": true,
-  "data": [
+  "data": {
+    "items": [
+      {
+        "id": "50000000-0000-0000-0000-000000000001",
+        "reservationId": null,
+        "siteId": "30000000-0000-0000-0000-000000000001",
+        "plate": "51A12345",
+        "vehicleType": "CAR",
+        "classification": "WALK_IN",
+        "entryTime": "2026-11-09T08:30:00Z",
+        "exitTime": null,
+        "status": "ACTIVE",
+        "duration": null
+      }
+    ],
+    "page": 1,
+    "pageSize": 20,
+    "totalCount": 1,
+    "hasMore": false
+  }
+}
+```
+
+The public item does not include AccountId, tenant identifiers, images, slot details, or other internal persistence fields.
+
+#### Errors
+
+Errors use the UserService error envelope. Relevant outcomes include:
+
+- `401` for missing/invalid Driver authentication.
+- `400` for invalid page, page size, status, or excessive vehicle selection.
+- `404` when a selected VehicleId is not available to the authenticated Account.
+- `409` for invalid/ambiguous registration history or excessive available history periods.
+- `502`/`503` when OperationService is unavailable or returns an invalid/failing response; dependency failure is not returned as empty history.
+
+## Protected internal OperationService API
+
+### `POST /internal/parking-sessions/history:read`
+
+This endpoint is called only by UserService. It requires the dedicated service-JWT authentication policy, not the legacy shared service key.
+
+#### Request
+
+```json
+{
+  "accountId": "10000000-0000-0000-0000-000000000001",
+  "status": "ALL",
+  "vehicles": [
     {
-      "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-      "reservationId": "7b895f64-5717-4562-b3fc-2c963f66afa7",
-      "tenantId": "0a895f64-5717-4562-b3fc-2c963f66afa5",
-      "siteId": "9c895f64-5717-4562-b3fc-2c963f66afa8",
-      "accessItemId": null,
-      "accountId": "2b895f64-5717-4562-b3fc-2c963f66afa4",
-      "currentSlotId": "1a895f64-5717-4562-b3fc-2c963f66afa9",
-      "slotNumber": null,
-      "originalPlate": "51A-123.45",
-      "normalizedPlate": "51A12345",
+      "vehicleId": "60000000-0000-0000-0000-000000000001",
+      "canonicalPlate": "51A12345",
       "vehicleType": "CAR",
-      "ticketReference": "TKT-20261109-001",
-      "entryTime": "2026-11-09T08:30:00Z",
-      "entryImageUrl": "https://storage.smartpark.vn/evidence/entry-001.jpg",
-      "exitTime": null,
-      "exitImageUrl": null,
-      "status": "ACTIVE",
-      "version": 1,
-      "createdAt": "2026-11-09T08:30:00Z",
-      "locationScannedAt": null
+      "registeredAt": "2025-01-02T03:04:05Z",
+      "removedAt": null
     }
   ]
 }
 ```
 
-#### Validation and Error Responses
+`accountId` and vehicle registration facts are authoritative UserService values. The internal endpoint returns a raw JSON array of matching session rows; it does not paginate.
 
-* `401 Unauthorized`: Missing or invalid Bearer token / missing account claim.
-* `400 Bad Request`: Validation failure (e.g. limit out of range).
-* `500 Internal Server Error`: Transient database/service failure.
+#### Matching and precedence
 
+1. Reservation-linked sessions are matched through an authoritative reservation whose AccountId, TenantId, and SiteId agree with the session. A contradictory non-null session AccountId is excluded. Reservation ownership takes precedence; reservation sessions do not need a vehicle registration match.
+2. Vehicle-derived walk-in sessions must have no ReservationId and no AccountId, and must match the registration period's canonical plate and vehicle type. The entry timestamp must be strictly inside the registration period.
+3. Session IDs are deduplicated and results are ordered newest first. OperationService enforces a 5,000-candidate ceiling by failing explicitly if more candidates exist; it does not silently truncate.
+
+The internal response contains only the fields needed by UserService to construct Driver history items: parking-session ID, site ID, recorded plate, vehicle type, classification, reservation ID, entry/exit timestamps, and status.
+
+## Service authentication and configuration
+
+The UserService token is signed with RS256 and a private RSA key of at least 2048 bits. OperationService validates the signature, issuer, audience, lifetime, and permission on the dedicated scheme:
+
+| Claim/configuration | Required value |
+| --- | --- |
+| Issuer | `SmartParking.UserService` |
+| Audience | `SmartParking.OperationService` |
+| `sub` | `SmartParking.UserService` |
+| `sender` | `SmartParking.UserService` |
+| `permission` | `parking-sessions:history:read` |
+| Lifetime | 1 minute (issuer); 5-second validation clock skew |
+| Algorithm | `RS256` |
+
+Both services require `ParkingHistoryIntegration:Enabled=true`. UserService requires either `ParkingHistoryIntegration:UserServicePrivateKeyPem` or `ParkingHistoryIntegration:UserServicePrivateKeyPath`, and uses `Services:Reservation` as the OperationService base URL. OperationService requires either `ParkingHistoryIntegration:UserServicePublicKeyPem` or `ParkingHistoryIntegration:UserServicePublicKeyPath`. The normal service-key configuration remains required by the hosts for other internal operations, but the history endpoint does not accept that key as authorization.
+
+Environment variable examples (use mounted key files or secret stores; placeholders below are not credentials):
+
+```text
+ParkingHistoryIntegration__Enabled=true
+ParkingHistoryIntegration__UserServicePrivateKeyPath=<mounted-user-service-private-key>
+Services__Reservation=http://operation-service:8080/
+Services__Key=<existing-shared-service-key>
+```
+
+```text
+ParkingHistoryIntegration__Enabled=true
+ParkingHistoryIntegration__UserServicePublicKeyPath=<mounted-user-service-public-key>
+Services__Key=<existing-shared-service-key>
+```
+
+Do not put deployment private keys or actual service credentials in source control.
+
+## Limits and verification status
+
+- UserService permits at most 100 selected vehicles and rejects more than 100 available registration periods; persistence reads at most 101 to detect overflow.
+- OperationService returns all matches up to its explicit 5,000-candidate ceiling and fails when that ceiling is exceeded.
+- Focused automated tests cover UserService ownership/orchestration/pagination/dependency behavior and the OperationService authentication pipeline. These tests use fakes or an in-memory HTTP pipeline.
+- No real PostgreSQL, Docker, RabbitMQ, shared application stack, or live cross-service deployment was exercised. Database-provider translation of the overlap query and deployment key provisioning remain acceptance prerequisites.

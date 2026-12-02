@@ -5,4 +5,5 @@ public sealed record VehicleRegistrationPeriodEvidence(
     string CanonicalPlate,
     string VehicleType,
     DateTimeOffset RegisteredAt,
-    DateTimeOffset? RemovedAt);
+    DateTimeOffset? RemovedAt,
+    bool HasContradictoryOwnership);

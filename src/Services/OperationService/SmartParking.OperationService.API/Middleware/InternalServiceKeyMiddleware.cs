@@ -8,9 +8,15 @@ public sealed class InternalServiceKeyMiddleware(RequestDelegate next, IConfigur
 {
     public async Task InvokeAsync(HttpContext context)
     {
+        var userServiceParkingHistoryRequest =
+            HttpMethods.IsPost(context.Request.Method) &&
+            string.Equals(
+                context.Request.Path.Value,
+                "/internal/parking-sessions/history:read",
+                StringComparison.OrdinalIgnoreCase);
         if (context.Request.Path.StartsWithSegments("/internal") &&
             !context.Request.Path.StartsWithSegments("/internal/pass-plans") &&
-            !context.Request.Path.StartsWithSegments("/internal/parking-sessions") &&
+            !userServiceParkingHistoryRequest &&
             !ResourceAvailabilityEndpoint.IsCanonical(context))
         {
             var key = configuration["Services:Key"]

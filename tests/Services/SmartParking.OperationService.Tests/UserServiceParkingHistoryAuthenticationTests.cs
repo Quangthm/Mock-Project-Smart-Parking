@@ -43,6 +43,7 @@ public sealed class UserServiceParkingHistoryAuthenticationTests
         {
             endpoints.MapPost("/internal/parking-sessions/history:read", () => Results.Ok())
                 .RequireAuthorization(UserServiceParkingHistoryAuthentication.Scheme);
+            endpoints.MapPost("/internal/parking-sessions/unrelated", () => Results.Ok());
         });
         await app.StartAsync();
         using var client = app.GetTestClient();
@@ -68,6 +69,17 @@ public sealed class UserServiceParkingHistoryAuthenticationTests
         using var sharedKeyOnly = new HttpRequestMessage(HttpMethod.Post, "/internal/parking-sessions/history:read");
         sharedKeyOnly.Headers.Add("X-Service-Key", "shared-service-key-must-not-authorize-history");
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(sharedKeyOnly)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsync("/internal/parking-sessions/unrelated", null)).StatusCode);
+
+        using var legacyKeySibling = new HttpRequestMessage(
+            HttpMethod.Post, "/internal/parking-sessions/unrelated");
+        legacyKeySibling.Headers.Add("X-Service-Key", "shared-service-key-must-not-authorize-history");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(legacyKeySibling)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.GetAsync("/internal/parking-sessions/history:read")).StatusCode);
     }
 
     private static string CreateToken(

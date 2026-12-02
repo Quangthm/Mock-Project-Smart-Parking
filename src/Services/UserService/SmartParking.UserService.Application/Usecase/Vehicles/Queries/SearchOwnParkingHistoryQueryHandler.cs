@@ -36,6 +36,7 @@ public sealed class SearchOwnParkingHistoryQueryHandler(
             var available = await vehicles.ReadParkingHistoryPeriodsAsync(accountId, null, ct);
             if (available.Count > 100)
                 throw new AuthException("VEHICLE_HISTORY_LIMIT", "Too many registration periods are available.", 409);
+            RejectContradictoryOwnership(available);
             periods = available
                 .Select(ValidatePeriod)
                 .ToArray();
@@ -48,6 +49,7 @@ public sealed class SearchOwnParkingHistoryQueryHandler(
             var available = await vehicles.ReadParkingHistoryPeriodsAsync(accountId, selected, ct);
             if (available.Count != selected.Length)
                 throw new AuthException("VEHICLE_SELECTION", "A selected vehicle is not available to this account.", 404);
+            RejectContradictoryOwnership(available);
             periods = available
                 .Select(ValidatePeriod)
                 .ToArray();
@@ -62,9 +64,11 @@ public sealed class SearchOwnParkingHistoryQueryHandler(
             .ThenByDescending(s => s.ParkingSessionId)
             .ToArray();
         var total = sorted.Length;
-        var items = sorted
-            .Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize)
+        var offset = ((long)request.Page - 1) * request.PageSize;
+        var pageSessions = offset >= total
+            ? Array.Empty<OperationsParkingSession>()
+            : sorted.Skip((int)offset).Take(request.PageSize);
+        var items = pageSessions
             .Select(s => new DriverParkingHistoryItem(
                 s.ParkingSessionId,
                 s.ReservationId,
@@ -83,7 +87,15 @@ public sealed class SearchOwnParkingHistoryQueryHandler(
             request.Page,
             request.PageSize,
             total,
-            (request.Page - 1) * request.PageSize + items.Length < total);
+            offset + items.Length < total);
+    }
+
+    private static void RejectContradictoryOwnership(
+        IReadOnlyList<VehicleRegistrationPeriodEvidence> periods)
+    {
+        if (periods.Any(period => period.HasContradictoryOwnership))
+            throw new AuthException("VEHICLE_HISTORY_AMBIGUOUS",
+                "Registration history cannot be safely attributed.", 409);
     }
 
     private static OperationsRegistrationPeriod ValidatePeriod(VehicleRegistrationPeriodEvidence period)

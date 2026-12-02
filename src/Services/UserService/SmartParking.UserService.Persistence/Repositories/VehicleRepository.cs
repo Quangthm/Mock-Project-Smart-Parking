@@ -71,7 +71,13 @@ public sealed class VehicleRepository(AppDbContext db) : IVehicleRepository
                 v.CanonicalPlate,
                 v.VehicleType,
                 v.CreatedAt,
-                v.DeletedAt))
+                v.DeletedAt,
+                db.RegisteredVehicles.Any(other =>
+                    other.AccountId != null &&
+                    other.AccountId != accountId &&
+                    other.CanonicalPlate == v.CanonicalPlate &&
+                    (!v.DeletedAt.HasValue || other.CreatedAt < v.DeletedAt.Value) &&
+                    (!other.DeletedAt.HasValue || v.CreatedAt < other.DeletedAt.Value))))
             .ToArrayAsync(ct);
     }
 
