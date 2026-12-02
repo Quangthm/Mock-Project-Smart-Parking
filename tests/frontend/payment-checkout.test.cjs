@@ -78,7 +78,10 @@ function checkoutView(paymentApi, props, env = { DEV: false }) {
     '../../../assets/payment-qr.png': { default: '' },
     './payment-checkout.css': {},
   };
-  const context = { exports: {}, env, Error, URLSearchParams, window: { location: { search: '?orderId=' + orderId }, setInterval() {} },
+  const redirects = [];
+  const context = { exports: {}, env, Error, URLSearchParams, window: { location: {
+    search: '?orderId=' + orderId, assign: url => redirects.push(url),
+  }, setInterval() {} },
     require: name => imports[name] };
   vm.runInNewContext(script, context);
   function flatten(node) {
@@ -86,12 +89,14 @@ function checkoutView(paymentApi, props, env = { DEV: false }) {
     if (!node || typeof node !== 'object') return [];
     return [node, ...flatten(node.props?.children)];
   }
-  return () => {
+  const render = () => {
     index = 0;
     const tree = context.exports.PaymentCheckout(props);
     effects.splice(0).forEach(effect => effect());
     return flatten(tree);
   };
+  render.redirects = redirects;
+  return render;
 }
 
 test('Driver QR still generates automatically and ByPass works after success or gateway failure', async () => {
@@ -162,6 +167,43 @@ test('reservation generates QR once, standalone and expired orders do not auto-s
   checkoutView(payment, {})();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, [[orderId, transactionId]]);
+});
+
+test('pass checkout redirects to payOS for new and idempotently reused checkouts without rendering QR', async () => {
+  const expiresAt = '2099-01-01T00:00:00Z';
+  const link = {
+    paymentTransactionId: transactionId,
+    checkoutUrl: 'https://pay.payos.vn/web/real-link',
+    qrCode: 'QR',
+    amount: 25000,
+    expiresAt,
+  };
+  const props = {
+    showMethodPicker: false,
+    paymentOrderId: orderId,
+    holdExpiresAt: expiresAt,
+    redirectToPayOs: true,
+    allowDemoPay: false,
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+
+  for (const reuse of [false, true]) {
+    const calls = [];
+    const render = checkoutView({
+      rememberedCheckout: () => reuse ? link : null,
+      checkout: async (...args) => { calls.push(args); return link; },
+      status: async () => ({ orderId, status: 'PENDING' }),
+    }, props, { DEV: true });
+    render();
+    await flush();
+
+    assert.deepEqual(render.redirects, [link.checkoutUrl]);
+    assert.equal(calls.length, reuse ? 0 : 1);
+    assert.equal(render().some(node => node.type === 'qr-svg'), false);
+    assert.equal(render().some(node => node.type === 'button' &&
+      Array.isArray(node.props.children) && node.props.children.includes('ByPass')), false);
+    assert.ok(render().some(node => node.props?.role === 'status' && node.props.children === 'Opening secure payOS checkout…'));
+  }
 });
 
 test('a failed QR request is retried only on explicit submit', async () => {
