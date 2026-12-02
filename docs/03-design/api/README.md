@@ -30,6 +30,15 @@ All new API endpoint specifications and refactors must follow the standard templ
 | Driver Payment History & Server-Side PDF Invoices | [driver-payment-history-and-pdf-invoice-api-design.md](driver-payment-history-and-pdf-invoice-api-design.md) | PaymentService |
 | Admin Audit Search & Inspection (`SPARK-338`) | [admin-audit-search-api-design.md](admin-audit-search-api-design.md) | NotificationAuditService |
 | Monthly & Yearly Parking Products (Configuration & Handoff Contract — SPARK-331) | [monthly-yearly-parking-products-api-design.md](monthly-yearly-parking-products-api-design.md) | OperationService (plan & entitlement) + PaymentService (financial terms & refunds) |
+| Owner Site Retail Parking Tariffs (Read, Upsert & Revision History) | [owner-site-retail-tariffs-api-design.md](owner-site-retail-tariffs-api-design.md) | PaymentService |
 
 > **Machine-Readable Specifications:** The OpenAPI 3.1 contract for the 3D Digital Twin subsystem is located at [3d-digital-twin-openapi.yaml](3d-digital-twin-openapi.yaml).
 > **Task-Specific History:** Historical task split specs (SPARK-228, SPARK-244) are preserved in [../../archive/api/](../../archive/api/README.md).
+
+## Availability reads
+
+| Caller → receiver | Purpose and exact contract |
+|---|---|
+| Public client → Operations | Anonymous site/category aggregate, current or paired interval. [Parking search by release](SPARK-272-parking-search.md) |
+| Facility → Operations | Authorized CAR site evaluation with independent visible observations. Default-disabled. [Private resource availability](SPARK-272-resource-availability.md) |
+| Operations → Facility | Structural candidate retrieval for public search. [Private Facility evidence](SPARK-272-parking-search.md#private-facility-evidence) |

@@ -55,6 +55,7 @@ public static class PersistenceDependencyInjection
 
         services.AddScoped<Application.Reservations.IReviewedTariffRepository, ReviewedTariffRepository>();
         services.AddScoped<IParkingTariffPort, TariffPersistenceAdapter>();
+        services.AddScoped<ISiteTariffRepository, SiteTariffRepository>();
         services.AddScoped<Application.IDiscoveryPriceSource, DiscoveryPriceSource>();
         services.AddScoped<IPaymentOrderRepository, PaymentOrderRepository>();
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();
@@ -67,6 +68,9 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IPassRevenueRepository, PassRevenueRepository>();
         services.AddScoped<IEventPublisher, OutboxEventPublisher>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IPaymentIntegrationHistoryRepository, PaymentIntegrationHistoryRepository>();
+        services.AddScoped<ICheckoutBindingRepository, CheckoutBindingRepository>();
+        services.AddScoped<Application.Integrations.ICheckoutBindingInventoryRepository, CheckoutBindingInventoryRepository>();
 
         return services;
     }

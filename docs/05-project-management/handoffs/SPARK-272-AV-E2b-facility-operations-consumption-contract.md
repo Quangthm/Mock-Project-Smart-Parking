@@ -2,11 +2,71 @@
 
 # AV-E2b | Facility consumption of Operations resource availability
 
-29 November 2026 · Decision owner: Operations technical lead · Reviewers: Facility/3D, frontend, service identity and QA owners.
+**Current handoff · 1 December 2026.** The linked Facility handoff covers the candidate response for .2b and the separate AV-22 private Operator read. AV-30.1 adds one bounded current evaluation after Operations commits reconciliation or processes a no-op, followed by supported scoped invalidation. An advisory failure preserves committed business effects. Implementation and activation each require their own gate. The supplied 30 November amendment and its historical trace follow. [Facility handoff](SPARK-244-PR105-Facility-3D-Architecture-Handoff.md) · [Normative v0.10, §§1–9](../decision-log/SPARK-272-Architecture-Decisions-v0.10.md)
+
+29 November 2026 · amended 30 November 2026 · Decision owner: Operations technical lead · Reviewers: Facility/3D, frontend, service identity and QA owners.
 
 **Lead amendment, 29 November 2026.** Facility commits authorized changes and their required facts locally. Operations reconciles affected entitlements asynchronously. The [decision, source trace and migration](#lead-amendment-on-facility-authority) supersede the earlier R01, R04 and R05 recommendations. The [ten work packages](#jira-ready-work-packages) separate lifecycle migration from the approved availability read.
 
+## 0. Lead amendment — 30 November 2026 (binding; design only)
+
+**Status: approved direction; revised wire schema, writer-removal plan and implementation not yet authorized.** This amendment takes precedence over conflicting requirements in §§1–15 below. Those sections retain the 29 November source trace, examples and prior review evidence; they are not a second implementation specification. In particular the previous physical manifest and its equality/age checks are superseded, not an alternative mode. The approved D05 Option B, independent reservation workflow, authorization/privacy, named CAR-first scope, exclusive categories, AV-D1 evidence gate, AV-D2 deferral and no-polling rule remain binding.
+
+### 0.1 Authority and dependency direction (U04, lead clarification)
+
+| Domain | Authority and direction |
+|---|---|
+| Registered infrastructure, category, mapping, backup designation, structural eligibility, maintenance/emergency restrictions | Facility owns the change; commit authorized local change and required durable fact atomically. Operations consumes and reconciles affected commitments under its own guards. Facility never awaits Operations acceptance, allocation recovery or financial disposition. |
+| Recorded vehicle presence, actual parking location, movement, verified departure, parking sessions and operational allocation | Operations owns operational writes and facts. Facility and frontend consume/project Operations results; neither acts as an independent occupancy authority or recomputes G/W/B. No projection acknowledgement is required for an Operations occupancy commit. |
+| Reservation and commercial allocation | Operations owns the guarded workflow. Facility remains the source of infrastructure eligibility; preserve the approved SPARK-273 one-time broker eligibility check and independent reservation entry point. |
+| Financial disposition | Payment owns execution; preserve genuine settlement evidence and idempotence. |
+
+Do not reinstate a Facility-owned duplicate occupancy snapshot, two-source occupied-ID equality, Facility acceptance tokens, Operations hierarchy replica (withdrawn SPARK-273 D09), or cross-service acquire/release handshake. A Facility structural inventory read for discovery or a revision-bound model manifest for composition is not an occupancy snapshot and does not give Facility ownership of vehicle presence. One read-only Operations calculation per explicit authorized Facility layout evaluation remains approved; public discovery and reservation remain Operations entry points. Operations evaluates its own committed session/location/exit facts in a local bounded read-only snapshot. Facility/FE show independent restriction and operational status dimensions, with registered SlotId joins and appropriate privacy. Signals are invalidations, not authority or a requirement to persist calculated counts. Do not introduce a new persistent availability/occupancy projection merely to deliver this read.
+
+**Inspection/removal candidate, not approved deletion:** source at `ad9add9a12f155eeda0bab9dbadb3c7a62456e38` shows `ScanParkingSessionCommandHandler` calling `GateSlotOccupancy.ClaimAsync`, which checks Operations physical availability then calls `IOperatorGateSlotClaims.ClaimAvailableAsync` before Operations records the slot scan. Facility `OperatorGateSlotRepository` writes `physical_state='OCCUPIED'` and can release it independently. `OccupancyProjectionRepository` also applies Operations occupancy events to Facility slots. Inspect all scan, movement, check-in, checkout/departure, compensation/lease, gate-claim/release, event/outbox, override and backup callers, DI, SQL, constraints, API and UI uses. Plan retirement of unnecessary synchronous Facility occupancy claims, releases, leases, tokens, handlers and registrations once Operations-local replacements prove site/vehicle/slot concurrency, tenant/category/registered-resource eligibility, physical safety, idempotent actual location and departure and independent restriction handling. No automatic deletion or requirement for a legacy adapter. Do not remove actual working guards, genuine required events or payment behavior. The exact source inventory, gate eligibility evidence, event propagation gap safety, and whether the existing Facility occupancy replica/consumer is still needed are unresolved design items, not permission to preserve the dependency indefinitely.
+
+### 0.2 Localized uncertainty and certified minimum (U01 revised, U02, U05)
+
+The lead selects certified minimum rather than exact-or-unknown only. Replace site-wide suppression caused solely by a localized discrepancy with resource- and obligation-local uncertainty. Inventory membership, structural eligibility, actual occupation and quality are separate dimensions. Complete registered inventory with one unknown eligibility/occupation is not automatically incomplete inventory. Operations' own recorded session facts establish recorded occupation; the lagging Facility projection must not veto them or make the site unknown. Genuine unresolved operational facts must still be accounted for, not silently treated as vacant. Maintain one canonical evaluator and one request-scoped indexed fact read. No second calculator, polling, cache, scheduler or persistent availability table.
+
+For applicable G, W and B, return exact values where established, otherwise a separately certified lower bound when defensible, otherwise unknown. An inapplicable value is distinct from unknown. Preserve independent known facts and site totals across visible/floor/zone filtering. Exact current W remains signed `G - R - U`, with AV-21 deduplication and no fixed-backup offset. A conservative lower bound can use `G_min - R_max - U_max` only when all unresolved obligations are bounded, including potential reassignment, effective entitlement, excluded locations and correlated admission. Do not blindly add duplicate exact deductions; do not claim an optimal bound is required. A safe conservative bound may intentionally be looser. For B, count only resources proven compatible throughout the original stay plus Operations-owned commercial constraints and apply a proven remaining-quota lower bound when applicable. Include uncertainty from claims that can affect multiple resources. Known policy zero remains zero with its legitimate scope; a minimum zero is not a proven full lot. Site-wide missing/untrusted membership or unbounded material obligations may still prevent a useful bound. Never treat a truncated fact family as complete or fabricate slot identities. Advisory bounds never authorize a gate, hold, allocation or reservation.
+
+Retire the old default-false legacy-null interpretation if an explicit representation and updates to all actual callers preserve correctness. Do not make the earlier proposed `ExcludedOccupantCoverageUnknown` flag mandatory: its purpose was to distinguish Facility occupancy coverage states, which are now superseded. Determine material operational uncertainty from Operations records, including unlocated vehicles, excluded registered locations, linked but unfulfilled entitlements and true contradictions. An unlocated admission is a normal known obligation where it can be counted once, not by itself a failure. Do not ask Facility to certify the absence of admitted vehicles.
+
+### 0.3 Public contract and English frontend (U03, U07)
+
+Approve separate exact count, certified minimum and quality semantics. Proposed names are `availableCount`, `minimumAvailableCount`, `countQuality` (`exact | lowerBound | unknown`); final exact DTO spellings and analogous private G/W/B fields require the next contract review. Exact count remains null when not proved; a lower bound is never substituted into that field. A known exact result may also return the same minimum. Public current and future projected W are nonnegative projections; Operator W and its bound may remain signed. A positive exact or certified minimum qualifies for `availableOnly=true`. Sort by confirmed count (exact else minimum), with deterministic tie-breakers and cursor/digest semantics updated; unknown is not zero. When the filter is off, unknown facilities remain discoverable. Preserve independent valid pricing and reservation review; distinguish a failed search from a successful degraded result. No private correlation/claimant/session IDs in public output.
+
+**All user-facing frontend representations are in English**, including Driver, Operator, chatbot UI labels, legends and error/empty states. Examples: `12 spaces available`, `At least 12 spaces available`, `No spaces available` (known exact zero only), `Availability unknown`, `No confirmed available parking found` (filtered empty), `Unable to load parking information` (dependency error), `Estimated: at least 12 spaces` (future forecast). A zero lower bound alone is not a full/closed assertion. Expose meaningful as-of/forecast context, manual refresh and event-driven invalidation; never auto-poll. Update active consumers together; no duplicate calculator or permanent old/new adapter by default.
+
+### 0.4 Projected future-point W (U06)
+
+Approve future-point CAR headroom as a conditional projection, not actual gate admission and not a prediction of new arrivals. Current mode: G and signed W applicable, B not applicable. Future point: projected G and projected W applicable, B not applicable. Interval: point G and whole-stay B applicable, W not applicable. Preserve the explicitly requested purpose even when selected time equals the database evaluation stamp. Never silently shift an elapsed future target to current. `W_p(t)=G(t)-R_p(t)-U_p(t)` reuses canonical temporal and correlation rules. Carry existing independently admitted unlocated ordinary demand through the rolling occupancy forecast horizon; independently effective reservation/allocation obligations survive according to their own intervals, including applicable tails. No actual departure at forecast expiry. A fresh evaluation rolls the horizon forward. Exact/lower-bound quality refers to the conditional forecast model, not guaranteed future vacancies. Use explicit English forecast labeling. Implement as a separately reviewed checkpoint after shared current/interval uncertainty semantics. Do not merely remove a timestamp equality guard; audit target-time projected observations, linked owner retrieval, R/U and fulfillment correlation.
+
+### 0.5 Approved technical defaults (T01/T02 and C01)
+
+These are development/test settings, not measured production guarantees. The private POST remains exact-route, scope-bound Facility JWT, RS256 public-key-file verification in Operations, disabled by default; unavailable returns bounded 503 `DEPENDENCY_UNAVAILABLE` without weakening unrelated authentication. Preserve one site/category, 2,048 distinct IDs, 1 MiB request, 768 KiB uncompressed response (re-measure with revised DTOs), 1,500 ms Operations local budget, 2,000 ms Facility dependency budget capped by outer remaining time, 16 concurrent private evaluations per instance, zero queue, zero inline retries, 30 s evidence/result age and 5 s positive skew provisionally. Apply age to relevant authoritative structural evidence and evaluation delivery, not last scan, last occupancy mutation or age of a Facility replica; never extend a known eligibility boundary by skew. The old independent Facility occupancy watermark/coverage prerequisite is withdrawn. Exact clock/field binding and size limits must be revalidated after the contract revision. Production signer issuance, TTL/rotation, monitoring grant, representative performance and joint integration are activation gates. Document actual configuration keys, defaults, units, failure semantics, test results, payload and p95 measurements, and outstanding production qualification in the API contract, active session and handoff after implementation.
+
+### 0.6 Updated coding rules (lead, binding for all related implementation plans)
+
+1. Delete obsolete or incorrect implementations once the approved replacement makes them unnecessary, including redundant workers, handlers, tokens, registrations and associated code.
+2. No legacy migration plan by default. Do not introduce compatibility adapters, dual execution paths, old-message draining procedures or elaborate recovery mechanisms for development-only data.
+3. Preserve genuinely working functionality; do not remove unrelated code, shared contracts or behavior still required by active services merely because it is old.
+4. Preserve financial and concurrency correctness. Never lose genuine payment evidence, duplicate financial effects or break capacity guards in the name of development cleanup.
+5. Regression testing is mandatory for affected workflows and relevant cross-service dependencies.
+6. Approval is mandatory: explain exact intended deletions, rationale, replacement and regression risks before modifying code. No automatic commits.
+
+The 29 November migration/compatibility/drain requirements in §§10–14 and the old R01/R04/R05 packages are historical proposals, not mandatory development cleanup procedures. Retain only a specifically justified live dependency, real outstanding rights/payment evidence, or necessary concurrency/safety mechanism, subject to lead approval. Required durable fact delivery and idempotence for the active workflow are not legacy compatibility. Do not treat a reset of disposable development fixtures as a production data migration or assume all existing data are disposable.
+
+### 0.7 Jira routing and remaining review gates
+
+Existing Jira references: SPARK-403 authoritative Facility facts; SPARK-404 separate restrictions and physical state; SPARK-405 remove synchronous structure coordination; SPARK-406 temporal restriction/ticker retirement; SPARK-407 Facility inventory/model composition; SPARK-408 exclusive named motorcycle evidence; SPARK-409 realtime invalidation; SPARK-393–395 and SPARK-399 existing defects; SPARK-402 Operations allocation/recovery. SPARK-272/274–277 own discovery design, Operations delivery, FE and QA. These are existing routing references, not new Jira writes. Remove obsolete requirements for Facility to attest independent operational occupancy from the next reviewed task revision. Preserve Facility facts and Operations occupancy ownership in both event directions. The exact scan/release refactor may require a separate Operations task with Facility counterpart; do not assume it is inside SPARK-407 or SPARK-402 without scope review.
+
+Before a subsequent Markdown update or agent prompt: resolve (a) how Operations obtains current structural eligibility for scan/movement without the old Facility claim dependency; (b) Operations-local concurrency, identity, entry and departure guard replacement; (c) whether physical clearance/independent safety observations require a distinct fact and how a Facility owner edits an occupied resource without a synchronous Operations veto; (d) exact removal candidates versus active projection/consumer needs; (e) resource-local lower-bound proof, public/private field mapping and future W cases; (f) exact scope of the withdrawn historical Facility snapshot versus the retained read-only structural manifest. No schema/infra changes or code implementation authorized. AV-E2b.2 transport is paused pending revised design review. Require normal evidenced arrival/scan/departure, protection, expiry and restriction transitions to remain useful; measure exact/lower-bound/unknown distribution, synchronization gaps, recovery and filtered-empty behavior. Prior tests are historical, not evidence of these unimplemented changes.
+
 ## 1. AV-22 — Authorized resource availability consumption and Facility composition
+
+**Supersession notice:** D04/D06 physical authority, W applicability, uncertainty and consumer retirement provisions are amended by §0; D01–D03 and D05 remain subject to those revisions.
 
 Keep the browser on Facility's operational-layout GET. For an explicitly requested, site-authorized Operator evaluation, Facility assembles one bounded evidence batch for the selected site, category and time. Operations evaluates it once using AV-E2a. Facility joins the returned rows to its authorized layout by registered `SlotId` and applies final redaction. This keeps the full ordinary inventory inside the service boundary, allows a floor view to show a site total, and keeps the model usable during an Operations outage.
 
@@ -59,6 +119,8 @@ The technical lead and architecture reviewer approved D01–D06, including revis
 | AV-E2a application records | Reuse `DiscoveryCapacityScope`, `DiscoveryVisibleInventory`, `DiscoveryVisibleResource` and `DiscoveryCapacityResult.Calculation` **behind** the endpoint. Their nullable visible manifest supports an ordinary-only internal caller. They carry one Facility time, lack asset/mapping identity, transport authorization and physical age, and expose all ordinary rows internally. Serializing them would both under-specify evidence and disclose hidden IDs. [Scope][scope] · [Visible inventory][vis] · [Visible row][vrow] · [Result][result] |
 
 ## 4. Private wire contract and D05 temporal acceptance
+
+**Historical wire example — not implementation-ready.** The physical block, occupied-set requirement and W/null examples below predate §0. Do not implement them unchanged. D05 boundary cases remain authoritative.
 
 **Operations** · `POST /internal/discovery/v1/resource-availability:read` · HTTPS · JSON · one site per request · no-store · read-only, repeatable with a new evaluation time on each call. POST carries a bounded resource list in the body. D01–D04 approve the route, service audience, capability and scope. The field spelling, example values and envelope below are the proposed v1 transport mapping.
 
@@ -171,6 +233,8 @@ Restriction effectiveness alone never terminates a session, moves a vehicle, imp
 
 ## 5. Category, membership and revision binding
 
+**Supersession notice:** §0 separates registered membership from eligibility uncertainty and withdraws Facility occupancy-set attestations. The structural/model binding remains required.
+
 | Field or condition | Producer and consumer rule |
 |---|---|
 | Scope identity | Facility resolves the site to its owning tenant from its authorized read. A nonempty UUID identifies tenant, site and publication configuration. Two bounded, nonempty opaque revision strings (proposed maximum 128 characters each) identify the exact asset content and exact registered-ID-to-object mapping. They may be immutable release IDs or content digests backed by a manifest. A mutable URL, GLTF mesh name, local model preference, API contract version or publication UUID alone cannot certify both. |
@@ -182,6 +246,8 @@ Restriction effectiveness alone never terminates a session, moves a vehicle, imp
 | Category launch gate | `SlotEligibilitySql` prefers scoped explicit compatibility rows over primary type and checks whether CAR is *among* them. The schema permits multiple declarations. Facility must establish one exclusive category per bay or report indeterminate membership. Named MOTORCYCLE additionally requires AV-D1 proof that named rows exhaust that site's stock. AV-D2 requires disjoint pool membership, capacity, actual occupied units and release evidence. Neither a sum of nested maxima nor a missing pool row proves stock. Do not enable either path with current evidence. |
 
 ## 6. Physical evidence, freshness and uncertainty
+
+**Historical design and source evidence — superseded where conflicting.** §0 replaces Facility-owned occupancy coverage, whole-site equality suppression, per-bay freshness and the proposed legacy null adapter. Retain only applicable structural/evaluation timing and source findings.
 
 * **Structural clock.** `structuralObservedAt` is when Facility read the scoped inventory, publication and registration. For current reads, `eligibilityValidUntil` is the exclusive end of the period for which the sampled eligibility is valid against known scheduled changes. Use the earlier of the freshness deadline and the first applicable known boundary. If coverage cannot be certified, send null and degrade current eligibility. Future/stay modes send null in this field and certify the explicit point/stay directly. Reject current evidence if the Operations instant falls outside its certified interval. An unforeseen later owner commit can still invalidate the observation.
 * **Physical clock.** `physical.observedAt` is a UTC coverage watermark for the actual evidence being asserted. With differently aged observations use the oldest guaranteed coverage time, or a proven common as-of watermark from a reconciled source. Idle unchanged bays can be covered by a verified synchronization protocol. A last mutation, maximum row update, site heartbeat without slot coverage, HTTP response time or read transaction time alone provides no such guarantee. Null means no usable observation time. Facility may show the last actual observation with its age.
@@ -201,6 +267,8 @@ Restriction effectiveness alone never terminates a session, moves a vehicle, imp
 
 ## 8. Reading the result
 
+**Supersession notice:** §0 adds certified minimums and projected future W, localizes uncertainty, and changes the occupancy authority. The old exact-only mapping is historical.
+
 | Output | Meaning and limits |
 |---|---|
 | `resources[]` | Map once from `Calculation.Resources` intersected with the submitted authorized visible `SlotId` set. Canonical rows are evaluated ordinary rows only. Facility left-joins them onto its structural objects. A known backup, incompatible, restricted, indeterminate, retired or unmatched object can have no row. Preserve its actual physical/structural evidence, leave calculated facts absent, and keep unregistered template objects inert. A visible row with a null calculated field is distinct from a structural row with no calculated record. No synthetic slot ID or calculated “excluded” state. |
@@ -211,6 +279,8 @@ Restriction effectiveness alone never terminates a session, moves a vehicle, imp
 | Uncertainty | Null calculation → no calculated rows and all three counts null. A non-null calculation can contain unknown dimensions or unknown totals. Preserve established rows, signed zero and independent known values. Incomplete ordinary membership normally prevents exact totals. Copy any independently established canonical policy zero only with its legitimate scope (for example disallowed booking window), never from an empty partial list. Incomplete visible membership must not independently suppress a valid site calculation. SPARK-402 alone changes effective assignment or initiates cancellation/recovery. |
 
 ## 9. Failure, timeout and invalidation
+
+**Supersession notice:** apply §0.5 technical defaults and localized exact/minimum/unknown outcomes. The prior physical-coverage gate and blanket suppression are not binding. Event-driven refresh remains.
 
 | Limit or timing | Standing and future enforcement |
 |---|---|
@@ -244,6 +314,8 @@ Restriction effectiveness alone never terminates a session, moves a vehicle, imp
 
 ## 10. Facility and frontend composition and migration
 
+**Supersession notice:** English UI, Operations occupancy authority, certified minimum and projected W apply; no default legacy compatibility/dual-path rollout (§0.6).
+
 **Explicit opt-in.** Keep the existing Facility GET and its success envelope with the layout in `data`. An assigned Operator explicitly requests `?availability=resource-v1&availabilityCategory=CAR` for the active model. The optional `targetAt` or paired `startAt,endAt` select future point or stay. Omission means current. Keep `vehicleType` and `floor` as display filters independent of `availabilityCategory`; the model may contain visible bays of other categories. Existing zone/search/status filtering remains local where it already has the needed authorized view. A narrower authorized server view builds a fresh visible manifest. Opt in only for the active resource view. Assigned-site listing, legacy layout, structure management, Operations pass-plan reads, Payment owner-site reads, SignalR authority probes, quote/admission and unmigrated Driver/public layouts make zero private availability calls. Never fan out by mesh, floor, zone, slot or assignment. A deliberate user change of view can trigger one new bounded evaluation.
 
 For the opted-in projection, the proposed DTO places the result in `layout.availability`, containing the §4 response `data` omitting `tenantId`, with the same visible `resources[]` array joined by `slotId`, and reader status preserved. Keep actual source state and restriction indication separate for structural-only slots, including when Operations fails. The Facility application handler owns the left join, validates every returned ID against its ordinary and visible sets, and rejects duplicates, unrequested IDs and impossible echoes. Compare the asset/mapping pair with what the viewer actually loaded. A persisted model URL or saved local file alone supplies no identity proof. An unbound model can still be drawn neutrally. Restrict the optional block to an allowlisted Operator response at the single redaction return. Missing optional block means unsupported/legacy. A present degraded block means unavailable or partial; neither case licenses a fallback business calculation.
@@ -258,6 +330,8 @@ For the opted-in projection, the proposed DTO places the result in `layout.avail
 **Rollout and rollback.** Contract-test the private boundary first. Compare old and new semantics on controlled fixtures offline, then enable the explicit CAR read for selected Operator views after evidence and authorization gates. Differences between legacy “available” and W/B are expected and must be labeled. Remove the opt-in to roll back, retain model display, and mark the added availability unavailable. Do not silently substitute legacy math under the new labels. Deprecate duplicate Facility counts only after mapping every caller and obtaining a separate compatibility decision.
 
 ## 11. PR #105 findings and Jira reconciliation
+
+**Historical source register:** the Facility authority amendment still stands. Requirements for independent Facility occupancy certification, synchronous occupancy claims, and default legacy migration/drain are superseded by §0. Existing Jira routing is listed in §0.7.
 
 The finding register records current source and disposition. The assignment matrix supplies scope, dependencies and acceptance for each owner. Status refers to source at the verified PR head, not deployment or live Jira status. The pinned [QA guide][qa] identifies SPARK-393 (AddUnit), SPARK-394 (slot search) and SPARK-395 (zone filter). Record new evidence on the existing issue when it covers that behavior. Parent/dependency keys below are coordination references, not a claim that a new issue already exists. No Jira writes are requested.
 
@@ -431,6 +505,8 @@ Use these acceptance details within packages 2 and 6–10. The deferred AV-D2 an
 
 ## 12. Focused implementation and acceptance plan
 
+**Historical proposed sequence:** not authorization. Revise the plan using §0 before starting; remove default development-only compatibility/drain requirements. Existing safety/financial/regression gates remain.
+
 **Implementation order for the amendment, subject to separate approval**
 
 1. Agree the smallest versioned Facility fact and bootstrap protocol, supported audience, affected-ID bounds, retention and installed-row classification. Inventory old subscriptions/readers and classify audit/QA needs. Split independently ready PR fixes.
@@ -463,6 +539,8 @@ First prove the Facility evidence and assigned-site read grant, then qualify D02
 | Extend the already shared Facility layout for every audience at once | Fewer client versions, but legacy booleans and non-null counts cannot encode unknown, signed/current and whole-stay meanings. Explicit Operator opt-in lets existing Driver, demo and service readers migrate independently. |
 
 ## 14. Implementation prerequisites and consolidation instructions
+
+**Historical consolidation instructions:** the next revision must incorporate §0, not reintroduce the withdrawn Facility occupancy manifest, exact-only/future-W-null semantics or default legacy migration.
 
 **Approval boundary.** D01–D06 are settled. The remaining decisions concern proof, rollout and separate operational workflows.
 
@@ -502,6 +580,8 @@ Apply a dated supersession note to the current architecture index and update the
 
 ## 15. Changed-file inventory and verification boundary
 
+**Historical checkpoint record:** describes the 29 November agent worktree, not this 30 November Markdown amendment or current Git state.
+
 | Working-tree path | Amendment entry → exit |
 |---|---|
 | `docs/05-project-management/handoffs/SPARK-272-AV-E2b-facility-operations-consumption-contract.md` | Untracked → untracked, existing handoff amended in place |
@@ -518,7 +598,7 @@ Suggested commit body for a separately authorized checkpoint. Record the lead’
 [resdec]: ../../../docs/05-project-management/decision-log/SPARK-273-Architecture-Decisions-v0.8.md
 [gate]: ../../../docs/05-project-management/handoffs/SPARK-272-AV-E1a-headroom-and-gate-review.md
 [moto]: ../../../docs/05-project-management/handoffs/SPARK-272-AV-D1-facility-motorcycle-evidence.md
-[session]: ../../../ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md
+[session]: ../../../ai/tasks/completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md
 [fctrl]: https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/ad9add9a12f155eeda0bab9dbadb3c7a62456e38/src/Services/FacilityService/SmartParking.FacilityService.API/Controllers/FacilityController.cs
 [fquery]: https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/ad9add9a12f155eeda0bab9dbadb3c7a62456e38/src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Layout/Queries/GetOperationalLayout/GetOperationalLayoutQueryHandler.cs
 [caller]: https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/ad9add9a12f155eeda0bab9dbadb3c7a62456e38/src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/LayoutCallerResolver.cs

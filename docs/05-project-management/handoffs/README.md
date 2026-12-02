@@ -19,3 +19,9 @@ The [decision log](../decision-log/2026-11-18-SPARK-273-reservation-contract-ame
 ## Discovery
 
 - [Discovery implementation catalogue](./2026-11-19-discovery-refactor-catalogue.md) — publication, public availability and migration follow-ups.
+
+### Availability routing
+
+Use the [availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) for calculation, ownership, release and verification status. The [public search specification](../../03-design/api/SPARK-272-parking-search.md) owns the public aggregate wire. The [private resource specification](../../03-design/api/SPARK-272-resource-availability.md) owns the Facility-to-Operations Operator read.
+
+AV-DOC.2c completed the authorized owner-handoff alignment at independently reviewed pin `5a0657ab002cf31c73a9fb09425af5ffe8a79d23`. The [Facility lead](SmartParking-Facility-Technical-Lead-Handoff-v1.0-20261201.md), [frontend](SPARK-276-discovery-frontend.md) and [chatbot](2026-12-01-chatbot-demo-implementation-handoff.md) handoffs retain their outstanding owner implementation, integration and activation gates. The [amended E2b proposal](SPARK-272-AV-E2b-facility-operations-consumption-contract.md) preserves earlier options and evidence. Use the canonical architecture and the applicable wire specification above for current instructions.

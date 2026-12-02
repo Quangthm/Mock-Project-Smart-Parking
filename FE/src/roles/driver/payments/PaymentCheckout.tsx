@@ -50,18 +50,24 @@ type PaymentCheckoutProps = {
   showMethodPicker?: boolean
   reservationOrderId?: string
   bookingOrderId?: string
+  paymentOrderId?: string
   reservationRequestId?: string
   holdExpiresAt?: string | null
   paymentConfirmed?: boolean
+  redirectToPayOs?: boolean
+  allowDemoPay?: boolean
 }
 
 export function PaymentCheckout({
   showMethodPicker = true,
   reservationOrderId,
   bookingOrderId,
+  paymentOrderId,
   reservationRequestId,
   holdExpiresAt,
   paymentConfirmed = false,
+  redirectToPayOs = false,
+  allowDemoPay = true,
 }: PaymentCheckoutProps) {
   const [manualOrderId, setManualOrderId] = useState(() =>
     showMethodPicker
@@ -69,7 +75,9 @@ export function PaymentCheckout({
         sessionStorage.getItem("sp_payos_latest_order") ?? ""
       : ""
   )
-  const providedOrderId = reservationOrderId ?? bookingOrderId
+  const providedOrderId = reservationOrderId ?? bookingOrderId ?? paymentOrderId
+  const hasReservationContext = reservationOrderId !== undefined || bookingOrderId !== undefined
+  const paymentDeadlineSubject = hasReservationContext ? "reservation" : "pass"
   const orderId = providedOrderId ?? manualOrderId
   const demoMode = !showMethodPicker && Boolean(providedOrderId) &&
     (import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_PAYMENT === "true")
@@ -84,6 +92,7 @@ export function PaymentCheckout({
   const [demoError, setDemoError] = useState("")
   const [demoUnavailable, setDemoUnavailable] = useState(false)
   const [demoConfirmed, setDemoConfirmed] = useState(false)
+  const [redirecting, setRedirecting] = useState(false)
   const [checkout, setCheckout] = useState<CheckoutResponse | null>(null)
   const [status, setStatus] = useState<"pending" | "success" | "failed">("pending")
   const [demoOpen, setDemoOpen] = useState(false)
@@ -122,11 +131,11 @@ export function PaymentCheckout({
     if (paymentConfirmed || demoConfirmed || !selected || !isPaymentOrderId(orderId) || submitting.current) return
     const deadline = holdExpiresAt ? Date.parse(holdExpiresAt) : null
     if (automatic && deadline === null) {
-      setError("The reservation payment deadline is unavailable. Refresh the reservation status.")
+      setError(`The ${paymentDeadlineSubject} payment deadline is unavailable. Refresh the ${paymentDeadlineSubject} status.`)
       return
     }
     if (deadline !== null && !(deadline > Date.now())) {
-      setError("The reservation payment deadline has passed. Refresh the reservation status.")
+      setError(`The ${paymentDeadlineSubject} payment deadline has passed. Refresh the ${paymentDeadlineSubject} status.`)
       return
     }
     const generation = getSessionGeneration()
@@ -134,6 +143,7 @@ export function PaymentCheckout({
     submitting.current = true
     setBusy(true)
     setError("")
+    setRedirecting(false)
     try {
       const normalized = orderId.trim().toLowerCase()
       const previous = paymentApi.rememberedCheckout(normalized)
@@ -143,8 +153,13 @@ export function PaymentCheckout({
         if (result.orderId.toLowerCase() !== normalized) throw new Error("Payment Service returned a different order.")
         if (classifyPaymentStatus(result) === "success") throw new Error("This payment order has already been paid.")
         if (result.status === "PENDING" && new Date(previous.expiresAt).getTime() > Date.now()) {
-          if (providedOrderId) paymentApi.bindReservationCheckout(normalized, previous.paymentTransactionId)
-          setCheckout(previous)
+          if (hasReservationContext) paymentApi.bindReservationCheckout(normalized, previous.paymentTransactionId)
+          if (redirectToPayOs) {
+            setRedirecting(true)
+            window.location.assign(previous.checkoutUrl)
+          } else {
+            setCheckout(previous)
+          }
           setStatus("pending")
           return
         }
@@ -152,24 +167,38 @@ export function PaymentCheckout({
           throw new Error("This payment is still being checked. Do not start another payment for this order.")
         }
         if (result.status === "FAILED" || result.status === "CANCELLED") {
-          if (automatic) throw new Error("The previous payment did not complete. Try again to create a new QR code.")
+          if (automatic) throw new Error(redirectToPayOs
+            ? "The previous payment did not complete. Try again to open a new payOS checkout."
+            : "The previous payment did not complete. Try again to create a new QR code.")
           paymentApi.resetAttempt(normalized)
         }
       }
       if (deadline !== null && !(deadline > Date.now())) {
-        throw new Error("The reservation payment deadline has passed. Refresh the reservation status.")
+        throw new Error(`The ${paymentDeadlineSubject} payment deadline has passed. Refresh the ${paymentDeadlineSubject} status.`)
       }
-      const created = await paymentApi.checkout(normalized, providedOrderId ? reservationRequestId ?? null : undefined)
+      const created = await paymentApi.checkout(
+        normalized,
+        hasReservationContext ? reservationRequestId ?? null : undefined,
+      )
       if (!current()) return
-      setCheckout(created)
+      if (redirectToPayOs) {
+        setRedirecting(true)
+        window.location.assign(created.checkoutUrl)
+      } else {
+        setCheckout(created)
+      }
       setStatus("pending")
     } catch (failure) {
-      if (current()) setError(failure instanceof Error ? failure.message : "Payment could not be started.")
+      if (current()) {
+        setRedirecting(false)
+        setError(failure instanceof Error ? failure.message : "Payment could not be started.")
+      }
     } finally {
       submitting.current = false
       if (current()) setBusy(false)
     }
-  }, [paymentConfirmed, demoConfirmed, selected, orderId, holdExpiresAt, providedOrderId, reservationRequestId])
+  }, [paymentConfirmed, demoConfirmed, selected, orderId, holdExpiresAt, hasReservationContext,
+    paymentDeadlineSubject, reservationRequestId, redirectToPayOs])
 
   useEffect(() => {
     if (paymentConfirmed || !autoGenerate || !isPaymentOrderId(orderId)) return
@@ -191,7 +220,7 @@ export function PaymentCheckout({
 
   const holdExpired = !!holdExpiresAt && !(Date.parse(holdExpiresAt) > now)
   const confirmed = paymentConfirmed || demoConfirmed
-  const canDemoPay = demoMode && !confirmed && !demoUnavailable && !holdExpired &&
+  const canDemoPay = allowDemoPay && demoMode && !confirmed && !demoUnavailable && !holdExpired &&
     status !== "success" && isPaymentOrderId(orderId)
   const actionBusy = busy || demoBusy
 
@@ -253,11 +282,15 @@ export function PaymentCheckout({
         </button>
       </div>}
       {error && <p role="alert" className="payos-checkout-error">{error}</p>}
-      {holdExpired && <p role="status">The reservation payment deadline has passed.</p>}
+      {holdExpired && <p role="status">The {paymentDeadlineSubject} payment deadline has passed.</p>}
       {autoGenerate
-        ? !holdExpired && !demoBusy && (busy || !error
-          ? <p role="status">Generating payment QR…</p>
-          : error && holdExpiresAt && <button type="submit" className="btn-primary payos-pay-button">Retry generating QR</button>)
+        ? !holdExpired && !demoBusy && (redirectToPayOs
+          ? redirecting || busy
+            ? <p role="status">Opening secure payOS checkout…</p>
+            : error && holdExpiresAt && <button type="submit" className="btn-primary payos-pay-button">Retry opening payOS checkout</button>
+          : busy || !error
+            ? <p role="status">Generating payment QR…</p>
+            : error && holdExpiresAt && <button type="submit" className="btn-primary payos-pay-button">Retry generating QR</button>)
         : <button type="submit" className="btn-primary payos-pay-button" disabled={!selected || !isPaymentOrderId(orderId) || actionBusy || holdExpired}>{busy ? "Generating QR…" : "Generate payment QR"}</button>}
       {demoButton && <div className="payos-checkout-actions">{demoButton}</div>}
     </form> : <div className="payos-checkout-details" data-qr={showQr}>

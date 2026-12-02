@@ -46,7 +46,7 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
         rows.All(a => a.SlotId != Guid.Empty && a.AllocatedStartTime < a.AllocatedEndTime);
 
     public AvailabilityCalculation Calculate(AvailabilityTarget target, IReadOnlyCollection<NamedCapacityResource> resources,
-        AvailabilityCoverage coverage, CancellationToken ct)
+        AvailabilityCoverage coverage, CancellationToken ct, IEnumerable<Guid>? visibleSlotIds = null)
     {
         ct.ThrowIfCancellationRequested();
         if (!ValidVisitPopulation(Sessions, target.EvaluatedAt))
@@ -67,7 +67,7 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
         };
         var (bookings, visits, unresolved, _) = trusted.BuildInputs(target.VehicleType, null, advisory: true);
         return ReservationAvailability.Calculate(target, resources, bookings, visits, unresolved,
-            MaxReservationQuota, coverage, ct);
+            MaxReservationQuota, coverage, ct, visibleSlotIds);
     }
 
     private (CapacityDemand[] Commitments, CapacityVisit[] Visits, CapacityAllocation[] Unresolved, CapacityDemand? Proposal)

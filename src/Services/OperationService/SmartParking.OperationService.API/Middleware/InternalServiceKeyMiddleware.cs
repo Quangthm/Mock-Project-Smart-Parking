@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using SmartParking.OperationService.API.ResourceAvailability;
 
 namespace SmartParking.OperationService.API.Middleware;
 
@@ -8,7 +9,8 @@ public sealed class InternalServiceKeyMiddleware(RequestDelegate next, IConfigur
     public async Task InvokeAsync(HttpContext context)
     {
         if (context.Request.Path.StartsWithSegments("/internal") &&
-            !context.Request.Path.StartsWithSegments("/internal/pass-plans"))
+            !context.Request.Path.StartsWithSegments("/internal/pass-plans") &&
+            !ResourceAvailabilityEndpoint.IsCanonical(context))
         {
             var key = configuration["Services:Key"]
                 ?? throw new InvalidOperationException("Configure Services:Key.");
