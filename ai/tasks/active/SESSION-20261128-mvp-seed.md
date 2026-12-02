@@ -24,7 +24,25 @@
 
 ## Handoff
 
-Run `./scripts/seed-mvp-data.ps1 -Preview` for identifiers and backup selections. For authorized execution use PowerShell 7.2+, Docker Compose, the restored UserService BCrypt dependency and an active authorized development Admin. Set up the existing service schemas through the normal project workflow. Supply the isolated Compose project name and a fixture password at the prompts. Reset additionally checks Payment, Notification and IoT databases for dependencies.
+Use PowerShell 7.6 or newer (Core) running on .NET 10 or newer. Both modes require the local `net10.0` builds of the Payment and Operations Domain and Application projects. The script checks the runtime and loads these assemblies before prompting or inspecting the target.
+
+Verify the runtime from the repository root.
+
+```powershell
+pwsh -NoProfile -Command '$PSVersionTable.PSVersion; [Environment]::Version'
+```
+
+Run an offline preview for identifiers and backup selections.
+
+```powershell
+pwsh -NoProfile -File .\scripts\seed-mvp-data.ps1 -Preview
+```
+
+For authorized execution, use Docker Compose, the restored UserService BCrypt dependency and an active authorized development Admin. Set up the existing service schemas through the normal project workflow. Supply the isolated Compose project name and a fixture password at the prompts. Reset additionally checks Payment, Notification and IoT databases for dependencies.
+
+```powershell
+pwsh -NoProfile -File .\scripts\seed-mvp-data.ps1
+```
 
 In the Owner's rehearsal browser, edit the existing lot setup, choose the matching built-in type/model and retain the public profile fields. Reopen Structure and verify the model and overlays. The form can issue a profile edit; changes to publication-sensitive fields invalidate the grant. Confirm catalogue membership afterward. Recover initial sites through normal publication or use an authorized fixture reset. Additional sites need the approved fixture reset. For Operator verification, sign in as a dedicated Operator, open the assigned site's operational layout and inspect floor and slot bindings. Custom browser model state can override the built-in choice.
 
@@ -54,7 +72,7 @@ Checkpoint C remains pending review. It owns 50 future bookings, 75 historical r
 
 Baseline commit `82abf9776569e735766f5f2ed9be005606377031`. The C approval permits Strategy A only, deterministic synthetic reviewed payOS collections, synthetic terminal cancellation and no-show states, and the historical allocation replacement. Preview assumes a compatible 90-day history. Runtime reads the installed compatible platform rows, derives the supported lower bound for the B site policies, resolves the actual revision for each workflow and stops before C writes if the schedule is infeasible. The generated schedule needs about 51 hours and 20 minutes of contiguous history. The fixed schedule can fit that short a window when it does not cross a revision change during an individual workflow. The installed window remains unverified.
 
-The seed uses net10.0 assemblies built from the local Payment and Operations Domain and Application projects. Run the existing entry point with PowerShell on .NET 10 or newer. Preview takes an optional offset-qualified T and prints the reference, execution time, assumed history, deterministic record identifiers and discovery mappings. The application clock continues to determine what a live read considers current.
+The seed uses net10.0 assemblies built from the local Payment and Operations Domain and Application projects. Use the runtime and commands above. Preview takes an optional offset-qualified T and prints the reference, execution time, assumed history, deterministic record identifiers and discovery mappings. The application clock continues to determine what a live read considers current.
 
 ### Lifecycle and financial evidence
 

@@ -1,4 +1,5 @@
-#requires -Version 7.2
+#requires -Version 7.6
+#requires -PSEdition Core
 <#
 .SYNOPSIS
     Seed the MVP-SEED-V1 foundation, commercial fixtures, and lifecycle history in an authorized local Compose project.
@@ -1128,6 +1129,7 @@ function New-InstalledLedger($Data,[string]$Timeline,$History) {
     New-Ledger $Data $t $begin $History
 }
 
+Import-LedgerAssemblies
 $data = New-Inventory
 $expectedDistances = @(1239,3195,7194,13905,30061)
 if (($data.sites.metres -join ',') -ne ($expectedDistances -join ',')) { throw 'Unexpected geographic membership.' }
@@ -1139,7 +1141,6 @@ $requestedTime = if ($PSBoundParameters.ContainsKey('ReferenceTime')) {
     Format-Instant ([DateTimeOffset]::Parse($ReferenceTime,$invariant,[Globalization.DateTimeStyles]::None))
 }
 if ($Preview) {
-    Import-LedgerAssemblies
     $previewTime = [DateTimeOffset]$(if ($requestedTime) {$requestedTime} else {Format-Instant $started})
     $previewPolicy = New-PreviewPolicy $previewTime
     $ledger = New-Ledger $data $previewTime $previewPolicy.begins @($previewPolicy)
@@ -1211,7 +1212,6 @@ try {
         throw "Mixed commercial timelines: User=$userAnchor Facility=$facilityAnchor Payment=$payTime Operations=$opsTime. Inspect and explicitly resume at User T."
     }
     $phase = 'C installed-history and timeline preflight'
-    Import-LedgerAssemblies
     $history = @(Read-LedgerPolicyHistory)
     $cSources = [ordered]@{
         'user-db'=@('account_access_decisions','decided_at',(Get-FixtureId 'c/04/pending/decision'),62)
