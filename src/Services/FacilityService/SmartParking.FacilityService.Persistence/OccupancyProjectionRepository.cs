@@ -1,9 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
-using SmartParking.Contracts.Facility;
 using SmartParking.FacilityService.Application;
-using SmartParking.FacilityService.Application.Common.Interfaces.Services;
 
 namespace SmartParking.FacilityService.Persistence;
 
@@ -13,8 +11,7 @@ namespace SmartParking.FacilityService.Persistence;
 // numbers for the same slot, and occupancy_release_ledger guarantees a session is released
 // at most once even if release events are redelivered.
 public sealed class OccupancyProjectionRepository(
-    ParkingDbContext database,
-    ILayoutInvalidationPublisher? layoutInvalidations = null) : IOccupancyProjectionRepository
+    ParkingDbContext database) : IOccupancyProjectionRepository
 {
     public async Task<bool> ApplyAsync(OccupancyProjectionEvent projectionEvent, CancellationToken ct)
     {
@@ -38,7 +35,6 @@ public sealed class OccupancyProjectionRepository(
         }
 
         var applied = false;
-        Guid? mutatedTenantId = null;
         if (projectionEvent.SlotId is { } slot)
         {
             // The reservation snapshot includes operational slot state. Share the site fence before
@@ -48,7 +44,7 @@ public sealed class OccupancyProjectionRepository(
             if (!await IsFreshAsync(db, tx, slot, projectionEvent.SequenceNumber, ct))
                 return false;
 
-            mutatedTenantId = projectionEvent.EventType switch
+            _ = projectionEvent.EventType switch
             {
                 "SlotStateChanged" => await ApplySlotStateAsync(
                     db, tx, slot, projectionEvent.SiteId, projectionEvent.PhysicalState, ct),
@@ -60,18 +56,6 @@ public sealed class OccupancyProjectionRepository(
 
             await AdvanceWatermarkAsync(db, tx, slot, projectionEvent.SequenceNumber, ct);
             applied = true;
-        }
-
-        if (mutatedTenantId is { } tenantId && layoutInvalidations is not null)
-        {
-            await layoutInvalidations.StageAsync(
-                projectionEvent.EventId,
-                tenantId,
-                projectionEvent.SiteId,
-                [LayoutInvalidationResources.FullLayout, LayoutInvalidationResources.CapacitySummary],
-                ct);
-            if (database.ChangeTracker.HasChanges())
-                await database.SaveChangesAsync(ct);
         }
 
         return applied;
