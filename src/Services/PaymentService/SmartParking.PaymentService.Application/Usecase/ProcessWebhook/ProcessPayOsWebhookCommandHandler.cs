@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
 using SmartParking.PaymentService.Application.Reservations;
+using SmartParking.PaymentService.Application.Usecase.PassPlans;
 using SmartParking.PaymentService.Domain.Entities;
 using SmartParking.PaymentService.Domain.Enums;
 using SmartParking.PaymentService.Domain.Events;
@@ -161,6 +162,7 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
             var isLateOrExtra = order.Status == PaymentOrderStatus.PAID ||
                                 order.Status == PaymentOrderStatus.CANCELLED ||
                                 order.IsExpired(now);
+            var canIssueMonthlyPassInvoice = MonthlyPassInvoice.CanIssue(order, parseResult.AmountVnd, parseResult.TransactionTime, now);
 
             // Find pending transaction matching gatewayTx or first pending attempt for this order
             var tx = order.Transactions.FirstOrDefault(t =>
@@ -205,9 +207,13 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
                 ? await _userIdentityPort.GetByAccountIdAsync(order.AccountId.Value, cancellationToken)
                 : null;
 
-            // Finalize invoice if exists and not late/extra
             var invoice = await _invoiceRepository.GetByPaymentOrderIdAsync(order.Id, cancellationToken);
-            if (invoice != null && !isLateOrExtra)
+            if (invoice is null && canIssueMonthlyPassInvoice)
+            {
+                invoice = MonthlyPassInvoice.FromSettlement(order, tx, parseResult.TransactionTime, userIdentity?.FullName);
+                await _invoiceRepository.AddAsync(invoice, cancellationToken);
+            }
+            else if (invoice != null && !isLateOrExtra)
             {
                 if (string.IsNullOrWhiteSpace(invoice.PricingSnapshot.DisplayName) &&
                     !string.IsNullOrWhiteSpace(userIdentity?.FullName))
@@ -241,7 +247,7 @@ public class ProcessPayOsWebhookCommandHandler : IRequestHandler<ProcessPayOsWeb
                 AccountId = order.AccountId,
                 UserId = userIdentity?.UserId,
                 Amount = parseResult.AmountVnd,
-                ParkingFee = invoice?.BaseParkingFee ?? order.FinalAmount,
+                ParkingFee = MonthlyPassInvoice.AppliesTo(order) ? order.FinalAmount : invoice?.BaseParkingFee ?? order.FinalAmount,
                 PenaltyFee = invoice?.OverstayPenaltyFee,
                 PenaltyReason = invoice?.PricingSnapshot.LineItems.FirstOrDefault(l => l.ItemType == "PENALTY_OVERSTAY")?.Description,
                 Currency = invoice?.PricingSnapshot.Currency ?? "VND"

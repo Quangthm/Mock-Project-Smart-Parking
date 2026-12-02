@@ -185,9 +185,9 @@ export function SiteForm({ site, onSaved, onCancel }: {
               </RoundedSelect>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="label" htmlFor={`${formId}-district`}>
-                Former district / area (optional)
+                Former district / area <span className="ml-1 text-xs font-normal text-[var(--muted)]">(optional)</span>
               </label>
               {districtOptions.length > 0 ? <>
                 <RoundedSelect id={`${formId}-district`} className="input" value={otherDistrict ? "__other__" : district}
@@ -202,9 +202,19 @@ export function SiteForm({ site, onSaved, onCancel }: {
                   {districtOptions.map(districtName => <option key={districtName} value={districtName}>{districtName}</option>)}
                   <option value="__other__">Other district / area</option>
                 </RoundedSelect>
-                {otherDistrict && <input className="input mt-2" aria-label="Other district or area" placeholder="Enter former district or area"
-                  value={district} onChange={event => { setDistrict(event.target.value); markAddressChanged(); setPickerOpen(false) }}
-                  maxLength={120} />}
+                {otherDistrict && (
+                  <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3">
+                    <label className="label" htmlFor={`${formId}-district-other`}>Enter area name</label>
+                    <input
+                      id={`${formId}-district-other`}
+                      className="input"
+                      placeholder="e.g. Tam Hiep"
+                      value={district}
+                      onChange={event => { setDistrict(event.target.value); markAddressChanged(); setPickerOpen(false) }}
+                      maxLength={120}
+                    />
+                  </div>
+                )}
               </> : <input id={`${formId}-district`} className="input" placeholder="Enter a district"
                 value={district} onChange={event => { setDistrict(event.target.value); markAddressChanged(); setPickerOpen(false) }}
                 maxLength={120} />}

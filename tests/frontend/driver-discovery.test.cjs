@@ -6,7 +6,6 @@ const vm = require('node:vm');
 const ts = require('../../FE/node_modules/typescript');
 
 const fixturesDir = path.join(__dirname, '../../FE/src/fixtures');
-const envelope = JSON.parse(fs.readFileSync(path.join(fixturesDir, 'driver-discovery-fixture.json'), 'utf8'));
 
 /**
  * Same harness as operational-layout-adapter.test.cjs: transpile the real TS
@@ -33,101 +32,87 @@ function load(file, imports, replacements = {}, globals = {}) {
   return context.exports;
 }
 
-const api = load('lib/driverDiscoveryApi.ts', {
-  './authApi': { request: async () => { throw new Error('network must not be used in unit tests'); } },
+const globals = { URLSearchParams, AbortSignal };
+const imports = {
+  './authApi': { request: async () => { throw new Error('public search must not use auth'); } },
+  './reservationsApi': { reservationServer: 'https://operations.test' },
+};
+const status = { freshness: 'fresh', reason: null };
+function foundSite(availability = {}) {
+  return {
+    siteId: '9a1218db-b10f-4745-9d35-f2846dfc320f', name: 'Demo parking', address: 'Demo address',
+    latitude: 10.77, longitude: 106.69, lotType: 'basement', supportedVehicleTypes: ['CAR'], distanceMeters: 1200,
+    availability: { kind: 'current', availableCount: 3, asOf: '2026-12-02T12:00:00Z', reason: null, ...availability },
+    price: { kind: 'tariff', amountVnd: 0, billingUnit: 'hour' },
+    fieldStatus: { facility: status, availability: status, price: status },
+  };
+}
+
+test('public exact-only search encodes canonical filters and sends no credentials', async () => {
+  const item = foundSite();
+  let sent;
+  const api = load('lib/driverDiscoveryApi.ts', imports, {}, {
+    ...globals, fetch: async (url, options) => {
+      sent = { url: new URL(url), options };
+      return { ok: true, json: async () => ({ success: true, data: { items: [item], nextCursor: 'page+2', asOf: item.availability.asOf } }) };
+    },
+  });
+  const result = await api.searchDiscoveryLots({
+    lat: 10.77, lon: 106.69, vehicleType: 'CAR', radiusKm: 5, availableOnly: false, sort: 'price',
+    lotType: 'basement', keyword: 'Bến Thành', minTotalVnd: 0, maxTotalVnd: 20000,
+    startAt: '2030-12-02T12:00:00+07:00', endAt: '2030-12-02T13:00:00+07:00', cursor: 'page+1',
+  });
+  assert.equal(sent.url.pathname, '/api/parking-search');
+  assert.equal(sent.url.searchParams.get('vehicleType'), 'CAR');
+  assert.equal(sent.url.searchParams.get('availableOnly'), 'false');
+  assert.equal(sent.url.searchParams.get('minTotalVnd'), '0');
+  assert.equal(sent.url.searchParams.get('keyword'), 'Bến Thành');
+  assert.equal(sent.url.searchParams.get('cursor'), 'page+1');
+  assert.equal(sent.url.searchParams.get('offset'), null);
+  assert.equal(sent.options.credentials, 'omit');
+  assert.equal(sent.options.headers, undefined);
+  assert.equal(result.items[0], item);
+  assert.equal(result.nextCursor, 'page+2');
 });
 
-test('parses and maps the discovery response fixture', () => {
-  assert.equal(envelope.success, true);
-  const { items } = envelope.data;
-  assert.equal(items.length, 2);
-  for (const item of items) {
-    assert.equal(typeof item.siteId, 'string');
-    assert.equal(typeof item.coordinates.latitude, 'number');
-    assert.equal(typeof item.coordinates.longitude, 'number');
-    assert.equal(typeof item.distanceMeters, 'number');
-    assert.equal(typeof item.availability.status, 'string');
-    assert.equal(typeof item.tariff.currentAmountMinor, 'number');
-    assert.equal(item.tariff.currency, 'VND');
+test('preserves cursor and dependency error codes for recovery', async () => {
+  for (const [code, status] of [['CURSOR_EXPIRED', 409], ['SEARCH_CHANGED', 409], ['INVALID_CURSOR', 400], ['RATE_LIMITED', 429], ['DEPENDENCY_TIMEOUT', 504]]) {
+    const api = load('lib/driverDiscoveryApi.ts', imports, {}, {
+      ...globals, fetch: async () => ({ ok: false, status, json: async () => ({ success: false, code }) }),
+    });
+    await assert.rejects(api.searchDiscoveryLots({ lat: 10.77, lon: 106.69, vehicleType: 'CAR' }),
+      error => error.code === code && error.status === status);
   }
 });
 
-test('AC-1 manual origin is serialized and required', () => {
-  const query = api.buildDiscoveryQuery({
-    originSource: 'MANUAL',
-    latitude: 10.77,
-    longitude: 106.69,
-    manualOrigin: 'Ben Thanh',
-  });
-  assert.ok(query.includes('originSource=MANUAL'));
-  assert.ok(query.includes('manualOrigin=Ben%20Thanh'));
-  assert.throws(
-    () => api.buildDiscoveryQuery({ originSource: 'MANUAL', latitude: 10.77, longitude: 106.69 }),
-    /manualOrigin/,
-  );
-  assert.throws(
-    () => api.buildDiscoveryQuery({ originSource: 'MANUAL', latitude: 10.77, longitude: 106.69, manualOrigin: '   ' }),
-    /manualOrigin/,
-  );
+test('historical origin uses the Driver endpoint without caller-supplied identity', async () => {
+  let args;
+  const api = load('lib/driverDiscoveryApi.ts', { ...imports, './authApi': { request: async (...input) => {
+    args = input;
+    return { success: true, data: null };
+  } } }, {}, globals);
+  const { signal } = new AbortController();
+  assert.equal(await api.getLastBookedLocation(signal), null);
+  assert.equal(args[0], '/me/discovery/last-booked-location');
+  assert.equal(args[2], undefined);
+  assert.equal(args[6].signal, signal);
 });
 
-test('AC-1 external directions url is deterministic', () => {
-  assert.equal(
-    api.buildExternalDirectionsUrl(10.7721, 106.6980),
-    'https://www.google.com/maps/dir/?api=1&destination=10.7721,106.698',
-  );
-  assert.equal(
-    api.buildExternalDirectionsUrl(10.7721, 106.6980, 'Ben Thanh Tower'),
-    'https://www.google.com/maps/dir/?api=1&destination=10.7721,106.698',
-  );
-});
-
-test('AC-2 handoff context preserves the authoritative siteId', () => {
-  const item = envelope.data.items[0];
-  const ctx = api.createHandoffContext(item);
-  assert.strictEqual(ctx.siteId, item.siteId);
-  assert.equal(ctx.siteCode, item.siteCode);
-  assert.equal(ctx.layoutApiPath, '/api/parking-lots/' + item.siteId + '/operational-layout');
-});
-
-test('serializes every defined filter and omits undefined ones', () => {
-  const query = api.buildDiscoveryQuery({
-    originSource: 'CURRENT_GPS',
-    latitude: 10.77,
-    longitude: 106.69,
-    vehicleType: 'CAR',
-    lotType: 'MULTI_STOREY',
-    radiusKm: 5,
-    sort: 'PRICE',
-    currency: 'VND',
-  });
-  for (const fragment of ['vehicleType=CAR', 'lotType=MULTI_STOREY', 'radiusKm=5', 'sort=PRICE', 'currency=VND']) {
-    assert.ok(query.includes(fragment), fragment);
-  }
-  assert.ok(!query.includes('manualOrigin='));
-  assert.ok(!query.includes('minPrice='));
-});
-
-test('fixture mode serves the bundled envelope without touching the network', async () => {
-  let networkCalls = 0;
-  // The harness replaces `import.meta.env.*` with `undefined` before applying
-  // replacements, so the flag condition is `undefined === "true"` at this point.
-  const fixtureApi = load('lib/driverDiscoveryApi.ts', {
-    '../fixtures/driver-discovery-fixture.json': envelope,
-    './authApi': { request: async () => { networkCalls += 1; throw new Error('fixture mode must not use the network'); } },
-  }, {
-    'undefined === "true"': 'true',
-  });
-
-  const result = await fixtureApi.searchDiscoveryLots({
-    originSource: 'CURRENT_GPS',
-    latitude: 10.77,
-    longitude: 106.69,
-  });
-
-  assert.equal(networkCalls, 0);
-  assert.deepEqual(result, envelope.data);
-  assert.equal(result.items.length, 2);
+test('distinguishes exact zero, closed, unknown and stale and preserves zero tariff', () => {
+  const api = load('lib/driverDiscoveryApi.ts', imports, {}, globals);
+  assert.equal(api.discoveryAvailabilityLabel(foundSite()), '3 spaces available');
+  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: 0 })), 'No spaces available');
+  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: 0, reason: 'closed' })), 'Closed');
+  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: null })), 'Availability unknown');
+  const site = foundSite();
+  site.fieldStatus.availability = { freshness: 'stale', reason: 'stale' };
+  assert.equal(api.discoveryAvailabilityLabel(site), 'Availability out of date');
+  assert.equal(api.discoveryPriceLabel(site), '0 VND / hour');
+  site.price = { kind: 'estimate', amountVnd: 20000, billingUnit: 'total' };
+  assert.equal(api.discoveryPriceLabel(site), '20,000 VND estimated total');
+  site.price = null;
+  assert.equal(api.discoveryPriceLabel(site), 'Price unavailable');
+  assert.equal(api.buildExternalDirectionsUrl(10.7721, 106.698), 'https://www.google.com/maps/dir/?api=1&destination=10.7721,106.698');
 });
 
 const slotsOperationalEnvelope = JSON.parse(
@@ -175,149 +160,124 @@ test('maps an operational-layout projection into a bookable driver lot (Note 3)'
   assert.equal(canBook, true);
 });
 
-function componentHooks() {
-  const states = [], effects = [];
-  let cursor = 0;
+test('D12 resolves real CAR slots for the exact site and rejects mismatched or unsupported sites', async () => {
+  const layout = structuredClone(slotsOperationalEnvelope.data);
+  let requestedId, requestedCategory;
+  const entry = load('roles/driver/booking/bookingEntry.ts', {
+    '../../../lib/driverSlotMapping': load('lib/driverSlotMapping.ts', {}),
+    '../../../lib/parkingApi': { parkingApi: { operationalLayout: async (id, options) => {
+      requestedId = id;
+      requestedCategory = options.vehicleType;
+      return layout;
+    } } },
+  });
+  layout.slots[0].isBookable = false;
+  const result = await entry.resolveBookingSite({ siteId: layout.siteId, vehicleType: 'CAR' });
+  assert.equal(requestedId, layout.siteId);
+  assert.equal(requestedCategory, 'CAR');
+  assert.equal(result.slots[0].id, layout.slots[0].slotId);
+  assert.equal(result.slots[0].status, 'disabled');
+  assert.equal(result.type, undefined);
+  for (const [lotType, expected] of [['outdoor', 'outdoor'], ['basement', 'basement'], ['multi_storey', 'multi-storey']]) {
+    const site = await entry.resolveBookingSite({ siteId: layout.siteId, vehicleType: 'CAR', lotType });
+    assert.equal(site.type, expected);
+    assert.equal(site.slots[0].id, layout.slots[0].slotId);
+  }
+  await assert.rejects(entry.resolveBookingSite({ siteId: foundSite().siteId, vehicleType: 'CAR' }), /could not be verified/);
+  await assert.rejects(entry.resolveBookingSite({ siteId: layout.siteId, vehicleType: 'MOTORCYCLE' }), /valid parking site/);
+  assert.equal(entry.validBookingTimes('2050-12-02T10:00', '2050-12-02T11:00'), null);
+  assert.ok(entry.validBookingTimes('2050-12-02T10:00:00+07:00', '2050-12-02T11:00:00+07:00'));
+});
+test('Guest Map reads only public search, restarts expired cursors and emits a real site intent', async () => {
+  const hooks = [];
+  const frames = new Map();
+  let index, nextFrame = 0;
   const react = {
     useState(initial) {
-      const index = cursor++;
-      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
-      return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
+      const i = index++;
+      if (!(i in hooks)) hooks[i] = typeof initial === 'function' ? initial() : initial;
+      return [hooks[i], value => { hooks[i] = typeof value === 'function' ? value(hooks[i]) : value; }];
     },
-    useRef(initial) {
-      const index = cursor++;
-      states[index] ??= { current: initial };
-      return states[index];
+    useRef(initial) { const i = index++; return hooks[i] ??= { current: initial }; },
+    useMemo(factory, deps) {
+      const i = index++;
+      if (!hooks[i] || deps.some((value, j) => !Object.is(value, hooks[i].deps[j]))) hooks[i] = { deps, value: factory() };
+      return hooks[i].value;
     },
-    useMemo(compute, deps) {
-      const index = cursor++, previous = states[index];
-      if (!previous || deps.some((dep, i) => !Object.is(dep, previous.deps[i]))) states[index] = { value: compute(), deps };
-      return states[index].value;
+    useEffect(effect, deps) {
+      const i = index++;
+      if (!hooks[i] || deps.some((value, j) => !Object.is(value, hooks[i].deps[j]))) {
+        hooks[i]?.stop?.();
+        hooks[i] = { deps, stop: effect() };
+      }
     },
-    useEffect(effect) { effects.push(effect); },
   };
-  return { react, render(component, props) {
-    cursor = 0;
-    const tree = component(props);
-    effects.splice(0).forEach(effect => effect());
-    return tree;
-  } };
-}
-
-function discoveryScreen(sites, onBook, saveLot) {
-  const requests = [];
-  const search = componentHooks();
-  const panel = componentHooks();
+  function nodes(node) {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    return node?.props ? [node, ...nodes(node.props.children)] : [];
+  }
   const jsx = (type, props) => ({ type, props });
-  const runtime = { jsx, jsxs: jsx };
-  const { ParkingDetailsPanel } = load('roles/driver/parking/ParkingDetailsPanel.tsx', {
-    react: panel.react, 'react/jsx-runtime': runtime,
-    '../../../components/icon/UntitledIcon': { UntitledIcon: 'icon' },
-    '../../../components/modals/LotPolicyModal': { LotPolicyModal: 'policy-dialog' },
-    '../../../lib/driverDiscoveryApi': api,
-    '../subcriptions/PassOffers': { PassOffersDialog: 'pass-dialog' },
-  });
-  const { FindParking } = load('roles/driver/parking/FindParking.tsx', {
-    react: search.react, 'react/jsx-runtime': runtime,
+  const requests = [];
+  const item = foundSite({ availableCount: null });
+  const discovery = load('lib/driverDiscoveryApi.ts', imports, {}, globals);
+  const Details = () => null;
+  const component = load('roles/driver/parking/FindParking.tsx', {
+    react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     '@maptiler/sdk': {}, '@maptiler/sdk/dist/maptiler-sdk.css': {}, animejs: {},
-    '../data/data': { driverData: { getLots: () => sites, saveLot } },
-    './ParkingDetailsPanel': { ParkingDetailsPanel },
     '../../../components/ui/RoundedSelect': { RoundedSelect: 'select' },
-    '../../../components/ui/PageHeader': { PageHeader: 'header' },
-    '../../../components/icon/UntitledIcon': { UntitledIcon: 'icon' },
+    '../../../components/ui/PageHeader': {},
+    '../../../components/icon/UntitledIcon': {},
     '../../../context/AppContext': { useApp: () => ({ theme: 'light' }) },
-    '../../../lib/authApi': { getSessionGeneration: () => 1 },
-    '../../../lib/driverDiscoveryApi': api, '../../../lib/routingApi': {},
-    '../../../lib/driverSlotMapping': load('lib/driverSlotMapping.ts', {}),
     '../../../lib/parkingCoordinates': load('lib/parkingCoordinates.ts', {}),
-    '../../../lib/parkingApi': { parkingApi: { operationalLayout: id => new Promise((resolve, reject) => requests.push({ id, resolve, reject })) } },
-  }, {}, {
-    window: { addEventListener() {}, setTimeout() {}, matchMedia: () => ({ matches: false }) },
-    localStorage: { getItem: () => null, setItem() {} }, requestAnimationFrame() {},
-  });
-  const render = () => search.render(FindParking, { onBook });
-  return {
-    render, requests,
-    renderPanel() {
-      const selected = nodes(render()).find(node => node.type === ParkingDetailsPanel);
-      assert.ok(selected, 'Selecting a lot mounts the real details panel');
-      return panel.render(ParkingDetailsPanel, selected.props);
+    '../../../lib/routingApi': {},
+    './ParkingDetailsPanel': { ParkingDetailsPanel: Details },
+    '../../../lib/driverDiscoveryApi': {
+      ...discovery,
+      getLastBookedLocation: () => { throw new Error('Guest must not read booking history'); },
+      searchDiscoveryLots: async params => {
+        requests.push(params);
+        if (params.cursor) throw new discovery.DiscoveryError('CURSOR_EXPIRED', 409);
+        return { items: [item], nextCursor: requests.length === 1 ? 'cursor-1' : null };
+      },
     },
+  }, {}, {
+    AbortController, navigator: {},
+    requestAnimationFrame: callback => { frames.set(++nextFrame, callback); return nextFrame; },
+    cancelAnimationFrame: id => frames.delete(id),
+    window: { addEventListener() {}, removeEventListener() {}, setTimeout() {}, clearTimeout() {}, matchMedia: () => ({ matches: false }) },
+  }).FindParking;
+  let booking;
+  const onBook = intent => { booking = intent; };
+  const render = () => { index = 0; return nodes(component({ guest: true, onBook })); };
+  const flush = async () => {
+    const pending = [...frames.values()];
+    frames.clear();
+    pending.forEach(callback => callback());
+    await new Promise(resolve => setImmediate(resolve));
   };
-}
 
-function nodes(node) {
-  if (Array.isArray(node)) return node.flatMap(nodes);
-  if (!node?.props) return [];
-  return [node, ...nodes(node.props.children)];
-}
-
-function copy(node) {
-  if (Array.isArray(node)) return node.map(copy).join(' ');
-  return typeof node === 'object' && node !== null ? copy(node.props?.children) : String(node ?? '');
-}
-
-function activeSites(count) {
-  return Array.from({ length: count }, (_, index) => ({
-    id: `a0000000-0000-4000-8000-00000000000${index}`,
-    name: `Site ${index}`, address: 'Address', type: 'outdoor', status: 'active', slots: [],
-    totalSlots: 0, lat: 10.7, lng: 106.7,
-  }));
-}
-
-test('Find Parking resolves registered capacity before opening details, with at most three reads in flight', async () => {
-  const source = slotsOperationalEnvelope.data;
-  const sites = activeSites(4);
-  const { render, requests } = discoveryScreen(sites, () => {}, () => assert.fail('Preloading must not write to the store'));
-  const settle = () => new Promise(resolve => setImmediate(resolve));
-  assert.match(copy(render()), /Availability unknown/);
+  render(); await flush();
+  const findButton = (tree, label) => tree.find(node => node.type === 'button' && node.props.children === label);
+  findButton(render(), 'Search this area').props.onClick();
+  render().find(node => node.type === 'select' && node.props['aria-label'] === 'Vehicle type').props.onChange({ target: { value: 'CAR' } });
+  render(); await flush();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].vehicleType, 'CAR');
+  const result = render().find(node => node.type === 'button' && node.props.className === 'find-parking-result');
+  result.props.onClick();
+  const details = render().find(node => node.type === Details);
+  assert.equal(details.props.guest, true);
+  assert.equal(details.props.canBook, true, 'Unknown availability does not prevent reviewing a booking');
+  details.props.onBook();
+  assert.equal(booking.siteId, item.siteId);
+  assert.equal(booking.vehicleType, 'CAR');
+  assert.equal(booking.lotType, item.lotType);
+  assert.equal(Object.hasOwn(booking, 'slotId'), false);
+  findButton(render(), 'Load more').props.onClick();
+  await flush();
   assert.equal(requests.length, 3);
-  requests[0].resolve({ ...source, siteId: sites[0].id, slots: source.slots.slice(0, 2) });
-  await settle();
-  assert.match(copy(render()), /1 spaces available\s+· 2 registered/);
-  assert.equal(requests.length, 4);
-  requests[1].resolve({ ...source, siteId: sites[1].id, slots: [] });
-  requests[2].reject(new Error('offline'));
-  requests[3].resolve({ ...source, siteId: sites[3].id, slots: [] });
-  await settle();
-  const labels = copy(render());
-  assert.match(labels, /0 spaces available\s+· 0 registered/);
-  assert.match(labels, /Availability unknown/);
-  assert.equal(requests.length, 4);
-});
-
-test('selecting a lot renders independent pass and policy dialogs and books the selected site', async () => {
-  const sites = activeSites(2);
-  const selected = sites[1];
-  const booked = [], saved = [];
-  const { render, renderPanel, requests } = discoveryScreen(sites, lot => booked.push(lot), lot => saved.push(lot));
-  nodes(render()).find(node => node.props['aria-label'] === 'Open parking search').props.onClick();
-  nodes(render()).find(node => node.props.id === 'find-parking-query').props.onFocus();
-  for (const request of requests) request.resolve({ ...slotsOperationalEnvelope.data, siteId: request.id });
-  await new Promise(resolve => setImmediate(resolve));
-  nodes(render()).find(node => node.type === 'button' && node.props.className?.split(' ').includes('find-parking-result') &&
-    copy(node).includes(selected.name)).props.onClick();
-
-  const details = () => nodes(renderPanel());
-  const dialog = type => details().find(node => node.type === type);
-  const button = label => details().find(node => node.type === 'button' && copy(node).trim() === label);
-  assert.equal(details().find(node => node.type === 'h2').props.children, selected.name);
-  assert.equal(dialog('pass-dialog'), undefined);
-  assert.equal(dialog('policy-dialog'), undefined);
-  button('View parking passes').props.onClick();
-  assert.equal(dialog('pass-dialog').props.siteId, selected.id);
-  assert.equal(dialog('policy-dialog'), undefined);
-  button('Policy').props.onClick();
-  assert.equal(dialog('policy-dialog').props.lot.id, selected.id);
-  dialog('pass-dialog').props.onClose();
-  assert.equal(dialog('pass-dialog'), undefined);
-  assert.ok(dialog('policy-dialog'));
-  dialog('policy-dialog').props.onClose();
-  assert.equal(dialog('policy-dialog'), undefined);
-  const book = button('Book Now');
-  assert.equal(book.props.disabled, false);
-  book.props.onClick();
-  assert.deepEqual(booked.map(lot => lot.id), [selected.id]);
-  assert.deepEqual(saved.map(lot => lot.id), [selected.id]);
-  assert.ok(booked[0].slots.some(slot => slot.status === 'available'));
+  assert.equal(requests[1].cursor, 'cursor-1');
+  assert.equal(requests[2].cursor, undefined);
+  assert.equal(render().filter(node => node.type === 'button' && node.props.className?.startsWith('find-parking-result') &&
+    node.props.className !== 'find-parking-result-count').length, 1);
 });

@@ -14,6 +14,8 @@ import {
 import { reservationsApi } from "../../../lib/reservationsApi"
 import { announceReservationConfirmation } from "../../../lib/reservationConfirmationToast"
 import { useReservationProgress } from "../../../lib/reservationProgress"
+import { readMonthlyPassReturn } from "../../../lib/monthlyPassConfirmation"
+import { MonthlyPassCheckoutReturn } from "./MonthlyPassCheckoutReturn"
 import "./payment-checkout.css"
 
 type ResultState =
@@ -31,7 +33,17 @@ type ReservationLookup = Pick<ReservationCheckoutState, "reservationId" | "state
 export function PaymentResultPage() {
   const { user, authReady } = useApp()
   if (!authReady) return <main aria-busy="true">Loading payment details…</main>
-  return <AccountPaymentResult key={`${getSessionGeneration()}:${user?.id ?? ""}:${window.location.search}`} />
+  const search = window.location.search
+  const key = `${getSessionGeneration()}:${user?.id ?? ""}:${search}`
+  const params = new URLSearchParams(search)
+  const orderId = params.get("orderId") ?? ""
+  if (user?.role === "driver" && !params.has("requestId") && isPaymentOrderId(orderId)) {
+    const reference = readMonthlyPassReturn(user.id, orderId)
+    if (reference && isPaymentOrderId(reference.requestId)) {
+      return <MonthlyPassCheckoutReturn key={key} orderId={orderId} reference={reference} />
+    }
+  }
+  return <AccountPaymentResult key={key} />
 }
 
 const closedReservations = new Set(["CANCELLED", "EXPIRED", "UNFULFILLABLE", "INVALIDATED", "NO_SHOW", "REJECTED"])

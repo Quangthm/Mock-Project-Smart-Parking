@@ -6,7 +6,6 @@ using SmartParking.NotificationAuditService.API.Services;
 using SmartParking.NotificationAuditService.Application;
 using SmartParking.NotificationAuditService.Application.Common.Interfaces.Services;
 using SmartParking.NotificationAuditService.Infrastructure;
-using SmartParking.NotificationAuditService.Infrastructure.Security;
 using SmartParking.NotificationAuditService.Persistence;
 using SmartParking.NotificationAuditService.Persistence.Context;
 using SmartParking.NotificationAuditService.Persistence.Seed;
@@ -34,70 +33,6 @@ builder.Services.AddHealthChecks();
 // material (JWKS endpoint, RSA public key PEM or symmetric key). Fails closed without it.
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer();
-
-builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-    .Configure<IConfiguration, IJwksSigningKeyProvider>((options, configuration, jwksProvider) =>
-    {
-        var jwtSection = configuration.GetSection("Jwt");
-        var jwtValidationSection = configuration.GetSection("JwtValidation");
-        var issuer = jwtValidationSection["Issuer"] ?? jwtSection["Issuer"] ?? "SmartParking.UserService";
-        var audience = jwtValidationSection["Audience"] ?? jwtSection["Audience"] ?? "SmartParking";
-        var secretKey = jwtSection["SecretKey"] ?? jwtSection["Key"];
-        var rsaPublicKeyPem = jwtSection["PublicKeyPem"] ?? jwtSection["PublicKey"];
-
-        var staticSigningKeys = new List<SecurityKey>();
-
-        if (!string.IsNullOrWhiteSpace(rsaPublicKeyPem))
-        {
-            var rsa = RSA.Create();
-            rsa.ImportFromPem(rsaPublicKeyPem);
-            staticSigningKeys.Add(new RsaSecurityKey(rsa));
-        }
-
-        if (!string.IsNullOrWhiteSpace(secretKey))
-        {
-            staticSigningKeys.Add(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey)));
-        }
-
-        if (!jwksProvider.IsConfigured && staticSigningKeys.Count == 0)
-        {
-            const string defaultDevKey = "SmartParkingDevSecretKeyForLocalJwtTokenVerificationOnlyDoNotUseInProd123456!";
-            staticSigningKeys.Add(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(defaultDevKey)));
-        }
-
-        options.MapInboundClaims = false;
-        options.RequireHttpsMetadata = false;
-        options.SaveToken = true;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuers = new[] { issuer, jwtSection["Issuer"] ?? issuer, "SmartParking.UserService", "SmartParking.UserService.Demo" }
-                .Where(s => !string.IsNullOrWhiteSpace(s))
-                .Distinct(StringComparer.Ordinal),
-            ValidateAudience = true,
-            ValidAudiences = new[] { audience, jwtSection["Audience"] ?? audience, "SmartParking", "SmartParking.Postman.Demo" }
-                .Where(s => !string.IsNullOrWhiteSpace(s))
-                .Distinct(StringComparer.Ordinal),
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKeys = staticSigningKeys,
-            IssuerSigningKeyResolver = (_, _, kid, _) =>
-            {
-                var resolved = new List<SecurityKey>(staticSigningKeys);
-                if (jwksProvider.IsConfigured)
-                {
-                    foreach (var jwk in jwksProvider.ResolveKeys(kid))
-                    {
-                        resolved.Add(new RsaSecurityKey(jwk.Parameters) { KeyId = jwk.Kid });
-                    }
-                }
-                return resolved;
-            },
-            ClockSkew = TimeSpan.FromMinutes(1),
-            NameClaimType = "sub",
-            RoleClaimType = "role"
-        };
-    });
 builder.Services.AddUserServiceJwtAuthentication(builder.Configuration);
 
 

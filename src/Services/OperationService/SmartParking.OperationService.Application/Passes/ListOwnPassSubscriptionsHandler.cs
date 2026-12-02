@@ -65,7 +65,8 @@ public sealed class ListOwnPassSubscriptionsHandler(
             request?.Currency,
             vehicle.ActiveAt,
             vehicle.ExpireAt,
-            null);
+            null,
+            request?.PaymentOrderId);
     }
 
     private static PassSubscriptionSummary ToRequestSummary(PassSubscriptionRequest request)
@@ -84,7 +85,8 @@ public sealed class ListOwnPassSubscriptionsHandler(
             request.Currency,
             request.ActiveAt,
             request.ExpireAt,
-            request.PaymentOrderExpiresAt);
+            request.PaymentOrderExpiresAt,
+            request.PaymentOrderId);
     }
 
     private static PassPlanSnapshot ReadPlan(PassSubscriptionRequest request)

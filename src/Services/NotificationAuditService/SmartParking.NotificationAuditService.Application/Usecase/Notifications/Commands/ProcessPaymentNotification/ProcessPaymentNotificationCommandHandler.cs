@@ -116,10 +116,19 @@ public class ProcessPaymentNotificationCommandHandler
         var formattedAmount = string.Format("{0:N0} {1}", request.Amount, request.Currency);
 
         var isReservationDeposit = string.Equals(request.ReferenceType, "RESERVATION", StringComparison.OrdinalIgnoreCase);
-        var title = isReservationDeposit ? "Thanh toán đặt cọc thành công" : "Thanh toán thành công";
-        var message = isReservationDeposit
-            ? $"Biển số: {request.PlateNumber ?? "N/A"}. Đã thanh toán tiền cọc: {formattedAmount} qua {request.PaymentMethod}. Đặt chỗ của bạn đang được xác nhận."
-            : $"Biển số: {request.PlateNumber ?? "N/A"}. Đã thanh toán: {formattedAmount} qua {request.PaymentMethod}. Vui lòng cho xe rời bãi trước {exitDeadline} (ân hạn 15 phút).";
+        var isMonthlyPass = string.Equals(request.ReferenceType, "MONTHLY_PASS", StringComparison.OrdinalIgnoreCase);
+        var (title, message) = request.ReferenceType?.ToUpperInvariant() switch
+        {
+            "MONTHLY_PASS" => (
+                "Monthly parking pass payment received",
+                $"License plate: {request.PlateNumber ?? "N/A"}. We received your payment of {request.Amount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} {request.Currency} via {(request.PaymentMethod == "PAYOS" ? "payOS" : request.PaymentMethod)}. Check My Passes for the latest activation status."),
+            "RESERVATION" => (
+                "Thanh toán đặt cọc thành công",
+                $"Biển số: {request.PlateNumber ?? "N/A"}. Đã thanh toán tiền cọc: {formattedAmount} qua {request.PaymentMethod}. Đặt chỗ của bạn đang được xác nhận."),
+            _ => (
+                "Thanh toán thành công",
+                $"Biển số: {request.PlateNumber ?? "N/A"}. Đã thanh toán: {formattedAmount} qua {request.PaymentMethod}. Vui lòng cho xe rời bãi trước {exitDeadline} (ân hạn 15 phút).")
+        };
 
         var notificationPayload = JsonSerializer.Serialize(new
         {
@@ -134,7 +143,7 @@ public class ProcessPaymentNotificationCommandHandler
             accountId = request.AccountId,
             userId = recipientId,
             occurredAt = request.OccurredAt,
-            exitGraceCutoffAt = isReservationDeposit ? (DateTimeOffset?)null : graceCutoffUtc
+            exitGraceCutoffAt = isReservationDeposit || isMonthlyPass ? (DateTimeOffset?)null : graceCutoffUtc
         });
 
         var notification = DurableNotification.Create(

@@ -1,12 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { useApp } from "../../../context/AppContext"
 
 import { driverData as store } from "../data/data"
 import { showUiToast } from "../../../lib/uiToast"
-import { authApi } from "../../../lib/authApi"
-
-import type { ParkingLot } from "../../../lib/types"
+import { authApi, getSessionGeneration } from "../../../lib/authApi"
+import { resolveBookingSite, validBookingTimes, type BookingEntryIntent, type BookingSite, type GuestBookingIntent } from "../booking/bookingEntry"
 
 import { FindParking } from "../parking/FindParking"
 
@@ -37,14 +36,22 @@ type HomePanel = "find" | "bookings" | "history"
 
 type ProfileSection = "account" | "security" | "vehicles"
 
-export function DriverDashboard({ pendingQuestion, onUseQuestion }: { pendingQuestion?: string; onUseQuestion?: () => void } = {}) {
+export function DriverDashboard({ pendingQuestion, onUseQuestion, guestBooking, onUseGuestBooking }: {
+  pendingQuestion?: string
+  onUseQuestion?: () => void
+  guestBooking?: GuestBookingIntent
+  onUseGuestBooking?: () => void
+} = {}) {
   const { user, setUser } = useApp()
 
   const [tab, setTab] = useState<Tab>("home")
 
   const [homePanel, setHomePanel] = useState<HomePanel>("find")
 
-  const [bookingLot, setBookingLot] = useState<ParkingLot | null>(null)
+  const [bookingLot, setBookingLot] = useState<BookingSite | null>(null)
+  const [bookingIntent, setBookingIntent] = useState<BookingEntryIntent>()
+  const [bookingEntryBusy, setBookingEntryBusy] = useState(false)
+  const bookingRead = useRef(0)
   const [parkingDetailsOpen, setParkingDetailsOpen] = useState(false)
   const findingParking = tab === "home" && homePanel === "find" && !bookingLot
 
@@ -57,6 +64,53 @@ export function DriverDashboard({ pendingQuestion, onUseQuestion }: { pendingQue
   const [profileMessage, setProfileMessage] = useState("")
   const [accountSaving, setAccountSaving] = useState(false)
   const [securityDismissBlocked, setSecurityDismissBlocked] = useState(false)
+
+  useEffect(() => {
+    setBookingEntryBusy(false)
+    return () => { bookingRead.current++ }
+  }, [user?.id, tab, homePanel])
+
+  const openBooking = useCallback(async (intent: BookingEntryIntent) => {
+    if (user?.role !== "driver") return
+    const requestId = ++bookingRead.current
+    const generation = getSessionGeneration()
+    const current = () => requestId === bookingRead.current && generation === getSessionGeneration()
+    setBookingEntryBusy(true)
+    try {
+      const site = await resolveBookingSite(intent)
+      if (!current()) return
+      if ("expiresAt" in intent && typeof intent.expiresAt === "number" && intent.expiresAt <= Date.now()) {
+        showUiToast("Booking selection expired", "Choose the parking site again to continue.", "error")
+        return
+      }
+      const times = validBookingTimes(intent.startAt, intent.endAt)
+      if (!times && (intent.startAt || intent.endAt)) {
+        showUiToast("Review parking time", "Choose a new arrival and departure in the booking form.")
+      }
+      setBookingIntent({ siteId: intent.siteId, vehicleType: "CAR", lotType: intent.lotType, vehicleId: intent.vehicleId, ...times })
+      setBookingLot(site)
+      setTab("home")
+      setHomePanel("find")
+    } catch {
+      if (current()) {
+        setTab("home")
+        setHomePanel("find")
+        showUiToast("Could not open booking", "The site's registered car spaces could not be loaded. Choose a site again in Search Parking.", "error")
+      }
+    } finally {
+      if (current()) setBookingEntryBusy(false)
+    }
+  }, [user?.id, user?.role])
+
+  useEffect(() => {
+    if (!guestBooking || user?.role !== "driver") return
+    const frame = requestAnimationFrame(() => {
+      onUseGuestBooking?.()
+      if (guestBooking.expiresAt > Date.now()) void openBooking(guestBooking)
+      else showUiToast("Booking selection expired", "Choose the parking site again to continue.", "error")
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [guestBooking, user?.role, onUseGuestBooking, openBooking])
 
   useEffect(() => {
     const onNavigate = (event: Event) => {
@@ -471,13 +525,15 @@ export function DriverDashboard({ pendingQuestion, onUseQuestion }: { pendingQue
             <FindParking
               visible={!bookingLot}
               onDetailsOpenChange={setParkingDetailsOpen}
-              onBook={(lot) => setBookingLot(lot)}
+              onBook={openBooking}
+              bookingBusy={bookingEntryBusy}
             />
           </div>
         )}
         {bookingLot ? (
           <BookingFlow
             lot={bookingLot}
+            entryIntent={bookingIntent}
             onDone={() => {
               setBookingLot(null)
 
@@ -494,7 +550,7 @@ export function DriverDashboard({ pendingQuestion, onUseQuestion }: { pendingQue
                   <section className="driver-bookings-page">
                     <ActiveBookings onResumeReservation={siteId => {
                       const site = store.getLots().find(lot => lot.id === siteId)
-                      if (site) setBookingLot(site)
+                      if (site) { setBookingIntent(undefined); setBookingLot(site) }
                     }} />
                   </section>
                 ) : (
@@ -523,7 +579,8 @@ export function DriverDashboard({ pendingQuestion, onUseQuestion }: { pendingQue
         )}
       </main>
       {user?.role === "driver" && <div hidden={bookingLot !== null || (findingParking && parkingDetailsOpen)}>
-        <DriverChatbot allowBookingPreview pendingQuestion={pendingQuestion} onUseQuestion={onUseQuestion} />
+        <DriverChatbot allowBookingPreview pendingQuestion={pendingQuestion} onUseQuestion={onUseQuestion}
+          onOpenBooking={openBooking} bookingBusy={bookingEntryBusy} />
       </div>}
     </DashboardSidebar>
   )

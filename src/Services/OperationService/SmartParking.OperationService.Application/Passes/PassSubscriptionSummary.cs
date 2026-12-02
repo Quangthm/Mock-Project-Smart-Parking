@@ -13,4 +13,5 @@ public sealed record PassSubscriptionSummary(
     string? Currency,
     DateTimeOffset? ActiveAt,
     DateTimeOffset? ExpireAt,
-    DateTimeOffset? PaymentExpiresAt);
+    DateTimeOffset? PaymentExpiresAt,
+    Guid? PaymentOrderId = null);

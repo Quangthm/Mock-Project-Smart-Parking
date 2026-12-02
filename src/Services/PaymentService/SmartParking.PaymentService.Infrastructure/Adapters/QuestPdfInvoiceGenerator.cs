@@ -66,6 +66,12 @@ public class QuestPdfInvoiceGenerator : IPdfInvoiceGenerator
 
     private static void ComposeContent(IContainer container, CustomerInvoiceResponseDto invoice)
     {
+        if (invoice.ParkingSessionReference.ReferenceType == "MONTHLY_PASS")
+        {
+            ComposeMonthlyPassContent(container, invoice);
+            return;
+        }
+
         var entryIct = invoice.Timing.EntryTime.ToOffset(IctOffset);
         var exitIct = invoice.Timing.PricingCutoffAt.ToOffset(IctOffset);
 
@@ -249,6 +255,26 @@ public class QuestPdfInvoiceGenerator : IPdfInvoiceGenerator
                     });
                 }
             });
+        });
+    }
+
+    private static void ComposeMonthlyPassContent(IContainer container, CustomerInvoiceResponseDto invoice)
+    {
+        var status = invoice.FinancialStatus;
+        var paidAt = status.PaidAt?.ToOffset(IctOffset);
+        var amount = invoice.FinancialSummary.FinalTotalAmount.ToString("N0", CultureInfo.InvariantCulture);
+        container.PaddingVertical(12).Column(col =>
+        {
+            col.Spacing(8);
+            col.Item().Text("Monthly parking pass").Bold().FontSize(14).FontColor(Colors.Blue.Darken3);
+            if (!string.IsNullOrWhiteSpace(invoice.CustomerReference.DisplayName))
+                col.Item().Text($"Customer: {invoice.CustomerReference.DisplayName}");
+            col.Item().Text($"License plate: {invoice.ParkingSessionReference.PlateNumber}");
+            col.Item().Text($"Paid at: {paidAt:dd/MM/yyyy HH:mm:ss} (ICT)");
+            col.Item().Text($"Payment method: {status.PaymentMethod}");
+            col.Item().Text($"Transaction reference: {status.GatewayTransactionId ?? status.TransactionReference}");
+            col.Item().PaddingTop(6).LineHorizontal(1).LineColor(Colors.Grey.Lighten2);
+            col.Item().AlignRight().Text($"Total paid: {amount} {invoice.FinancialSummary.Currency}").Bold().FontSize(12);
         });
     }
 

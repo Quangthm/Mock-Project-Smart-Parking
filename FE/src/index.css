@@ -475,6 +475,10 @@ select:not([multiple]):not([size]) {
 .find-parking-map-status strong { margin-top: 10px; }
 .find-parking-map-status p { max-width: 330px; color: var(--muted); font-size: .8rem; }
 .find-parking-distance-note { position: absolute; z-index: 3; bottom: 12px; left: 12px; padding: 6px 9px; border-radius: 6px; background: var(--bg); color: var(--fg); font-size: .7rem; }
+.guest-parking-map { position: relative; min-height: 100dvh; }
+.guest-parking-map .find-parking { height: 100dvh; }
+.guest-parking-back { position: absolute; z-index: 5; bottom: 38px; right: 16px; min-height: 44px; }
+.guest-parking-account-note { position: absolute; z-index: 5; right: 16px; bottom: 88px; max-width: calc(100% - 32px); padding: 8px 12px; border-radius: 12px; background: var(--card); }
 .find-parking-map .is-selected-parking-marker { z-index: 2; filter: drop-shadow(0 0 5px white); transform-origin: center bottom; }
 .find-parking-map .is-selected-parking-marker svg { transform: scale(1.22); }
 

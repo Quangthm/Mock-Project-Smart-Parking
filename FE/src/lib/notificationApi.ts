@@ -1,4 +1,5 @@
 import { request } from "./authApi"
+import { formatVietnamesePlateValue } from "./vehiclesApi"
 
 type NotificationItem = {
   id: string
@@ -40,6 +41,19 @@ function displayNotification(item: NotificationItem): NotificationItem {
 
   if (item.templateCode !== "PAYMENT_SUCCESS") return item
   const { referenceType, amount, currency, paymentMethod, plateNumber } = readPayload(item.payload)
+  if (referenceType === "MONTHLY_PASS") {
+    const plate = typeof plateNumber === "string" && plateNumber.trim()
+      ? ` for vehicle ${formatVietnamesePlateValue(plateNumber, "CAR")}` : ""
+    const method = typeof paymentMethod === "string" && paymentMethod
+      ? ` via ${paymentMethod === "PAYOS" ? "payOS" : paymentMethod}` : ""
+    const value = typeof amount === "number" && Number.isFinite(amount) && typeof currency === "string" && currency
+      ? ` of ${paymentAmount.format(amount)} ${currency}` : ""
+    return {
+      ...item,
+      title: "Monthly parking pass payment received",
+      message: `We received your payment${value}${method}${plate}. Check My Passes for the latest activation status.`,
+    }
+  }
   if (referenceType !== "RESERVATION" && item.title !== "Thanh toán đặt cọc thành công") return item
 
   const plate = typeof plateNumber === "string" && plateNumber ? `License plate: ${plateNumber}. ` : ""

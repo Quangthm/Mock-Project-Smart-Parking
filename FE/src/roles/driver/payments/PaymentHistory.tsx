@@ -110,6 +110,9 @@ function InvoiceHistory() {
               return <li key={invoiceIdentity.invoiceId} className={`grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-4 sm:px-6 ${invoiceColumns}`}>
                 <div className="col-span-2 min-w-0 space-y-1 wrap-anywhere lg:col-span-1">
                   <p className="font-semibold">{parkingSessionReference.siteName}</p>
+                  {parkingSessionReference.referenceType === "MONTHLY_PASS" && (
+                    <p className="text-sm font-semibold text-[var(--primary)]">Monthly Pass</p>
+                  )}
                   <p className="text-sm text-[var(--muted)]">{invoiceIdentity.invoiceNumber} · {parkingSessionReference.plateNumber}</p>
                 </div>
                 <time className="text-sm tabular-nums text-[var(--muted)]" dateTime={invoiceIdentity.issuedAt}>{issuedDate.format(new Date(invoiceIdentity.issuedAt))}</time>
