@@ -39,6 +39,16 @@ for (const [kind, count, freshness, reason, expected] of [
   assert.equal(result.selection.siteId, uuid);
 });
 
+for (const [minimum, freshness, expected] of [
+  [3, 'fresh', /Ít nhất 3 xe.*không phải số chỗ chính xác/],
+  [0, 'fresh', /Chưa xác định.*không có nghĩa là hết chỗ/],
+  [3, 'stale', /đã cũ.*không có nghĩa là hết chỗ/],
+]) test(`six-field lower bound ${minimum} ${freshness} never becomes an exact count`, () => {
+  const value = card('current', null, freshness);
+  Object.assign(value.parking.availability, { minimumAvailableCount: minimum, countQuality: 'lowerBound' });
+  assert.match(cardExports.assistantParkingCard(value).capacity, expected);
+});
+
 test('S15 tariff/hour, estimate/total and genuine zero retain meaning; stale/missing are never zero', () => {
   const price = (kind, amountVnd, billingUnit) => ({ kind, amountVnd, billingUnit });
   assert.match(cardExports.assistantParkingCard(card('current', 3, 'fresh', price('tariff', 0, 'hour'), 'fresh')).pricing, /0 ₫\/giờ/);

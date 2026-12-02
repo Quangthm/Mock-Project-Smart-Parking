@@ -122,6 +122,57 @@ public sealed class SearchOwnerValidationTests
         Assert.Equal("dependency_unavailable", (await Assert.ThrowsAsync<OwnerReadFailure>(() => provider.GetRequiredService<IOwnerReadTools>().Search(query, null, CancellationToken.None))).Code);
     }
 
+    [Theory]
+    [InlineData("exact", 3, 3, null, false, true)]
+    [InlineData("lowerBound", null, 3, null, true, true)]
+    [InlineData("lowerBound", null, 0, null, false, true)]
+    [InlineData("lowerBound", null, 0, null, true, false)]
+    [InlineData("exact", 0, 0, "closed", false, true)]
+    [InlineData("exact", 0, 0, "closed", true, false)]
+    [InlineData("exact", 3, 2, null, false, false)]
+    [InlineData("lowerBound", 3, 3, null, false, false)]
+    [InlineData("lowerBound", null, -1, null, false, false)]
+    [InlineData("unknown", null, null, "unknown", false, true)]
+    [InlineData("unknown", null, 3, "unknown", false, false)]
+    [InlineData("invented", 3, 3, null, false, false)]
+    [InlineData("exact", 3, 3, "closed", false, false)]
+    public async Task SixFieldAvailabilityPreservesBoundsClosureAndPositiveFilter(string quality,
+        int? exact, int? minimum, string? reason, bool availableOnly, bool accepted)
+    {
+        var known = quality is "exact" or "lowerBound";
+        var row = Row() with {
+            Availability = new("current", exact, Now, reason, minimum, quality),
+            SourceAsOf = new(Now, reason == "closed" ? null : Now, Now),
+            FieldStatus = Row().FieldStatus with { Availability = new(known ? "fresh" : "unknown", known ? null : "unknown") }
+        };
+        await using var provider = Services(new(new([row], null, Now)));
+        var search = provider.GetRequiredService<IOwnerReadTools>().Search(
+            new(10, 105, "CAR", 5, availableOnly, null, null, null, null, null), null, default);
+        if (accepted) Assert.Equal(minimum, Assert.Single((await search).Items).Availability.MinimumAvailableCount);
+        else Assert.Equal("dependency_unavailable", (await Assert.ThrowsAsync<OwnerReadFailure>(() => search)).Code);
+    }
+
+    [Theory]
+    [InlineData("stale-count")]
+    [InlineData("different-operation-time")]
+    [InlineData("closure-with-operation-time")]
+    public async Task SixFieldAvailabilityRejectsInvalidProvenance(string scenario)
+    {
+        var row = Row() with {
+            Availability = new("current", null, Now, null, 3, "lowerBound"),
+            SourceAsOf = new(Now, Now, Now),
+            FieldStatus = Row().FieldStatus with { Availability = new("fresh", null) }
+        };
+        row = scenario switch {
+            "stale-count" => row with { Availability = row.Availability with { AsOf = Now.AddSeconds(-61) } },
+            "different-operation-time" => row with { SourceAsOf = row.SourceAsOf with { Operations = Now.AddSeconds(-1) } },
+            _ => row with { Availability = new("current", 0, Now, "closed", 0, "exact") }
+        };
+        await using var provider = Services(new(new([row], null, Now)));
+        Assert.Equal("dependency_unavailable", (await Assert.ThrowsAsync<OwnerReadFailure>(() =>
+            provider.GetRequiredService<IOwnerReadTools>().Search(new(10, 105, "CAR", 5, false, null, null, null, null, null), null, default))).Code);
+    }
+
     private static ParkingSummary Row() => new(First, "Synthetic", "Synthetic", 10, 105, 10, "outdoor", ["CAR"],
         new("current", null, null, "unknown"), null, new(Now, null, Now),
         new(new("fresh", null), new("unknown", "unknown"), new("unknown", "not_configured")));
