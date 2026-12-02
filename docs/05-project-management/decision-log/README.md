@@ -28,7 +28,7 @@ Earlier dated decision/review records remain historical sources. v1.0 was an uns
 
 ## SPARK-272 availability decisions
 
-Use the [availability architecture and integration reference](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) for current rules, owner boundaries and acceptance status. The AV-DOC.2a successor is in working-tree review. The versioned records below preserve original decisions, findings and tests. Their dated instructions apply to the checkpoint where they were written.
+Use the [availability architecture and integration reference](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) for current rules, owner boundaries and acceptance status. DOC-A07 accepted the canonical successor in the independently reviewed [published AV-DOC.2a foundation](https://github.com/Quangthm/Mock-Project-Smart-Parking/commit/bc108483853e790d87de4cb26eeed1b51256158d). The versioned records below preserve original decisions, findings and tests. Their dated instructions apply to the checkpoint where they were written.
 
 | Revision | Historical purpose |
 |---|---|

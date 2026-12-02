@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 |---|---|
-| Status | Operations contract implemented and qualified. This wire reference is in AV-DOC.2a working-tree review, 2 December 2026. Actual service integration and activation require separate approval. |
+| Status | Operations contract implemented and qualified. DOC-A07 accepted this wire reference in the independently reviewed [published AV-DOC.2a foundation](https://github.com/Quangthm/Mock-Project-Smart-Parking/commit/bc108483853e790d87de4cb26eeed1b51256158d) on 2 December 2026. Actual service integration and activation require separate approval. |
 | Caller → receiver | Facility Service → Operations Service, SERVICE invocation for an authorized Operator view |
 | Method and path | `POST /internal/discovery/v1/resource-availability:read` |
 | Implementation pin | [76995626db85bb5d00a5adbafbadf7da45cf95d0](https://github.com/Quangthm/Mock-Project-Smart-Parking/commit/76995626db85bb5d00a5adbafbadf7da45cf95d0) |
@@ -92,6 +92,8 @@ All properties other than `overlay` in a non-null calculation object are nullabl
 5. `PARTIAL_EVIDENCE` — a required applicable aggregate lacks exact evidence, a visible occupation flag is missing, or a registered visible member lacks point/commitment/protection/allocation/backup/general evidence or applicable interval compatibility.
 
 ### Errors, ordering and budget
+
+The AV-DOC.2c Facility handoff should record the provisional caller-side timeout of 2,000 ms capped by the remaining outer budget. Actual Facility caller configuration and integration evidence are pending.
 
 After route selection the guard rejects a noncanonical selected alias (400), unavailable trust (503), then exhausted permits (429). The 1,500 ms processing budget starts at canonical request entry. It covers authentication, body read, validation, retrieval, evaluation and capped response preparation. The guard has 16 permits per instance, zero queue and no inline retry. It releases the permit before transmitting prepared bytes. Client disconnect cancels work and can leave no response. These transport bounds are independent of the database family sentinel and confer no site capacity or latency guarantee.
 
@@ -452,7 +454,7 @@ With private trust disabled, the canonical POST returns HTTP 503 before reading 
 | Input and canonical retrieval | [Request parser](../../../src/Services/OperationService/SmartParking.OperationService.API/ResourceAvailability/ResourceAvailabilityRequestReader.cs) · [Request model](../../../src/Services/OperationService/SmartParking.OperationService.Application/Discovery/ReadResourceAvailability.cs) · [Population validator](../../../src/Services/OperationService/SmartParking.OperationService.Application/Discovery/ReadResourceAvailabilityValidator.cs) · [Application handler](../../../src/Services/OperationService/SmartParking.OperationService.Application/Discovery/ReadResourceAvailabilityHandler.cs) · [Reader](../../../src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs) · [Fact selection](../../../src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryFactBatchQuery.cs) |
 | Returned fields, reason ordering and serialization | [Response writer](../../../src/Services/OperationService/SmartParking.OperationService.API/ResourceAvailability/ResourceAvailabilityResponseWriter.cs) |
 
-Controlled [contract assertions](../../../tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityContractTests.cs) and [HTTP assertions](../../../tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityHttpTests.cs) cover transport behavior. The [PostgreSQL assertions](../../../tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityPostgresTests.cs) and [execution ledger](../../../ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md) distinguish the earlier .3c isolated performance measurements from A14's four passing methods, each executed once, zero failures/skips/repeats. A15 accepted these five objectives:
+Controlled [contract assertions](../../../tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityContractTests.cs) and [HTTP assertions](../../../tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityHttpTests.cs) cover transport behavior. The [PostgreSQL assertions](../../../tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityPostgresTests.cs) and [completed execution ledger](../../../ai/tasks/completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md) distinguish the earlier .3c isolated performance measurements from A14's four passing methods, each executed once, zero failures/skips/repeats. A15 accepted these five objectives:
 
 | A14 method | Objectives and evidence |
 |---|---|

@@ -8,7 +8,7 @@ Enhancement A added **six distinct passing tests** for keyword/filter combinatio
 
 Enhancement B added **six distinct passing tests**: two Facility tests against disposable PostgreSQL for published/withdrawn/unusable location and private JWT permission, three Operations tests against disposable PostgreSQL for confirmation ordering, Account isolation, fallback, owner response handling and read-only behavior, and one Operations HTTP authorization test for anonymous/wrong-role access. The directly affected existing Facility candidate-route authorization regression passed again and is not an additional distinct test. Facility and Operations API builds passed. The initial sandboxed VSTest runs **aborted before test execution** when the test host did not connect within 90 seconds; successful isolated PostgreSQL runs followed outside the sandbox with zero failures or skips. Aborts are not passes.
 
-**Cumulative distinct automated passes: 121 = 109 original + 6 Enhancement A + 6 Enhancement B.** Enhancement C changes documentation only; no builds or automated tests were rerun. See [the enhancement session](../../../ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md) for the cumulative record.
+**Cumulative distinct automated passes: 121 = 109 original + 6 Enhancement A + 6 Enhancement B.** Enhancement C changes documentation only; no builds or automated tests were rerun. See [the enhancement session](../../../ai/tasks/completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md) for the cumulative record.
 
 ## NOT RUN
 

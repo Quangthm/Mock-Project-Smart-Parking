@@ -515,7 +515,7 @@ SPARK-272 branch links use a moving ref. Verify HEAD before use.
 - [Chatbot search handoff](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/feature/SPARK-272-driver-view-parking-information-and-availability/docs/05-project-management/handoffs/SPARK-272-chatbot-search.md)
 - [Signed headroom helper](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/feature/SPARK-272-driver-view-parking-information-and-availability/src/Services/OperationService/SmartParking.OperationService.Domain/Reservations/WalkInProtectionHeadroom.cs)
 - [Public mapping and freshness](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/feature/SPARK-272-driver-view-parking-information-and-availability/src/Services/OperationService/SmartParking.OperationService.Application/Discovery/ParkingSearchHandler.cs)
-- [AV-E1a.1 PostgreSQL closure / AV-E2a proposal](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/feature/SPARK-272-driver-view-parking-information-and-availability/ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md#av-e1a1-postgresql-closure-gate--submitted-for-lead-acceptance)
+- [AV-E1a.1 PostgreSQL closure / AV-E2a proposal](../../../ai/tasks/completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md#av-e1a1-postgresql-closure-gate--submitted-for-lead-acceptance)
 
 Suggested placement: `docs/05-project-management/handoffs/SPARK-272-AI-Chatbot-Architecture-Handoff.md`.
 

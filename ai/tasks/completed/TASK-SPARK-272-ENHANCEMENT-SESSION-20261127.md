@@ -1,5 +1,18 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 2 December 2026 — Scoped closure and continuation
+
+**Status: Completed.** The completed scope is the accepted Operations availability implementation through AV-E2d and the accepted AV-DOC.2a documentation foundation. SPARK-272 continues. Actual Facility integration, consumer acceptance, physical writer replacement, recovery, realtime, activation and manual acceptance each retain their own gates. The [active continuation](../active/TASK-SPARK-272-SESSION-20261202.md) identifies owners and the evidence each still owes.
+
+| Lead decision | Evidence and disposition |
+|---|---|
+| A12 and A13 | A12 authorized the bounded AV-E2d.1 future CAR implementation. A13 accepted its controlled results. Independent source and assertion review at `b35575dbcbf4dc9ad535de9e29e1f37a376de512` satisfied the condition for A14. |
+| A14 and A15 | A14 separately authorized isolated PostgreSQL qualification. Four distinct methods each passed once and covered five objectives, with zero failures, skips or repeats. A15 accepted those results and the two-file qualification closure. Independent publication review verified the package at `76995626db85bb5d00a5adbafbadf7da45cf95d0`. |
+| DOC-A07 | The Lead accepted the published AV-DOC.2a architecture and contract foundation and its independent post-push review at `bc108483853e790d87de4cb26eeed1b51256158d`. |
+| DOC-A08 and DOC-A09 | DOC-A08 authorized the scoped session disposition. The first pre-move check stopped before edits because the Facility–Operations contract used a live reference outside the nine-file scope. After independent verification, DOC-A09 authorized changing that single reference definition as the tenth file. AV-DOC.2b is submitted for independent review. |
+
+The entries below preserve the status, commands and findings recorded at each historical checkpoint.
+
 ## 2 December 2026 — AV-DOC.2a architecture and contract foundation
 
 **In Progress.** A15 accepted AV-E2d.2's four passing PostgreSQL methods, five objectives and two-file documentation closure. Independent publication review completed at `76995626db85bb5d00a5adbafbadf7da45cf95d0`. This supersedes the preparation-time status below. AV-DOC.1 was accepted subject to DOC-R01–DOC-R07. DOC-D01–DOC-D07 and DOC-A01–DOC-A06 authorize only the two foundation documents, seven routing/status edits and this active record for AV-DOC.2a.
