@@ -1,11 +1,12 @@
 namespace SmartParking.OperationService.Domain.Reservations;
 
-// Request-local accounting at the actual evaluation instant for named CAR inventory.
+// Request-local recovery and admission deductions for one named CAR point calculation.
 internal sealed class WalkInProtectionHeadroom
 {
     private readonly HashSet<Guid> ordinary;
     private readonly HashSet<Guid> affected = [];
     private readonly HashSet<Guid> unresolvedAdmissions = [];
+    private readonly Dictionary<Guid, Guid> occupiedAssignments = [];
     private readonly HashSet<Guid> representedBays = [];
     private readonly Dictionary<Guid, List<CapacityDemand>> claimsByBay = [];
     private readonly HashSet<Guid> uncertainClaims = [];
@@ -13,11 +14,17 @@ internal sealed class WalkInProtectionHeadroom
     private int possiblyUnrepresented;
     private bool ambiguous;
     private bool missingOwner;
+    private readonly bool current;
+    internal bool? OrdinaryDemand { get; }
 
     public WalkInProtectionHeadroom(IReadOnlyCollection<NamedCapacityResource> candidates,
-        IReadOnlyList<CapacityVisit> visits, IReadOnlyList<CapacityDemand> bookings, DateTimeOffset at)
+        IReadOnlyList<CapacityVisit> visits, IReadOnlyList<CapacityDemand> bookings, AvailabilityTarget target)
     {
         ordinary = candidates.Where(r => r.Eligibility(false, false) == true).Select(r => r.SlotId).ToHashSet();
+        current = target.Purpose == AvailabilityEvaluationPurpose.Current;
+        OrdinaryDemand = ReservationAvailability.ProjectsOrdinaryCarDemand(target);
+        if (OrdinaryDemand == false) return; // Claims and active pins are still observed at the target.
+        var at = target.TargetAt;
         var owners = bookings.Select(b => b.Id).ToHashSet();
         // Conflicting physical reports on one bay still block that bay. Additional
         // independent admissions there may lack a separately represented ordinary unit.
@@ -47,10 +54,15 @@ internal sealed class WalkInProtectionHeadroom
         if (unresolvedAdmissions.Remove(visit.Id)) independentAdmissions++;
     }
 
+    public void ObserveOccupiedAssignment(Guid slot, Guid owner)
+    {
+        if (OrdinaryDemand != true) occupiedAssignments[slot] = owner;
+    }
+
     public void MissingLocation(Guid owner) => uncertainClaims.Add(owner);
 
     public void ObserveClaim(Guid slot, CapacityDemand booking, CapacityVisit? linkedVisit, bool inconsistent,
-        bool independentOccupant, bool? protection)
+        bool independentOccupant, bool? protection, bool representedByEntitlement)
     {
         if (booking.Category != "CAR")
         {
@@ -70,7 +82,7 @@ internal sealed class WalkInProtectionHeadroom
 
         // A linked unlocated entrant may already consume the named entitlement or its
         // recovery headroom. Require a distinct, evidenced unit before removing it from U.
-        if (linkedVisit is { Slot: null } && (protection == true || !independentOccupant) &&
+        if (linkedVisit is { Slot: null } && (current || representedByEntitlement) && (protection == true || !independentOccupant) &&
             representedBays.Add(slot))
             unresolvedAdmissions.Remove(linkedVisit.Id);
     }
@@ -79,7 +91,8 @@ internal sealed class WalkInProtectionHeadroom
         AvailabilityCoverage coverage, IReadOnlyList<CapacityAllocation> unresolved, DateTimeOffset point)
     {
         if (missingOwner || general.Minimum is not int minimum ||
-            !coverage.HasFlag(AvailabilityCoverage.Operational | AvailabilityCoverage.Admissions))
+            !coverage.HasFlag(AvailabilityCoverage.Operational) ||
+            OrdinaryDemand != false && !coverage.HasFlag(AvailabilityCoverage.Admissions))
             return AvailabilityMeasure.Unknown;
 
         // Each unresolved pin can carry at most one owner obligation. Its two appearances
@@ -89,6 +102,7 @@ internal sealed class WalkInProtectionHeadroom
             if (pin.ReservationId is not Guid owner || owner == Guid.Empty) return AvailabilityMeasure.Unknown;
             uncertainClaims.Add(owner);
         }
+        int certainAssignmentRecoveries = 0;
         foreach (var (bay, claims) in claimsByBay)
         {
             bool disputed = uncertainSlots.Contains(bay);
@@ -98,13 +112,31 @@ internal sealed class WalkInProtectionHeadroom
                 disputed |= previousEnd > claim.Start;
                 previousEnd = claim.End;
             }
+            // A corroborated occupied pin has its own lifetime. Only a different owner's
+            // protection can create recovery here, even when the ordinary forecast has ended.
+            if (occupiedAssignments.TryGetValue(bay, out var assignedOwner))
+            {
+                bool recovery = false;
+                foreach (var claim in claims.Where(c => c.Id != assignedOwner))
+                {
+                    var protectedAtPoint = claim.AdvanceProtectionAt(point);
+                    if (protectedAtPoint is null) uncertainClaims.Add(claim.Id);
+                    recovery |= protectedAtPoint == true;
+                }
+                if (recovery)
+                {
+                    affected.Add(bay);
+                    certainAssignmentRecoveries++;
+                }
+            }
             if (disputed) uncertainClaims.UnionWith(claims.Select(c => c.Id));
         }
 
         if (!ambiguous && unresolvedAdmissions.Count == 0 && uncertainClaims.Count == 0)
         {
             int result = minimum - affected.Count - independentAdmissions;
-            return general.Exact.HasValue ? AvailabilityMeasure.Known(result) : AvailabilityMeasure.AtLeast(result);
+            var uncertainProjection = OrdinaryDemand is null && (affected.Count > certainAssignmentRecoveries || independentAdmissions > 0);
+            return general.Exact.HasValue && !uncertainProjection ? AvailabilityMeasure.Known(result) : AvailabilityMeasure.AtLeast(result);
         }
 
         // At most one additional ordinary unit per disputed entitlement and one per
