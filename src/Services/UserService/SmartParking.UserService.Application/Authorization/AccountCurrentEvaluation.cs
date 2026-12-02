@@ -36,7 +36,7 @@ public sealed class EvaluateAccountCurrentHandler(IAccountAuthorityRepository ac
         var request = command.Request;
         if (request.WorkflowId == Guid.Empty || request.AttemptId == Guid.Empty || request.UserId == Guid.Empty ||
             request.AccountId == Guid.Empty || request.AttemptNumber is < 1 or > 3 || request.Role != "driver" ||
-            request.Operation is not ("CREATE_RESERVATION" or "CANCEL_OWN_RESERVATION") ||
+            request.Operation is not ("CREATE_RESERVATION" or "CANCEL_OWN_RESERVATION" or "SUBSCRIBE_MONTHLY_PASS") ||
             request.AttemptDeadline > request.OverallDeadline || request.AdmittedAt >= request.AttemptDeadline ||
             request.OverallDeadline - request.AdmittedAt > TimeSpan.FromSeconds(90))
             throw new ArgumentException("Invalid current-account message contract.");

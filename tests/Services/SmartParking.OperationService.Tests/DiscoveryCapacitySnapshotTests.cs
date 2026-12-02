@@ -13,6 +13,16 @@ public sealed class DiscoveryCapacitySnapshotTests
         new(tenant, site, Guid.NewGuid(), DateTimeOffset.UtcNow,
             slots.Select(id => new NamedCapacityResource(id, ["CAR"], true, true)).ToArray(), true, true);
 
+    [Fact]
+    public async Task ScanReaderRequiresTheWriterGuardsBeforeOpeningAnIndependentRead()
+    {
+        using var db = new ReservationDbContext(new DbContextOptionsBuilder<ReservationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var reader = new DiscoveryCapacityBatchReader(db, new OperationsConcurrency(db));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadCurrentForGuardedScanAsync(
+            Scope(Guid.NewGuid(), Guid.NewGuid(), []), "29A12345", default));
+    }
+
     [QuoteDatabaseFact]
     public async Task PersistedPolicyRecoveryRequiresAcceptanceTimeAndAnAuthorizedOverride()
     {
@@ -211,7 +221,5 @@ public sealed class DiscoveryCapacitySnapshotTests
         await db.SaveChangesAsync();
         Assert.Equal(0, await Bookable());
         await Assert.ThrowsAsync<InvalidOperationException>(() => guarded.ReadAsync(row, now, default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => guarded.ReadPhysicalAsync(
-            new ParkingSessionRow { SiteId = site, TenantId = tenant }, now, default));
     }
 }

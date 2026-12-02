@@ -18,7 +18,6 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
     private static readonly TimeSpan MaxSearchStay = TimeSpan.FromDays(1);
     private static readonly TimeSpan MaxSearchAdvance = TimeSpan.FromDays(7);
     private const int MaxCatalogueSites = 1000;
-    private static readonly TimeSpan SearchDeadline = TimeSpan.FromSeconds(5);
 
     public async Task<SearchPage> Handle(SearchParking request, CancellationToken ct)
     {
@@ -40,7 +39,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             if (at >= after.Anchor.AddMinutes(5)) throw new DiscoveryFailure(409, "CURSOR_EXPIRED");
         }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(SearchDeadline);
+        deadline.CancelAfter(DiscoveryPolicy.Deadline);
         try
         {
             return await Assemble(filter, hash, after, at, deadline.Token);

@@ -29,12 +29,6 @@ public sealed class ReservationAvailabilityRepository(ReservationDbContext db, O
             proposed.ClaimEndTime ?? proposed.ExpectedEndTime, at, proposed.VehicleType, ct);
     }
 
-    public Task<ReservationAvailabilityFacts> ReadPhysicalAsync(ParkingSessionRow session, DateTimeOffset at, CancellationToken ct)
-    {
-        RequireGuards(session.SiteId, session.NormalizedPlate);
-        return new CapacityFactsQuery(db).ReadAsync(session.TenantId, session.SiteId, at, null, at, null, ct);
-    }
-
     private void RequireGuards(Guid siteId, string? plate)
     {
         if (!guards.HoldsSite(siteId) || !guards.HoldsPlate(plate))

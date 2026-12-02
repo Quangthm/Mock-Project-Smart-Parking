@@ -107,8 +107,6 @@ services:
       SMARTPARK_RABBITMQ_PORT: "5672"
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
       ConnectionStrings__Parking: "Host=facility-db;Port=5432;Database=smartpark_facility;Username=smartpark_facility;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
-      # SPARK-244 realtime: enables OccupancyProjectionWorker (unset -> consumer stays off).
-      RabbitMq__ConnectionString: "amqp://${SMARTPARK_RABBITMQ_USER:-smartpark}:${SMARTPARK_RABBITMQ_PASSWORD_URI_ENCODED:-${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}}@rabbitmq:5672/${SMARTPARK_RABBITMQ_VHOST:-smartpark}"
     ports:
       - "127.0.0.1:5045:8080"
     networks:

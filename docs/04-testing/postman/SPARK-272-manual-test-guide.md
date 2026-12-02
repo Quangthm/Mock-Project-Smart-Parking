@@ -1,15 +1,19 @@
 # SPARK-272 manual search checks
 
+> **Release and evidence · 2 December 2026.** The December 4 PR #122 demo at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` uses four-field exact-only availability and v2 cursors. The published six-field exact/minimum feature and v3 cursors require coordinated consumer cutover. Prepared fixture expectations and existing executable assertions below use the demo contract. The recorded offline 57/56/55 observations and accepted isolated Operations results have separate evidence scopes. Installed rehearsal and manual acceptance remain pending. See the [public parking-search specification](../../03-design/api/SPARK-272-parking-search.md).
+
 Import [the collection](SPARK-272-Parking-Search.postman_collection.json) and [local example environment](SPARK-272-Local.postman_environment.example.json). The MVP examples below use the deterministic A/B/C dataset. Live rehearsal remains pending. The original requests also support other published sites when the tester supplies their coordinates and fixture prerequisites.
 
 Use the [implementation register](../../05-project-management/decision-log/deferred-and-implementation-register.md#mvp-seed-production-follow-ups--28-november-2026) for production follow-ups, including the source and policy evidence behind the fixture limitations below.
 
 ## MVP rehearsal preflight
 
+Use the [MVP Seed Dataset & Demo Guide](../SmartParking-MVP-Seed-Demo-Guide.md) for setup commands, the fixture catalogue and presentation walkthroughs.
+
 Use the example environment with the existing collection. Requests 01–32 retain the original regression coverage. The MVP folders add requests 33–49. Run individually and record status, trace ID, observation time, fixture T, Account role and site. Redact bearer tokens, passwords and private service evidence.
 
 1. Confirm the isolated Compose project and volumes with `docker compose --project-name <project> -f compose.schema-integration.yml ps`. Confirm the existing schemas, active Platform Admin, restored UserService BCrypt dependency, and compatible installed policy history. The schedule needs about 51h20m of compatible history. Ask the environment owner to resolve any gap using approved Strategy A. Keep APIs, host clients and writers disconnected while seeding. Check [local setup](../../../LOCAL-SETUP.md) and the [reservation workflow prerequisites](SPARK-273-manual-test-guide.md#1-prepare-the-local-stack).
-2. Use PowerShell running on .NET 10 or later, with built net10.0 Payment and Operations Domain/Application assemblies from the current checkout. Preview does not access PostgreSQL. It generates the manifest, runs the offline ledger and evaluator checks, and prints identities, timestamps and discovery bindings. The preview window is assumed. First persistence, installed schema constraints, replay, reset, and runtime behavior still require authorized rehearsal.
+2. Use PowerShell 7.6 or newer (Core) running on .NET 10 or later, with built net10.0 Payment and Operations Domain/Application assemblies from the current checkout. Preview does not access PostgreSQL. It generates the manifest, runs the offline ledger and evaluator checks, and prints identities, timestamps and discovery bindings. The preview window is assumed. First persistence, installed schema constraints, replay, reset, and runtime behavior still require authorized rehearsal.
 3. After seed verification, configure the discovery dependencies below, then start the approved local APIs. Use **33** at `/health` for User, Facility, Operations and Payment. Their example ports are 5035, 5045, 5055 and 5065. Verify actual URLs. A health response establishes process reachability. Then sign in, verify role scope, and use **36** to confirm all five publication grants. Test Payment and Operations reads only after this preflight.
 
 ```powershell
@@ -91,6 +95,8 @@ The midpoint averages each coordinate. It is a coordinate midpoint, with approxi
 At the comparison origin and 50 km, the offline expected orders are `01,02,03,04,05` for distance, `01,02,04,03,05` for price and `02,01,04,03,05` for current availability. Price ties at 15,000 VND/hour go to nearer MVP-02. MVP-04 has headroom 42. MVP-05 follows the known counts with unknown headroom. Update `expectedMvpSites` to match the sort before sending **36**.
 
 ## Availability and exceptional cases
+
+For the separately coordinated v3 rehearsal, verify exact positive and certified positive minimum each qualify for the positive-confirmed filter. Zero minimum means no positive capacity proved. Exact zero is an exact result. Unknown and stale evidence expose no count, and stale applicability withdraws both numbers. Keep unsupported motorcycle capacity distinct from true zero, and filtered-empty success distinct from a genuine dependency failure. Keep demo assertions on v2 until coordinated activation.
 
 **37** uses the comparison origin, 50 km, and the installed T+5h to T+6h interval. Compare with the values below. All values are offline expectations at the fixture reference, pending live acceptance. Inspect `data.items[].availability.kind`, `availableCount`, field freshness, `price.kind`, `amountVnd` and `billingUnit`. Current price is hourly. Interval price is the total for the requested stay.
 

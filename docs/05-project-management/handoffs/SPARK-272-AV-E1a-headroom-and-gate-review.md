@@ -1,5 +1,7 @@
 # SPARK-272 AV-E1a | Walk-in headroom and gate enforcement review
 
+> **Supersession · 2 December 2026.** AV-21 withdrew the mandatory headroom gate proposal below. Signed current W and projected CAR Wp are implemented at their accepted evidence levels. Count one R per affected effective occupied bay, correlate independent unrepresented admissions in U, and preserve physical guards. Approved gate behavior is advisory warning and explicit acknowledgement or authorized override. Actual gate and writer replacement remains separately gated under AV-24. See [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) §§7, 18–19.
+
 **Historical checkpoint.** The following verification and gate proposal record AV-20 at the time of delivery. [AV-21](../decision-log/SPARK-272-Architecture-Decisions-v0.7.md) supersedes the clamp, blanket unlocated uncertainty and mandatory gate proposal. MVP admission is advisory.
 
 **Disposition at AV-E1a.** Current advisory CAR search uses AV-20 for supported named inventory. The gate writer still needs separately reviewed enforcement. The [v0.6 decision record](../decision-log/SPARK-272-Architecture-Decisions-v0.6.md) contains the lead approvals and historical baseline. This handoff records implementation evidence. AV-D1 remains at its Facility dependency, AV-D2 remains deferred and AV-E2 has not started.

@@ -138,7 +138,7 @@ public sealed class PostgresParkingStructureRepository(NpgsqlDataSource source) 
                 foreach (var id in livePathsAtLoad.Except(structure.Paths.Select(p => p.Id)))
                     await Execute(db, tx, "UPDATE parking_access_paths SET deleted_at=CURRENT_TIMESTAMP WHERE id=$1", ct, id);
                 foreach (var id in liveSlotsAtLoad.Except(structure.Slots.Select(s => s.Id)))
-                    await Execute(db, tx, "UPDATE parking_slots SET deleted_at=CURRENT_TIMESTAMP WHERE id=$1", ct, id);
+                    await Execute(db, tx, "UPDATE parking_slots SET deleted_at=CURRENT_TIMESTAMP, physical_state=CASE WHEN physical_state='OCCUPIED' THEN 'AVAILABLE' ELSE physical_state END WHERE id=$1", ct, id);
                 foreach (var id in liveUnitsAtLoad.Except(structure.Units.Select(u => u.Id)))
                     await Execute(db, tx, "UPDATE spatial_units SET deleted_at=CURRENT_TIMESTAMP WHERE id=$1", ct, id);
                 foreach (var u in structure.Units.OrderBy(u => u.Path.Length))
@@ -304,18 +304,19 @@ public sealed class PostgresParkingStructureRepository(NpgsqlDataSource source) 
         await using (var cmd = Command(db, tx, "SELECT id,parent_id,path,unit_type,name,max_capacity FROM spatial_units WHERE site_id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL", siteId, tenantId))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct)) releasedUnits.Add(new(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), Enum.Parse<UnitType>(r.GetString(3)), r.GetString(4), r.GetInt32(5)));
-        await using (var cmd = Command(db, tx, "SELECT id,spatial_unit_id,slot_code,supported_vehicle_type,slot_type,CASE physical_state WHEN 'AVAILABLE' THEN 'OPERATIONAL' WHEN 'OCCUPIED' THEN 'OPERATIONAL' WHEN 'UNAVAILABLE' THEN 'BLOCKED' ELSE physical_state END,(physical_state='OCCUPIED'),coordinates_3d::text,features::text,reservation_state,updated_at FROM parking_slots WHERE site_id=$1 AND tenant_id=$2 AND deleted_at IS NULL" + (write ? " FOR UPDATE" : ""), siteId, tenantId))
+        var occupied = snapshot?.OccupiedSlots?.ToHashSet() ?? [];
+        await using (var cmd = Command(db, tx, "SELECT id,spatial_unit_id,slot_code,supported_vehicle_type,slot_type,CASE physical_state WHEN 'AVAILABLE' THEN 'OPERATIONAL' WHEN 'OCCUPIED' THEN 'OPERATIONAL' WHEN 'UNAVAILABLE' THEN 'BLOCKED' ELSE physical_state END,coordinates_3d::text,features::text,reservation_state,updated_at FROM parking_slots WHERE site_id=$1 AND tenant_id=$2 AND deleted_at IS NULL" + (write ? " FOR UPDATE" : ""), siteId, tenantId))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct))
             {
-                var vType = r.IsDBNull(3) ? VehicleType.CAR : Enum.Parse<VehicleType>(r.GetString(3)); var sType = r.IsDBNull(4) ? SlotType.STANDARD : Enum.Parse<SlotType>(r.GetString(4)); var opStatus = r.IsDBNull(5) ? OperationalStatus.OPERATIONAL : Enum.Parse<OperationalStatus>(r.GetString(5)); slots.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), vType, sType, opStatus, r.GetBoolean(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9)));
-                versions[r.GetGuid(0)] = r.GetDateTime(10);
+                var vType = r.IsDBNull(3) ? VehicleType.CAR : Enum.Parse<VehicleType>(r.GetString(3)); var sType = r.IsDBNull(4) ? SlotType.STANDARD : Enum.Parse<SlotType>(r.GetString(4)); var opStatus = r.IsDBNull(5) ? OperationalStatus.OPERATIONAL : Enum.Parse<OperationalStatus>(r.GetString(5)); slots.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), vType, sType, opStatus, occupied.Contains(r.GetGuid(0)), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8)));
+                versions[r.GetGuid(0)] = r.GetDateTime(9);
             }
         // Released rows are read-only candidates for an explicit restore. A NULL projection column cannot
         // be represented as a ParkingSlot (DE-6), so such a row is not offered for restoration.
-        await using (var cmd = Command(db, tx, "SELECT id,spatial_unit_id,slot_code,supported_vehicle_type,slot_type,CASE physical_state WHEN 'AVAILABLE' THEN 'OPERATIONAL' WHEN 'OCCUPIED' THEN 'OPERATIONAL' WHEN 'UNAVAILABLE' THEN 'BLOCKED' ELSE physical_state END,(physical_state='OCCUPIED'),coordinates_3d::text,features::text,reservation_state FROM parking_slots WHERE site_id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL AND supported_vehicle_type IS NOT NULL", siteId, tenantId))
+        await using (var cmd = Command(db, tx, "SELECT id,spatial_unit_id,slot_code,supported_vehicle_type,slot_type,CASE physical_state WHEN 'AVAILABLE' THEN 'OPERATIONAL' WHEN 'OCCUPIED' THEN 'OPERATIONAL' WHEN 'UNAVAILABLE' THEN 'BLOCKED' ELSE physical_state END,coordinates_3d::text,features::text,reservation_state FROM parking_slots WHERE site_id=$1 AND tenant_id=$2 AND deleted_at IS NOT NULL AND supported_vehicle_type IS NOT NULL", siteId, tenantId))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
-            while (await r.ReadAsync(ct)) { var rvType = r.IsDBNull(3) ? VehicleType.CAR : Enum.Parse<VehicleType>(r.GetString(3)); var rsType = r.IsDBNull(4) ? SlotType.STANDARD : Enum.Parse<SlotType>(r.GetString(4)); var ropStatus = r.IsDBNull(5) ? OperationalStatus.OPERATIONAL : Enum.Parse<OperationalStatus>(r.GetString(5)); releasedSlots.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), rvType, rsType, ropStatus, r.GetBoolean(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9))); }
+            while (await r.ReadAsync(ct)) { var rvType = r.IsDBNull(3) ? VehicleType.CAR : Enum.Parse<VehicleType>(r.GetString(3)); var rsType = r.IsDBNull(4) ? SlotType.STANDARD : Enum.Parse<SlotType>(r.GetString(4)); var ropStatus = r.IsDBNull(5) ? OperationalStatus.OPERATIONAL : Enum.Parse<OperationalStatus>(r.GetString(5)); releasedSlots.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), rvType, rsType, ropStatus, occupied.Contains(r.GetGuid(0)), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8))); }
         // The table is the source of truth for eligibility. One query per load, covering released rows so a
         // resurrection reuses the surviving compatibility set; with no rows the projection column stands in.
         var compatibility = new Dictionary<Guid, VehicleType[]>();

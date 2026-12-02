@@ -14,6 +14,7 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
 
     public async Task<DiscoveryCandidateBatch> ReadAsync(ReadDiscoverySlotCandidatesQuery query, CancellationToken ct)
     {
+        var scan = query.Purpose == "SIMULATED_SCAN";
         var ids = query.Sites.Select(s => s.SiteId).ToArray();
         await using var db = await source.OpenConnectionAsync(ct);
         await using var tx = await db.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
@@ -43,16 +44,18 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
             }
         }
         foreach (var expected in query.Sites)
-            if (!sites.TryGetValue(expected.SiteId, out var site) || site.ConfigurationVersion != expected.ConfigurationVersion)
+            if (!sites.TryGetValue(expected.SiteId, out var site) || !scan && site.ConfigurationVersion != expected.ConfigurationVersion)
                 throw new StructureException("SEARCH_CHANGED", "Restart the search with the current publication.");
 
         await using var candidates = new NpgsqlCommand("""
-            SELECT s.site_id,s.tenant_id,s.id,s.physical_state,s.updated_at,eligibility.car,eligibility.outcome
+            SELECT s.site_id,s.tenant_id,s.id,s.physical_state,s.updated_at,eligibility.car,eligibility.outcome,eligibility.only_car,
+                   s.reservation_state IS NOT DISTINCT FROM 'BACKUP'
             FROM (SELECT * FROM parking_slots WHERE site_id=ANY(@ids) AND deleted_at IS NULL LIMIT @limit) s
             """ + "\n" + SlotEligibilitySql.Decision + "\nORDER BY s.site_id,s.id", db, tx);
+        candidates.Parameters.AddWithValue("structural_only", scan);
         candidates.Parameters.AddWithValue("ids", ids);
         candidates.Parameters.AddWithValue("limit", MaxRegisteredSlots + 1);
-        candidates.Parameters.AddWithValue("start", query.StartAt ?? query.At);
+        candidates.Parameters.AddWithValue("start", scan ? asOf : query.StartAt ?? query.At);
         candidates.Parameters.AddWithValue("end", NpgsqlDbType.TimestampTz, (object?)query.EndAt ?? DBNull.Value);
         var examined = 0;
         await using (var rows = await candidates.ExecuteReaderAsync(ct))
@@ -63,6 +66,22 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
                     throw new StructureException("CATALOGUE_UNAVAILABLE", "Candidate batch exceeds the supported read size.");
                 var site = sites[rows.GetGuid(0)];
                 if (site.TenantId != rows.GetGuid(1) || rows.GetGuid(2) == Guid.Empty) throw InvalidScope();
+                if (scan)
+                {
+                    if (rows.IsDBNull(5) || rows.IsDBNull(7) || rows.GetString(6) == "INVALID_SCOPE")
+                        throw InvalidScope();
+                    if (!rows.GetBoolean(7)) continue;
+                    var structuralOutcome = rows.GetString(6);
+                    bool? eligible = structuralOutcome switch
+                    {
+                        "ELIGIBLE" => true,
+                        "INELIGIBLE" => false,
+                        _ => null
+                    };
+                    slots[site.SiteId].Add(new(rows.GetGuid(2), structuralOutcome, rows.GetString(3),
+                        rows.GetFieldValue<DateTimeOffset>(4)) { Eligible = eligible, FixedBackup = rows.GetBoolean(8) });
+                    continue;
+                }
                 // A missing compatibility declaration is insufficient evidence for a complete discovery result.
                 var outcome = rows.IsDBNull(5) ? "DEPENDENCY_UNAVAILABLE" : rows.GetString(6);
                 if (outcome == "DEPENDENCY_UNAVAILABLE") sites[site.SiteId] = site with { Complete = false };
@@ -71,7 +90,7 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
             }
         }
         await tx.CommitAsync(ct);
-        return new(asOf, query.At, query.StartAt, query.EndAt, ids.Select(id => sites[id]).ToArray());
+        return new(asOf, scan ? asOf : query.At, query.StartAt, query.EndAt, ids.Select(id => sites[id]).ToArray());
     }
 
     private static StructureException InvalidScope() =>

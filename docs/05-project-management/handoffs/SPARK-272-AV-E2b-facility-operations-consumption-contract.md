@@ -598,7 +598,7 @@ Suggested commit body for a separately authorized checkpoint. Record the lead’
 [resdec]: ../../../docs/05-project-management/decision-log/SPARK-273-Architecture-Decisions-v0.8.md
 [gate]: ../../../docs/05-project-management/handoffs/SPARK-272-AV-E1a-headroom-and-gate-review.md
 [moto]: ../../../docs/05-project-management/handoffs/SPARK-272-AV-D1-facility-motorcycle-evidence.md
-[session]: ../../../ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md
+[session]: ../../../ai/tasks/completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md
 [fctrl]: https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/ad9add9a12f155eeda0bab9dbadb3c7a62456e38/src/Services/FacilityService/SmartParking.FacilityService.API/Controllers/FacilityController.cs
 [fquery]: https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/ad9add9a12f155eeda0bab9dbadb3c7a62456e38/src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Layout/Queries/GetOperationalLayout/GetOperationalLayoutQueryHandler.cs
 [caller]: https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/ad9add9a12f155eeda0bab9dbadb3c7a62456e38/src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/LayoutCallerResolver.cs

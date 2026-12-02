@@ -12,6 +12,8 @@ using SmartParking.OperationService.Infrastructure.PassPlans;
 using SmartParking.OperationService.Persistence;
 using SmartParking.OperationService.Application.Reservations;
 using SmartParking.OperationService.Infrastructure.Reservations;
+using SmartParking.OperationService.Application.Passes;
+using SmartParking.OperationService.Infrastructure.Passes;
 
 namespace SmartParking.OperationService.Infrastructure;
 
@@ -42,6 +44,12 @@ public static class InfrastructureDependencyInjection
 
         var serviceKey = configuration["Services:Key"]
             ?? throw new InvalidOperationException("Configure Services:Key.");
+        services.AddHttpClient<IPassVehicleOwner, PassVehicleClient>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:User"] ?? "http://localhost:5035/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.DefaultRequestHeaders.Add("X-Service-Key", serviceKey);
+        });
         services.AddHttpClient<ReservationCommercialClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
@@ -50,6 +58,21 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IReservationCommercialOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
         if (configuration.GetValue<bool>("ReservationIntegration:ReviewedSettlementEnabled"))
             services.AddScoped<IReservationQuoteOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
+        services.AddHttpClient<IPassFinancialTermsOwner, PassFinancialTermsClient>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddHttpClient<IPassPaymentOrderOwner, PassPaymentOrderClient>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddHttpClient<IPassLatePaymentReconciler, PassLatePaymentReconcilerClient>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddHttpClient<ReservationFacilityClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:Facility"] ?? configuration["Services:Parking"] ?? "http://localhost:5045/");
@@ -58,17 +81,6 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IReservationFacilityOwner>(p => p.GetRequiredService<ReservationFacilityClient>());
         services.AddScoped<Application.Discovery.IHistoricalSiteLocationOwner>(
             p => p.GetRequiredService<ReservationFacilityClient>());
-        services.AddHttpClient<ParkingGateSlotClient>(client =>
-        {
-            client.BaseAddress = new(configuration["Services:Parking"]
-                ?? configuration["Services:Facility"]
-                ?? "http://localhost:5045/");
-            client.Timeout = TimeSpan.FromSeconds(10);
-            client.DefaultRequestHeaders.Add("X-Service-Key", serviceKey);
-        });
-        services.AddScoped<IOperatorGateSlotClaims>(provider =>
-            provider.GetRequiredService<ParkingGateSlotClient>());
-
         services.AddHttpClient<CheckoutPaymentClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");

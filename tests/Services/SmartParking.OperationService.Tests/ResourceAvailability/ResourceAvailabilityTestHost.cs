@@ -20,6 +20,8 @@ namespace SmartParking.OperationService.Tests.PrivateDiscovery;
 
 internal sealed class ResourceAvailabilityTestHost : IDiscoveryCapacityBatchReader, IAsyncDisposable
 {
+    public Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct) =>
+        throw new NotSupportedException("This fixture exercises discovery reads only.");
     internal const string Route = "/internal/discovery/v1/resource-availability:read";
     internal const string Facility = "SmartParking.FacilityService";
     internal const string Operations = "SmartParking.OperationService";

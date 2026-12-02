@@ -1,3 +1,3 @@
 namespace SmartParking.FacilityService.Application.Discovery;
 
-public sealed record DiscoverySiteRequest(Guid SiteId, Guid ConfigurationVersion);
+public sealed record DiscoverySiteRequest(Guid SiteId, Guid ConfigurationVersion = default);

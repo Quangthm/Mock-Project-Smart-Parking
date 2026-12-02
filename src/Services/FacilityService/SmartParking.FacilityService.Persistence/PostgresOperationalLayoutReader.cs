@@ -7,7 +7,7 @@ using SmartParking.FacilityService.Domain;
 namespace SmartParking.FacilityService.Persistence;
 
 // Read-only projection. Never takes the site advisory lock or writes synchronization rows.
-public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : IOperationalLayoutReader
+public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, IStructureCommitments commitments) : IOperationalLayoutReader
 {
     private static NpgsqlCommand Command(NpgsqlConnection db, NpgsqlTransaction tx, string sql, params object?[] values)
     {
@@ -102,6 +102,11 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : I
         }
 
         await tx.CommitAsync(ct);
+        await db.CloseAsync();
+
+        var snapshot = await commitments.ReadSnapshotAsync(siteTenantId, siteId, ct);
+        var occupiedSlots = snapshot.OccupiedSlots?.ToHashSet()
+            ?? throw new StructureException("DEPENDENCY_UNAVAILABLE", "Operations occupation is unavailable.");
 
         var floors = units
             .Where(unit => unit.Type == UnitType.FLOOR)
@@ -111,7 +116,7 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : I
             .ToArray();
 
         var projected = rows
-            .Select(row => new ProjectedSlot(row.UnitId, Project(row, unitById)))
+            .Select(row => new ProjectedSlot(row.UnitId, Project(row, unitById, occupiedSlots.Contains(row.Id))))
             .ToArray();
 
         // Post-mask counts are computed over the full unfiltered row set. The filtered slots[]
@@ -194,9 +199,10 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : I
             maskedZoneReservedCounts);
     }
 
-    private static SlotVisualStateDto Project(SlotRow row, IReadOnlyDictionary<Guid, UnitRow> units)
+    private static SlotVisualStateDto Project(SlotRow row, IReadOnlyDictionary<Guid, UnitRow> units, bool occupied)
     {
-        var physicalState = OperationalStateMapping.MapPhysicalState(row.PhysicalState);
+        var physicalState = occupied ? PhysicalState.OCCUPIED : row.PhysicalState is "AVAILABLE" or "OCCUPIED"
+            ? PhysicalState.AVAILABLE : OperationalStateMapping.MapPhysicalState(row.PhysicalState);
         var reservationState = OperationalStateMapping.MapReservationState(row.ReservationState);
         var slotType = Enum.TryParse<SlotType>(row.SlotType, out var parsedType) && Enum.IsDefined(parsedType)
             ? parsedType

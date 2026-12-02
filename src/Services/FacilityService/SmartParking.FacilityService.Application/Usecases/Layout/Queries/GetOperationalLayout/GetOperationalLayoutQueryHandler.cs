@@ -22,8 +22,6 @@ public sealed class GetOperationalLayoutQueryHandler(
             : LayoutVisibility.Sanitized;
         var scope = ScopeFor(caller);
 
-        // This read path never takes an edit hold or a ReservationService snapshot; the
-        // projection reads parking_slots.reservation_state directly.
         OperationalLayoutReadResult result;
         try
         {

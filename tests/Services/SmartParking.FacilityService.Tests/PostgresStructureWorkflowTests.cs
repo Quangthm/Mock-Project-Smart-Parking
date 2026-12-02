@@ -521,75 +521,6 @@ public sealed class PostgresStructureWorkflowTests
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task CompatibilityIsAPredicateNotStockForGateClaims()
-    {
-        await using var fixture = await DatabaseFixture.CreateAsync();
-        var slotId = await fixture.Service.AddSlotAsync(fixture.Owner, fixture.SiteId, fixture.UnitId, "A01",
-            vehicle: null, type: SlotType.STANDARD,
-            vehicleTypes: [VehicleType.CAR, VehicleType.MOTORCYCLE],
-            primaryVehicleType: VehicleType.CAR, ct: CancellationToken.None);
-        var claims = new GateCommandFixture(fixture.Parking);
-
-        // The table wins for eligibility: the secondary category can claim the slot.
-        var secondary = await claims.ClaimAvailableAsync(fixture.Owner.TenantId, fixture.SiteId, "MOTORCYCLE",
-            null, null, false, CancellationToken.None);
-        Assert.Equal(slotId, secondary.Id);
-
-        // One physical slot: that claim consumed it, so a CAR claim finds nothing else.
-        var exhausted = await Assert.ThrowsAsync<StructureException>(() =>
-            claims.ClaimAvailableAsync(fixture.Owner.TenantId, fixture.SiteId, "CAR", null, null, false, CancellationToken.None));
-        Assert.Equal("NO_AVAILABLE_SLOT", exhausted.Code);
-
-        await claims.ReleaseAsync(fixture.Owner.TenantId, fixture.SiteId, slotId, CancellationToken.None);
-        var primary = await claims.ClaimAvailableAsync(fixture.Owner.TenantId, fixture.SiteId, "CAR",
-            null, null, false, CancellationToken.None);
-        Assert.Equal(slotId, primary.Id);
-
-        // Pools count each slot once, by primary category, so they still sum to the registered count.
-        var structure = await fixture.Service.GetAsync(fixture.Owner, fixture.SiteId);
-        var sitePools = structure.CapacityViews.Where(view => view.UnitId is null).ToArray();
-        Assert.Equal(1, structure.Site.TotalPhysicalCapacity);
-        Assert.Equal(1, sitePools.Single(view => view.VehicleType == VehicleType.CAR).Total);
-        Assert.Equal(0, sitePools.Single(view => view.VehicleType == VehicleType.MOTORCYCLE).Total);
-        Assert.Equal(structure.Site.TotalPhysicalCapacity, sitePools.Sum(view => view.Total));
-    }
-
-    [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task LegacyProjectionIsTheClaimFallbackAndANullProjectionNeverThrows()
-    {
-        await using var fixture = await DatabaseFixture.CreateAsync();
-        var claims = new GateCommandFixture(fixture.Parking);
-
-        // Legacy row: no compatibility rows, non-null projection column.
-        var legacy = await fixture.Service.AddSlotAsync(fixture.Owner, fixture.SiteId, fixture.UnitId, "LEGACY",
-            VehicleType.CAR, ct: CancellationToken.None);
-        await fixture.ExecuteAsync(fixture.Parking, $"DELETE FROM slot_compatibilities WHERE slot_id='{legacy}'");
-        var claimed = await claims.ClaimAvailableAsync(fixture.Owner.TenantId, fixture.SiteId, "CAR",
-            null, null, false, CancellationToken.None);
-        Assert.Equal(legacy, claimed.Id);
-        Assert.Equal("CAR", claimed.VehicleType);
-
-        // Unclassified row: NULL projection and no compatibility rows. Inserted directly; the aggregate
-        // read path for NULL columns belongs to SPARK-228, so no service edit is issued afterwards.
-        var unclassified = Guid.NewGuid();
-        await fixture.ExecuteAsync(fixture.Parking, $"""
-            INSERT INTO parking_slots(id,tenant_id,site_id,spatial_unit_id,slot_code,supported_vehicle_type,slot_type)
-            VALUES ('{unclassified}','{fixture.Owner.TenantId}','{fixture.SiteId}','{fixture.UnitId}','NULL01',NULL,'STANDARD')
-            """);
-
-        // A concrete-type claim is not eligible and must surface NO_AVAILABLE_SLOT, never a DB error.
-        var missing = await Assert.ThrowsAsync<StructureException>(() =>
-            claims.ClaimAvailableAsync(fixture.Owner.TenantId, fixture.SiteId, "CAR", null, null, false, CancellationToken.None));
-        Assert.Equal("NO_AVAILABLE_SLOT", missing.Code);
-
-        // The ANY path still reads the NULL projection safely.
-        var any = await claims.ClaimAvailableAsync(fixture.Owner.TenantId, fixture.SiteId, "ANY",
-            null, null, false, CancellationToken.None);
-        Assert.Equal(unclassified, any.Id);
-        Assert.Equal(string.Empty, any.VehicleType);
-    }
-
-    [StructurePostgresFact, Trait("Category", "Postgres")]
     public async Task OwnerGeometryAndFeaturesWritesAreRejectedAndStoredValuesSurvive()
     {
         await using var fixture = await DatabaseFixture.CreateAsync();
@@ -663,11 +594,7 @@ public sealed class PostgresStructureWorkflowTests
             fixture.Service.AddSlotAsync(fixture.Owner, fixture.SiteId, fixture.UnitId, "A-01", VehicleType.CAR));
         Assert.Equal("DUPLICATE_IDENTIFIER", duplicate.Code);
 
-        // The compatibility set survived the soft delete: the restored slot is claimable for its secondary type.
-        var claims = new GateCommandFixture(fixture.Parking);
-        var claimed = await claims.ClaimAvailableAsync(fixture.Owner.TenantId, fixture.SiteId, "MOTORCYCLE",
-            null, null, false, CancellationToken.None);
-        Assert.Equal(slotId, claimed.Id);
+        Assert.Contains(VehicleType.MOTORCYCLE, Assert.Single(restored.Slots).VehicleTypes);
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres")]
@@ -1242,7 +1169,7 @@ public sealed class PostgresStructureWorkflowTests
             var snapshot = await service.ReadSnapshotAsync(tenant, site, ct);
             return new(snapshot.ProtectedSlots, snapshot.HasLiveCommitments,
                 snapshot.Capacities?.Select(claim => new CapacityClaim(
-                    claim.UnitId, claim.VehicleType, claim.PendingPayment, claim.Protected)).ToArray());
+                    claim.UnitId, claim.VehicleType, claim.PendingPayment, claim.Protected)).ToArray(), snapshot.OccupiedSlots);
         }
 
         public async Task<CommitmentSnapshot> AcquireAsync(Guid tenant, Guid site, Guid token, CancellationToken ct)
@@ -1250,7 +1177,7 @@ public sealed class PostgresStructureWorkflowTests
             var snapshot = await service.PrepareAsync(tenant, site, token, ct);
             return new(snapshot.ProtectedSlots, snapshot.HasLiveCommitments,
                 snapshot.Capacities?.Select(claim => new CapacityClaim(
-                    claim.UnitId, claim.VehicleType, claim.PendingPayment, claim.Protected)).ToArray());
+                    claim.UnitId, claim.VehicleType, claim.PendingPayment, claim.Protected)).ToArray(), snapshot.OccupiedSlots);
         }
         public async Task ReleaseAsync(Guid tenant, Guid site, Guid token, StructureOutcome? outcome, CancellationToken ct)
         {

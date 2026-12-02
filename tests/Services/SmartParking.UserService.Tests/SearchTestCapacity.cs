@@ -5,6 +5,8 @@ namespace SmartParking.UserService.Tests;
 
 internal sealed class SearchTestCapacity(SearchTestClock clock, string mode) : IDiscoveryCapacityBatchReader
 {
+    public Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct) =>
+        throw new NotSupportedException("This fixture exercises discovery reads only.");
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public bool Cancelled;
     public int? CountOverride;

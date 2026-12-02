@@ -68,7 +68,7 @@ public sealed class StructureCommitmentsClient(
             using var response = await client.PostAsJsonAsync($"internal/structure/{siteId}/snapshot", new { tenantId }, ct);
             if (!response.IsSuccessStatusCode) throw Unavailable();
             var snapshot = await response.Content.ReadFromJsonAsync<CommitmentSnapshot>(ct) ?? throw Unavailable();
-            if (snapshot.ProtectedSlots is null) throw Unavailable();
+            if (snapshot.ProtectedSlots is null || snapshot.OccupiedSlots is null) throw Unavailable();
             return snapshot;
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !ct.IsCancellationRequested)
@@ -91,7 +91,7 @@ public sealed class StructureCommitmentsClient(
             if (!response.IsSuccessStatusCode) throw Unavailable();
 
             var snapshot = await response.Content.ReadFromJsonAsync<CommitmentSnapshot>(cancellationToken);
-            return snapshot?.ProtectedSlots is not null ? snapshot : throw Unavailable();
+            return snapshot is { ProtectedSlots: not null, OccupiedSlots: not null } ? snapshot : throw Unavailable();
         }
         catch (Exception error) when (IsTransportFailure(error, cancellationToken))
         {

@@ -23,6 +23,6 @@ public sealed class ReservationSlotReader(ParkingDbContext db) : IReservationSlo
                 CASE WHEN eligibility.outcome='ELIGIBLE' THEN s.tenant_id END AS "TenantId"
             FROM parking_slots s
             """ + "\n" + SlotEligibilitySql.Decision + "\nWHERE s.id=@slot AND s.deleted_at IS NULL",
-            new NpgsqlParameter("slot", slotId), new NpgsqlParameter("start", start),
+            new NpgsqlParameter("structural_only", false), new NpgsqlParameter("slot", slotId), new NpgsqlParameter("start", start),
             new NpgsqlParameter("end", end)).SingleOrDefaultAsync(ct);
 }

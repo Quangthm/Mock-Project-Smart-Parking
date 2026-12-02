@@ -73,7 +73,7 @@ public class CheckoutRealtimeTests
         var guards = Stub<IOperationsConcurrency>(_ => Task.CompletedTask);
         var allocations = Stub<ISlotAllocationRepository>(_ => Task.FromResult<IReadOnlyList<SlotAllocationRow>>([]));
         var handler = new SimulatePaidGateDepartureCommandHandler(sessions, Stub<IReservationRepository>(_ => throw new Exception()),
-            allocations, guards, work, Stub<IOperatorGateSlotClaims>(_ => throw new Exception()), store);
+            allocations, guards, work, store);
 
         await handler.Handle(new(session.TenantId, session.SiteId, "PARKING_SESSION", session.Id,
             matches ? orderId : Guid.NewGuid(), DateTimeOffset.UtcNow), CancellationToken.None);

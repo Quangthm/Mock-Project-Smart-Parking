@@ -36,7 +36,7 @@ Simulation GUID return, user association and database persistence are approved b
 
 ## Spatial deactivation and vehicle removal
 
-Facility validates explicit affected descendants and dependencies with Operations before planned deactivation. Same-lot batch authorization/version/dependency checks are all-or-nothing: if any item fails return per-item errors and no mutation; FE multiselect is required. No silent cascade, cross-lot batch or partial success. Preserve emergency closure truth and existing recovery handshake.
+Under the approved target, Facility validates authorization, versions and explicit descendants, then commits the authorized same-site change and required durable fact atomically. Downstream unavailability delays Operations reconciliation without vetoing the local commit. Preserve actual occupation, safe physical clearance, accepted rights and Payment-owned financial disposition. FE multiselect continues to submit one-lot batches. Return per-item errors without mutation if any local validation fails.
 
 User soft-removes an own vehicle only after current operational/reservation/pass dependencies are handled and rechecked at commit. Preserve association history; removal does not authorize binding transfer. Transfer or removal alone leaves canonical-plate coverage, accepted reservation entitlement and original Account access intact. Cleanup/hard deletion follows retention and holds.
 
@@ -66,7 +66,7 @@ Apply ADR §9 retry/deadline/retention defaults with documented tested overrides
 | Record gate arrival | Assigned Operator/verified Operations workflow; reservation state retained | Authoritative occurrence/evidence; at/before applicable cutoff timely | Arrival fact/history; ArrivalRecorded | Scheduler checks authoritative arrival; delayed evidence requires D06 correction, not arbitrary backdating |
 | No-show | Operations; eligible confirmed/allocated → NO_SHOW | Enabled policy; decision strictly after cutoff; no timely evidence | Release unused rights/claims and reason; ReservationNoShow | Operator correction preserves mistaken state history and competing valid claims; compatible recovery or failure handling |
 | End unused entitlement | Operations timer; unconsumed entitlement → EXPIRED | Reservation end reached; not PARKING; no later rights invented | Release unused claim with end reason | Disabled late tolerance never becomes start-time no-show; applicable money terms remain independent |
-| Admit actual entry | Assigned Operator/verified workflow; ALLOCATED → PARKING | Identity, safe compatible space, current rights; actual entry evidence | Session + accepted occupation + linked claim conversion; VehicleEntered | Same entry/event cannot produce two sessions; claim and occupation counted once |
+| Admit actual entry | Assigned Operator/verified workflow; ALLOCATED → PARKING | Identity, safe compatible entry, current rights and actual entry evidence | Establish session, possibly unlocated, and retain claim correlation; VehicleEntered | Replay preserves one session. Authoritative placement establishes actual occupation later where applicable. |
 | Complete visit | Verified departure workflow; PARKING → COMPLETED | Actual departure accepted once | Release occupancy; VehicleDeparted/ReservationCompleted | Commercial checkout may already be settled or emergency money outstanding; gate-open/payment never substitutes for departure |
 | Reject create | Operations; no accepted entitlement → REJECTED outcome | Invalid terms/scope/capacity | Audited rejection, no active claim | No financial effect; already-collected unexpected money is visible reconciliation work |
 
@@ -128,7 +128,7 @@ Evidence: owner stores PENDING_UPLOAD → ATTACHED after provider+metadata succe
 
 ## Recovery ownership and transport
 
-Operations coordinates reservation, admission and monthly fulfillment/dependencies; Payment owns collection/refund reconciliation; Facility initiates planned/emergency structure changes and requires Operations acknowledgement for planned finalization. Each asset owner reconciles media. Notification/Audit retries projections and delivery without undoing source facts. Use authenticated HTTP/OpenAPI for immediate contracts and RabbitMQ/MassTransit for durable outcomes. Retry backoff/queue technology are implementation choices; exhaustion leaves durable pending work and authorized escalation. Never use retry TTL to cancel rights, lose money or clear occupied capacity.
+Operations coordinates reservation, admission and monthly fulfillment/dependencies; Payment owns collection/refund reconciliation; Facility commits authorized planned or emergency structural changes with required durable facts. Operations reconciles after commit under its independent guards. Each asset owner reconciles media. Notification/Audit retries projections and delivery without undoing source facts. Use authenticated HTTP/OpenAPI for immediate contracts and RabbitMQ/MassTransit for durable outcomes. Retry backoff/queue technology are implementation choices; exhaustion leaves durable pending work and authorized escalation. Never use retry TTL to cancel rights, lose money or clear occupied capacity.
 
 
 ## SEC-01/SEC-02 identity state machines

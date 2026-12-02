@@ -97,6 +97,7 @@ public static class ReservationMessaging
                 registration.AddConsumer<ReservationZeroReceiptIssuedConsumer>();
                 registration.AddConsumer<ReservationCheckoutChangedConsumer>();
                 registration.AddConsumer<ReservationPaymentSucceededConsumer>();
+                registration.AddConsumer<PassSubscriptionPaymentSucceededConsumer>();
                 registration.AddConsumer<ReservationPaymentSucceededNotificationConsumer>();
             }
             if (gateCheckoutEnabled)
@@ -133,6 +134,13 @@ public static class ReservationMessaging
                 }
                 if (admissionEnabled)
                 {
+                    bus.ReceiveEndpoint("smartpark-operation-monthly-pass-payment-succeeded-v1", endpoint =>
+                    {
+                        endpoint.UseMessageRetry(retry => retry.Intervals(
+                            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
+                        endpoint.UseEntityFrameworkOutbox<ReservationDbContext>(context);
+                        endpoint.ConfigureConsumer<PassSubscriptionPaymentSucceededConsumer>(context);
+                    });
                     bus.ReceiveEndpoint("smartpark-operation-reservation-payment-succeeded-v1", endpoint =>
                     {
                         endpoint.UseMessageRetry(retry => retry.Intervals(
@@ -239,6 +247,7 @@ public static class ReservationMessaging
         services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = false);
         if (admissionEnabled)
         {
+            services.AddHostedService<PassSubscriptionAuthorizationWorker>();
             services.AddScoped<IReservationProgressPublisher, ReservationProgressPublisher>();
         }
         return services;
