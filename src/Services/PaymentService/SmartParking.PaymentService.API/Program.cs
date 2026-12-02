@@ -1,14 +1,13 @@
 using System.Security.Cryptography;
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using SmartParking.PaymentService.API;
 using SmartParking.PaymentService.API.Authentication;
 using SmartParking.PaymentService.API.Extensions;
 using SmartParking.PaymentService.API.Middleware;
-using SmartParking.PaymentService.API;
 using SmartParking.PaymentService.Application;
 using SmartParking.PaymentService.Infrastructure;
 using SmartParking.PaymentService.Persistence;
@@ -21,17 +20,7 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
-    })
-    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = context =>
-        new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new
-        {
-            success = false,
-            code = "VALIDATION_ERROR",
-            message = "Validation failed for the requested operation.",
-            errors = context.ModelState.Where(field => field.Value?.Errors.Count > 0)
-                .Select(field => new { field = field.Key, code = "INVALID_VALUE", message = "The value is invalid." }).ToArray(),
-            traceId = Activity.Current?.Id ?? context.HttpContext.TraceIdentifier
-        }));
+    });
 builder.Services.AddOpenApi();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .WithOrigins(
@@ -121,6 +110,9 @@ else
         });
 }
 
+// Admin payment integration endpoints require a real UserService RS256 token.
+// Registered for every environment; the default scheme above is unchanged.
+builder.Services.AddUserServiceJwtAuthentication(builder.Configuration);
 builder.Services.AddOperationsServiceAuthentication(builder.Configuration);
 builder.Services.AddUserJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddPaymentApiErrorResponses();

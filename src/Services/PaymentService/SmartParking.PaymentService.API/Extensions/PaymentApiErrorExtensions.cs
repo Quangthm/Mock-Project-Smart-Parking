@@ -59,6 +59,12 @@ public static class PaymentApiErrorExtensions
         app.UseStatusCodePages(async statusContext =>
         {
             var httpContext = statusContext.HttpContext;
+            if (httpContext.Response.StatusCode == StatusCodes.Status404NotFound &&
+                httpContext.Request.Path.StartsWithSegments("/api/v1/admin/integrations/payment", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
             if (PaymentErrorResponse.TryForStatus(httpContext.Response.StatusCode, out var response))
             {
                 await httpContext.RequestServices.GetRequiredService<PaymentApiErrorWriter>()

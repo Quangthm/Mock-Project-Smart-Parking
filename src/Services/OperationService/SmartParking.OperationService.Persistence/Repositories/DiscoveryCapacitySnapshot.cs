@@ -111,6 +111,8 @@ internal static class DiscoveryCapacitySnapshot
         var resources = state is { Active: false }
             ? scope.Resources.Select(r => r with { EligibleAtPoint = false, EligibleThroughoutRequestedStay = false }).ToArray()
             : scope.Resources;
-        return facts.Calculate(target, resources, coverage, ct);
+        var visibleSlotIds = scope.VisibleInventory?.Resources is { Count: > 0 } visible
+            ? visible.Select(row => row.SlotId) : null;
+        return facts.Calculate(target, resources, coverage, ct, visibleSlotIds);
     }
 }

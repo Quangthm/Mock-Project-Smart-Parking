@@ -1,5 +1,7 @@
 # SPARK-272 final tester handoff
 
+> **Release and evidence · 2 December 2026.** The December 4 PR #122 demo at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` uses four-field exact-only availability and v2 cursors. The published six-field exact/minimum feature and v3 cursors require coordinated consumer cutover. The later accepted reader can certify a minimum from sufficient partial evidence. A wrong-bay observation alone does not force every site measure unknown. The later controlled and isolated Operations qualification groups remain separate from this handoff’s original 109 and cumulative 121 distinct pass counts. The [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) §19 records those boundaries. Installed-service and manual acceptance remain pending.
+
 ## VERIFIED
 
 The original implementation retains **109 distinct passing automated tests**. Checkpoint 1 contributed 49 Operations tests and a passing API build, including two-connection read-only snapshot consistency. Checkpoint 2 contributed eight Facility candidate and affected regression tests with a passing Facility API build. Checkpoint 3 contributed 41 parking-search HTTP tests, nine chatbot response-contract tests, one Facility/Operations checkout-boundary test, and one Operations physical-state agreement test. The modified projects built. See [the original task session](../../../ai/tasks/completed/TASK-SPARK-272-SESSION-20261127.md) for scope and exact results.
@@ -8,7 +10,7 @@ Enhancement A added **six distinct passing tests** for keyword/filter combinatio
 
 Enhancement B added **six distinct passing tests**: two Facility tests against disposable PostgreSQL for published/withdrawn/unusable location and private JWT permission, three Operations tests against disposable PostgreSQL for confirmation ordering, Account isolation, fallback, owner response handling and read-only behavior, and one Operations HTTP authorization test for anonymous/wrong-role access. The directly affected existing Facility candidate-route authorization regression passed again and is not an additional distinct test. Facility and Operations API builds passed. The initial sandboxed VSTest runs **aborted before test execution** when the test host did not connect within 90 seconds; successful isolated PostgreSQL runs followed outside the sandbox with zero failures or skips. Aborts are not passes.
 
-**Cumulative distinct automated passes: 121 = 109 original + 6 Enhancement A + 6 Enhancement B.** Enhancement C changes documentation only; no builds or automated tests were rerun. See [the enhancement session](../../../ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md) for the cumulative record.
+**Cumulative distinct automated passes: 121 = 109 original + 6 Enhancement A + 6 Enhancement B.** Enhancement C changes documentation only; no builds or automated tests were rerun. See [the enhancement session](../../../ai/tasks/completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md) for the cumulative record.
 
 ## NOT RUN
 

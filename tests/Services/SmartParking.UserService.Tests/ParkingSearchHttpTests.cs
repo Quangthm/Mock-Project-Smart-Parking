@@ -13,10 +13,12 @@ using Microsoft.Extensions.Hosting;
 using SmartParking.OperationService.API;
 using SmartParking.OperationService.Application.Discovery;
 using SmartParking.OperationService.Domain;
+using SmartParking.OperationService.Domain.Reservations;
+using Xunit.Abstractions;
 
 namespace SmartParking.UserService.Tests;
 
-public sealed class ParkingSearchHttpTests
+public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
 {
     [Fact]
     public async Task DisabledDiscoveryResolvesProductionDependenciesWithoutFixtureDataProtection()
@@ -44,6 +46,10 @@ public sealed class ParkingSearchHttpTests
             Assert.Equal("fresh", item.GetProperty("fieldStatus").GetProperty("availability").GetProperty("freshness").GetString());
         }
         else Assert.Equal(JsonValueKind.Null, availability.GetProperty("availableCount").ValueKind);
+        var stamp = count >= 0 ? f.Clock.Now : (DateTimeOffset?)null;
+        var reason = mode == "stale" ? "stale" : count < 0 ? "unknown" : null;
+        SearchTestHost.AssertAvailability(item, "current", count >= 0 ? count : null, count >= 0 ? count : null,
+            count >= 0 ? "exact" : "unknown", stamp, reason, stamp);
         var filtered = (await f.Data(Path + "&availableOnly=true")).GetProperty("items");
         Assert.Equal(count > 0 ? 1 : 0, filtered.GetArrayLength());
     }
@@ -55,7 +61,107 @@ public sealed class ParkingSearchHttpTests
         var rows = (await host.Data(Path.Replace("vehicleType=CAR", "vehicleType=MOTORCYCLE"))).GetProperty("items");
         Assert.Equal(2, rows.GetArrayLength());
         Assert.Equal("tariff", rows[0].GetProperty("price").GetProperty("kind").GetString());
-        Assert.Equal(JsonValueKind.Null, rows[1].GetProperty("availability").GetProperty("availableCount").ValueKind);
+        SearchTestHost.AssertAvailability(rows[1], "current", null, null, "unknown", null, "unknown", null);
+        SearchTestHost.AssertAvailability(rows[0], "current", 0, 0, "exact", host.Clock.Now, "closed", null);
+        Assert.Equal(0, host.Owners.CandidateCalls);
+    }
+
+    [Theory]
+    [InlineData("exact", false)]
+    [InlineData("exact", true)]
+    [InlineData("lowerBound", false)]
+    [InlineData("lowerBound", true)]
+    [InlineData("unknown", true)]
+    public async Task DeliveryWithdrawsExpiredDatabaseOrCandidateEvidence(string quality, bool ageDatabase)
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "known");
+        var source = host.CapacitySource!;
+        source.MeasureOverride = quality switch
+        {
+            "exact" => AvailabilityMeasure.Known(12),
+            "lowerBound" => AvailabilityMeasure.AtLeast(8),
+            _ => AvailabilityMeasure.Unknown
+        };
+        var age = TimeSpan.FromSeconds(59);
+        if (ageDatabase) source.EvaluationAge = age;
+        else host.Owners.CandidateAge = age;
+        host.Owners.FarPrice = 9000;
+        host.Owners.AdvanceAtPrices = TimeSpan.FromSeconds(2);
+        var start = host.Clock.Now;
+        var page = await host.Data(Path + "&sort=availability");
+        var far = page.GetProperty("items")[1];
+        Assert.Equal(Far, far.GetProperty("siteId").GetGuid());
+        var stamp = start - source.EvaluationAge;
+        SearchTestHost.AssertAvailability(far, "current", null, null, "unknown", stamp, "stale", stamp);
+        output.WriteLine(far.GetProperty("availability").GetRawText());
+        Assert.Equal(start.AddSeconds(2), page.GetProperty("asOf").GetDateTimeOffset());
+        Assert.Equal(9000, far.GetProperty("price").GetProperty("amountVnd").GetInt32());
+        Assert.Empty((await host.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
+        Assert.Equal(2, source.BatchSizes.Count);
+        Assert.Equal(2, host.Owners.CandidateCalls);
+    }
+
+    [Theory]
+    [InlineData("missingCalculation", 2, "unknown")]
+    [InlineData("known", 61, "stale")]
+    [InlineData("known", -2, "stale")]
+    public async Task EvaluatedUnknownOrStaleRetainsDatabaseObservation(string mode, int age, string reason)
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: mode);
+        host.CapacitySource!.EvaluationAge = TimeSpan.FromSeconds(age);
+        var far = (await host.Data(Path)).GetProperty("items")[1];
+        var stamp = host.Clock.Now.AddSeconds(-age);
+        SearchTestHost.AssertAvailability(far, "current", null, null, "unknown", stamp, reason, stamp);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CurrentClosureRechecksExactBoundaryAtDelivery(bool expires)
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "known");
+        var start = host.Clock.Now;
+        var boundary = start.AddMilliseconds(500); // Inside the allowed observation skew.
+        var observed = start.AddSeconds(-4);
+        host.Owners.FarWindow = new(expires ? start : boundary, expires ? boundary : start.AddHours(1), "closed", observed);
+        host.Owners.AdvanceAtPrices = boundary - start;
+        var page = await host.Data(Path + "&sort=availability");
+        var far = page.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == Far);
+        SearchTestHost.AssertAvailability(far, "current", expires ? null : 0, expires ? null : 0,
+            expires ? "unknown" : "exact", observed, expires ? "stale" : "closed", null);
+        output.WriteLine(far.GetProperty("availability").GetRawText());
+        Assert.Equal(boundary, page.GetProperty("asOf").GetDateTimeOffset());
+        Assert.Equal(expires ? 0 : 1, host.CapacitySource!.BatchSizes.Count);
+        host.Clock.Now = start;
+        Assert.Empty((await host.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, true)]
+    public async Task IntervalClosureUsesOriginalStayAtExclusiveEnd(int offsetSeconds, bool overlaps)
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "known");
+        var now = host.Clock.Now;
+        var observed = now.AddSeconds(-6);
+        host.Owners.FarWindow = new(now.AddHours(2).AddSeconds(offsetSeconds), now.AddHours(3), "closed", observed);
+        var path = Path + "&startAt=2031-01-01T01:00:00Z&endAt=2031-01-01T02:00:00Z";
+        var far = (await host.Data(path)).GetProperty("items")[1];
+        SearchTestHost.AssertAvailability(far, "interval", overlaps ? 0 : 2, overlaps ? 0 : 2, "exact",
+            overlaps ? observed : now, overlaps ? "closed" : null, overlaps ? null : now);
+        Assert.Equal(overlaps ? 0 : 1, host.Owners.CandidateCalls);
+    }
+
+    [Fact]
+    public async Task ExpiringWindowObservationWithdrawsClosureBeforeItsScheduledEnd()
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "known");
+        var now = host.Clock.Now;
+        host.Owners.FarWindow = new(now, now.AddHours(1), "closed", now.AddSeconds(-59));
+        host.Owners.AdvanceAtPrices = TimeSpan.FromSeconds(2);
+        var far = (await host.Data(Path)).GetProperty("items")[1];
+        SearchTestHost.AssertAvailability(far, "current", null, null, "unknown", now.AddSeconds(-59), "stale", null);
+        Assert.Empty(host.CapacitySource!.BatchSizes);
     }
 
     [Theory]
@@ -114,12 +220,16 @@ public sealed class ParkingSearchHttpTests
         Assert.Equal(JsonValueKind.Null, far.GetProperty("availability").GetProperty("availableCount").ValueKind);
         Assert.Equal(JsonValueKind.Null, last.GetProperty("nextCursor").ValueKind);
         Assert.Empty((await f.Data(Path + "&availableOnly=true")).GetProperty("items").EnumerateArray());
-        await f.Error(next + "&radiusKm=1", 400);
+        var v2 = f.ProtectAsV2(page.GetProperty("nextCursor").GetString()!);
+        await f.Error(Path + "&limit=1&cursor=" + Uri.EscapeDataString(v2), 400, "INVALID_CURSOR");
+        await f.Error(Path + "&limit=1&cursor=malformed", 400, "INVALID_CURSOR");
+        await f.Error(next + "&radiusKm=1", 400, "INVALID_CURSOR");
         f.Owners.Version = Guid.NewGuid();
-        await f.Error(next, 409);
+        await f.Error(next, 409, "SEARCH_CHANGED");
         f.Owners.Version = FirstVersion;
         f.Clock.Now = f.Clock.Now.AddMinutes(5);
-        await f.Error(next, 409);
+        await f.Error(next, 409, "CURSOR_EXPIRED");
+        await f.Error(next + "&radiusKm=1", 400, "INVALID_CURSOR");
         Assert.DoesNotContain(f.Logs.Messages, s => s.Contains("10.123456") || s.Contains("SYNTHETIC-DRIVER") || s.Contains(SearchTestHost.Secret));
     }
 

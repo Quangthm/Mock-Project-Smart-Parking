@@ -44,6 +44,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<ISlotOverrideAuditRepository, SlotOverrideAuditRepository>();
         services.AddScoped<IConflictRecoveryRepository, ConflictRecoveryRepository>();
         services.AddScoped<IConflictLookupRepository, ConflictLookupRepository>();
+        services.AddScoped<Application.Passes.IPassSubscriptionRequestRepository, PassSubscriptionRequestRepository>();
         return services;
     }
 }

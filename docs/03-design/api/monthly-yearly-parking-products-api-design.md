@@ -75,6 +75,8 @@ sequenceDiagram
     Pay-->>Driver: checkoutUrl + qrCode
     PayOS->>Pay: POST /api/v1/payments/callbacks/payos (Webhook IPN có sẵn)
     Pay-->>Ops: Outbox event PaymentSucceeded -> Commit entitlement nếu A < H (ngược lại reconcile/refund)
+    Driver->>Ops: GET /api/v1/pass-subscriptions
+    Ops-->>Driver: Pass entitlements và yêu cầu hiện tại trong Account
     end
 ```
 
@@ -670,11 +672,58 @@ Path: `productType` ∈ `{"MONTHLY", "YEARLY"}` (case-insensitive normalized to 
    - `OperationService` (`SPARK-344`) gọi internal endpoint bên `PaymentService` bằng **Signed RS256 Service JWT** (áp dụng H-fence `now < H` giống `EnsureReservationDepositOrderCommandHandler.cs` trên `origin/develop`).
 2. **Khởi tạo payOS VietQR (ĐÃ CÓ SẴN):**
    - FE (`SPARK-345`) gọi `POST /api/v1/payments/orders/{orderId}/checkout` (`PaymentsController.cs`, body `{"paymentMethod": "PAYOS", "returnUrl": "...", "cancelUrl": "..."}`, kèm `Idempotency-Key`) để nhận `checkoutUrl` & `qrCode` từ `PayOsAdapter`.
+   - Với mua pass, FE mở trực tiếp `checkoutUrl` đã được xác thực; các luồng checkout khác tiếp tục dùng QR như hiện tại. Chỉ webhook PaymentService mới xác nhận thanh toán và kích hoạt quyền lợi.
    - Môi trường dev có sẵn `POST /api/v1/payments/orders/{orderId}/demo-pay`.
 3. **Nhận kết quả & Đối soát (ĐÃ CÓ SẴN):**
    - Webhook IPN: `POST /api/v1/payments/callbacks/payos` (hoặc `/api/v1/payments/payos/webhook`).
    - Kiểm tra trạng thái / đối soát: `GET /api/v1/payments/transactions/{transactionId}/status`.
    - Hóa đơn PDF (`SPARK-321`): `GET /api/v1/payments/orders/{orderId}/invoice`.
+
+### B6. Driver xem gói đã mua và yêu cầu hiện tại (`OperationService`)
+
+| Item | Contract |
+| --- | --- |
+| Method / URL | `GET /api/v1/pass-subscriptions` |
+| Authentication | Bearer JWT |
+| Freshness / invocation origin | `TOKEN` |
+| Role / account state | Driver role from the validated JWT |
+| Resource scope | The authenticated Account only; the API does not accept an Account ID from the caller |
+| Query / body | None |
+
+#### Response sample (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "requestId": "c1000000-0000-4000-8000-000000000001",
+      "state": "ACTIVE",
+      "siteId": "b0000000-0000-4000-8000-000000000001",
+      "vehicleId": "a1000000-0000-4000-8000-000000000001",
+      "licensePlate": "51A12345",
+      "vehicleType": "CAR",
+      "planId": "d1000000-0000-4000-8000-000000000001",
+      "productType": "MONTHLY",
+      "amount": 1500000,
+      "currency": "VND",
+      "activeAt": "2026-11-01T00:00:00Z",
+      "expireAt": "2026-12-01T00:00:00Z",
+      "paymentExpiresAt": null
+    }
+  ]
+}
+```
+
+Active entitlements are read from Operations-owned `subscribed_vehicles` and included only while `activeAt <= now < expireAt`. To scope those plate-based rows to the authenticated Account, OperationService uses the existing authenticated `GET /api/vehicles` endpoint in UserService and matches canonical plates; it does not join UserDb and OperationsDb directly. Unexpired pending requests continue to come from `pass_subscription_requests`, scoped by the Account ID in the validated JWT. When a matching request snapshot exists, `productType`, `planId`, and payment amount are included; legacy entitlement rows without a matching request may return those metadata fields as `null`. The UI blocks repeat purchase for active coverage and unexpired pending requests; the server-side guard remains authoritative.
+
+If the Account has no current active entitlement or unexpired pending request, `data` is an empty array.
+
+| HTTP status | Machine code | Trigger |
+| --- | --- | --- |
+| `401` | `UNAUTHENTICATED` | Missing or invalid JWT |
+| `403` | `FORBIDDEN` | The authenticated actor does not have the Driver role or Account context |
+| `503` | `OWNER_UNAVAILABLE` | UserService could not return the authenticated Account's registered vehicles |
 
 ---
 
