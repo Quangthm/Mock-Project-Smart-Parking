@@ -8,6 +8,8 @@ Use the [implementation register](../../05-project-management/decision-log/defer
 
 ## MVP rehearsal preflight
 
+Use the [MVP Seed Dataset & Demo Guide](../SmartParking-MVP-Seed-Demo-Guide.md) for setup commands, the fixture catalogue and presentation walkthroughs.
+
 Use the example environment with the existing collection. Requests 01–32 retain the original regression coverage. The MVP folders add requests 33–49. Run individually and record status, trace ID, observation time, fixture T, Account role and site. Redact bearer tokens, passwords and private service evidence.
 
 1. Confirm the isolated Compose project and volumes with `docker compose --project-name <project> -f compose.schema-integration.yml ps`. Confirm the existing schemas, active Platform Admin, restored UserService BCrypt dependency, and compatible installed policy history. The schedule needs about 51h20m of compatible history. Ask the environment owner to resolve any gap using approved Strategy A. Keep APIs, host clients and writers disconnected while seeding. Check [local setup](../../../LOCAL-SETUP.md) and the [reservation workflow prerequisites](SPARK-273-manual-test-guide.md#1-prepare-the-local-stack).
