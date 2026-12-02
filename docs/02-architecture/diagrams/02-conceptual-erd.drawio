@@ -1,0 +1,310 @@
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/29.6.6 Chrome/144.0.7559.236 Electron/40.8.4 Safari/537.36" version="29.6.6">
+  <diagram id="conceptual-erd-a4-v3" name="2. Conceptual ERD (A4)">
+    <mxGraphModel dx="2220" dy="1306" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="conc3_3" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=15;fontStyle=1;fontColor=#1E293B;" value="2. CONCEPTUAL ERD — SMARTPARK SYSTEM" vertex="1">
+          <mxGeometry height="30" width="420" x="30" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_4" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=1.2;fontSize=9;fontStyle=1;fontColor=#0F172A;" value="IAM" vertex="1">
+          <mxGeometry height="20" width="60" x="625" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_5" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#15803D;strokeWidth=1.2;fontSize=9;fontStyle=1;fontColor=#0F172A;" value="Facility" vertex="1">
+          <mxGeometry height="20" width="70" x="695" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_6" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#B45309;strokeWidth=1.2;fontSize=9;fontStyle=1;fontColor=#0F172A;" value="Operations" vertex="1">
+          <mxGeometry height="20" width="80" x="775" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_7" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4E6;strokeColor=#BE123C;strokeWidth=1.2;fontSize=9;fontStyle=1;fontColor=#0F172A;" value="Payment" vertex="1">
+          <mxGeometry height="20" width="70" x="865" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_8" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E0F2FE;strokeColor=#0369A1;strokeWidth=1.2;fontSize=9;fontStyle=1;fontColor=#0F172A;" value="Notification" vertex="1">
+          <mxGeometry height="20" width="90" x="945" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_9" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#0F766E;strokeWidth=1.2;fontSize=9;fontStyle=1;fontColor=#0F172A;" value="IoT &amp; AI" vertex="1">
+          <mxGeometry height="20" width="70" x="1045" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_10" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;ROLE&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="120" x="35" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_11" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;ACCOUNT&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="275" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_12" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;USER&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="120" x="525" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_13" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E0F2FE;strokeColor=#0369A1;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;SUPPORT_TICKET&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="755" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_14" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E0F2FE;strokeColor=#0369A1;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;NOTIFICATION&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="985" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_15" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;VEHICLE&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="120" x="35" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_16" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;TENANT&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="275" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_17" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;OWNER_APPLICATION&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="150" x="505" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_18" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#B45309;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;MONTHLY_PASS&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="755" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_19" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4E6;strokeColor=#BE123C;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;TARIFF&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="985" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_20" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#15803D;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;MAINTENANCE_WINDOW&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="150" x="25" y="420" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_21" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#15803D;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;PARKING_SITE&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="275" y="420" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_22" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#B45309;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;OPERATIONAL_POLICY&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="150" x="505" y="420" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_23" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#B45309;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;RESERVATION&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="755" y="420" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_24" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4E6;strokeColor=#BE123C;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;RESERVATION_QUOTE&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="150" x="975" y="420" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_25" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#0F766E;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;DEVICE&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="120" x="35" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_26" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#15803D;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;SPATIAL_UNIT&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="275" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_27" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#15803D;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;PARKING_SLOT&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="515" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_28" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#B45309;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;PARKING_SESSION&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="755" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_29" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4E6;strokeColor=#BE123C;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;PAYMENT_ORDER&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="985" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_30" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#CCFBF1;strokeColor=#0F766E;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;LPR_EVENT&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="120" x="35" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_31" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#B45309;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;ACCESS_ITEM&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="275" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_32" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#B45309;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;SLOT_ALLOCATION&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="130" x="515" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_33" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4E6;strokeColor=#BE123C;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;PAYMENT_TX&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="120" x="725" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_34" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4E6;strokeColor=#BE123C;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;INVOICE&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="110" x="875" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_35" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE4E6;strokeColor=#BE123C;strokeWidth=1.6;fontSize=10;fontColor=#0F172A;" value="&lt;b&gt;REFUND_REQUEST&lt;/b&gt;" vertex="1">
+          <mxGeometry height="40" width="120" x="1015" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_36" edge="1" parent="1" source="conc3_10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_11" value="1..0..N : grants">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_37" edge="1" parent="1" source="conc3_12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_11" value="1..0..N : has">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_38" edge="1" parent="1" source="conc3_12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_13" value="1..0..N : raises">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_39" edge="1" parent="1" source="conc3_12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_14" value="1..0..N : receives">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="585" y="90" />
+              <mxPoint x="1050" y="90" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_40" edge="1" parent="1" source="conc3_16" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_11" value="0..1..0..N : scopes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_41" edge="1" parent="1" source="conc3_12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_17" value="1..0..N : submits">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_42" edge="1" parent="1" source="conc3_17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToMany;startFill=0;endArrow=ERzeroToOne;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_16" value="0..N..0..1 : provisions">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_43" edge="1" parent="1" source="conc3_11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_15" value="0..1..0..N : registers">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="305" y="200" />
+              <mxPoint x="95" y="200" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_44" edge="1" parent="1" source="conc3_11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.85;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_18" value="1..0..N : subscribes">
+          <mxGeometry relative="1" x="0.2" as="geometry">
+            <Array as="points">
+              <mxPoint x="385" y="200" />
+              <mxPoint x="820" y="200" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_45" edge="1" parent="1" source="conc3_11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.7;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_23" value="1..0..N : places">
+          <mxGeometry relative="1" x="-0.15" as="geometry">
+            <Array as="points">
+              <mxPoint x="365" y="220" />
+              <mxPoint x="695" y="220" />
+              <mxPoint x="695" y="360" />
+              <mxPoint x="781" y="360" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_46" edge="1" parent="1" source="conc3_16" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_21" value="1..0..N : operates">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_47" edge="1" parent="1" source="conc3_19" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_24" value="1..0..N : calculates">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_48" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.75;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_18" value="1..0..N : covers">
+          <mxGeometry relative="1" x="0.1" as="geometry">
+            <Array as="points">
+              <mxPoint x="375" y="360" />
+              <mxPoint x="820" y="360" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_49" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_20" value="1..0..N : schedules">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_50" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_22" value="0..1..0..N : enforces">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_51" edge="1" parent="1" source="conc3_23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToOne;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_24" value="0..1..0..1 : priced by">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_52" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.85;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.65;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_23" value="1..0..N : receives">
+          <mxGeometry relative="1" x="0.15" as="geometry">
+            <Array as="points">
+              <mxPoint x="385" y="380" />
+              <mxPoint x="840" y="380" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_53" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_19" value="1..0..N : prices via">
+          <mxGeometry relative="1" x="0.35" as="geometry">
+            <Array as="points">
+              <mxPoint x="305" y="340" />
+              <mxPoint x="1015" y="340" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_54" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_26" value="1..0..N : contains">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_55" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_25" value="1..0..N : equips">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="305" y="500" />
+              <mxPoint x="95" y="500" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_56" edge="1" parent="1" source="conc3_21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.85;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_28" value="1..0..N : hosts">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="385" y="520" />
+              <mxPoint x="781" y="520" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_57" edge="1" parent="1" source="conc3_23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToOne;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_28" value="0..1..0..1 : fulfills">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_58" edge="1" parent="1" source="conc3_23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.85;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.35;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_29" value="0..1..0..N : billed by">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="865" y="520" />
+              <mxPoint x="1030" y="520" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_59" edge="1" parent="1" source="conc3_28" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_29" value="0..1..0..N : settles">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_60" edge="1" parent="1" source="conc3_18" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_29" value="0..1..0..N : pays for">
+          <mxGeometry relative="1" x="0.45" as="geometry">
+            <Array as="points">
+              <mxPoint x="935" y="290" />
+              <mxPoint x="935" y="500" />
+              <mxPoint x="1145" y="500" />
+              <mxPoint x="1145" y="600" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_61" edge="1" parent="1" source="conc3_26" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_27" value="1..0..N : holds">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_62" edge="1" parent="1" source="conc3_26" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.25;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_26" value="0..1..0..N : parent">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="235" y="590" />
+              <mxPoint x="235" y="610" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_63" edge="1" parent="1" source="conc3_25" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_30" value="1..0..N : captures">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_64" edge="1" parent="1" source="conc3_27" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_32" value="1..0..N : allocated in">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="conc3_65" edge="1" parent="1" source="conc3_31" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.2;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_28" value="0..1..0..N : grants">
+          <mxGeometry relative="1" x="-0.2" as="geometry">
+            <Array as="points">
+              <mxPoint x="340" y="680" />
+              <mxPoint x="781" y="680" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_66" edge="1" parent="1" source="conc3_23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.15;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_32" value="0..1..0..N : assigns">
+          <mxGeometry relative="1" x="-0.4" as="geometry">
+            <Array as="points">
+              <mxPoint x="775" y="540" />
+              <mxPoint x="695" y="540" />
+              <mxPoint x="695" y="720" />
+              <mxPoint x="541" y="720" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_67" edge="1" parent="1" source="conc3_28" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.85;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERzeroToOne;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_32" value="0..1..0..N : uses">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="820" y="700" />
+              <mxPoint x="625" y="700" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_68" edge="1" parent="1" source="conc3_29" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.23;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_33" value="1..0..N : paid via">
+          <mxGeometry relative="1" x="0.1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1015" y="660" />
+              <mxPoint x="785" y="660" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_69" edge="1" parent="1" source="conc3_29" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToOne;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_34" value="1..0..1 : issues">
+          <mxGeometry relative="1" x="0.1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1050" y="680" />
+              <mxPoint x="930" y="680" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="conc3_70" edge="1" parent="1" source="conc3_29" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.85;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=ERone;startFill=0;endArrow=ERzeroToMany;endFill=0;strokeColor=#475569;strokeWidth=1.3;fontSize=8.5;labelBackgroundColor=#FFFFFF;labelBorderColor=#E2E8F0;spacing=1;jumpStyle=arc;jumpSize=6;" target="conc3_35" value="1..0..N : refunds">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1095" y="700" />
+              <mxPoint x="1075" y="700" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
