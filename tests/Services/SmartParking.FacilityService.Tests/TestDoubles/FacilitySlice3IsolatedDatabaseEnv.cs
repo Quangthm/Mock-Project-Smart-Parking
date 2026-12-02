@@ -110,7 +110,7 @@ internal sealed partial class FacilitySlice3IsolatedDatabaseEnv : IAsyncDisposab
             """, conn).ExecuteNonQueryAsync();
     }
 
-    public ServiceProvider BuildProvider(bool outboxDeliveryEnabled, string? rabbitMqConnection)
+    public ServiceProvider BuildProvider(bool outboxDeliveryEnabled, string? rabbitMqConnection, bool layoutOutboxEnabled = true)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -120,12 +120,13 @@ internal sealed partial class FacilitySlice3IsolatedDatabaseEnv : IAsyncDisposab
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IParkingStructureRepository, PostgresParkingStructureRepository>();
         services.AddScoped<IMaintenanceWindowStore, PostgresMaintenanceWindowStore>();
+        services.AddScoped<IEmergencyRestrictionStore, PostgresEmergencyRestrictionStore>();
         services.AddScoped<IOccupancyProjectionRepository, OccupancyProjectionRepository>();
         services.AddApplicationServices();
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Messaging:LayoutOutboxEnabled"] = "true",
+                ["Messaging:LayoutOutboxEnabled"] = layoutOutboxEnabled ? "true" : "false",
                 ["Messaging:OutboxDeliveryEnabled"] = outboxDeliveryEnabled ? "true" : "false",
                 ["RabbitMq:ConnectionString"] = rabbitMqConnection ?? "amqp://offline:offline@127.0.0.1:1/smartpark"
             })
@@ -134,18 +135,18 @@ internal sealed partial class FacilitySlice3IsolatedDatabaseEnv : IAsyncDisposab
         return services.BuildServiceProvider();
     }
 
-    public async Task<Guid> PrepareSynchronizationAsync(Guid siteId)
-    {
-        var token = Guid.NewGuid();
-        await using var conn = await DataSource.OpenConnectionAsync();
-        await new NpgsqlCommand(
-            $"INSERT INTO structure_synchronizations(token, tenant_id, site_id, state) VALUES ('{token}', '{TenantId}', '{siteId}', 'preparing')",
-            conn).ExecuteNonQueryAsync();
-        return token;
-    }
-
     public async Task<long> CountOutboxMessagesAsync() =>
         await ScalarLongAsync("SELECT count(*) FROM \"OutboxMessage\"");
+
+    public async Task<List<string>> ReadOutboxMessageTypesAsync()
+    {
+        await using var conn = await DataSource.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand("SELECT \"MessageType\" FROM \"OutboxMessage\" ORDER BY \"SequenceNumber\" ASC", conn);
+        await using var r = await cmd.ExecuteReaderAsync();
+        var types = new List<string>();
+        while (await r.ReadAsync()) types.Add(r.GetString(0));
+        return types;
+    }
 
     public async Task<(Guid OutboxId, string Body)> ReadLatestOutboxAsync()
     {

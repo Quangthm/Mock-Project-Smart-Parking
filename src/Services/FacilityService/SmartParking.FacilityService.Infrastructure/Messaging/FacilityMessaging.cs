@@ -13,23 +13,22 @@ public static class FacilityMessaging
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var outboxEnabled = configuration.GetValue<bool>("Messaging:LayoutOutboxEnabled");
+        var layoutOutboxEnabled = configuration.GetValue<bool>("Messaging:LayoutOutboxEnabled");
         var sagaEnabled = configuration.GetValue<bool>("ReservationAdmission:SagaConsumersEnabled");
-        if (outboxEnabled)
-        {
-            services.AddScoped<ILayoutInvalidationPublisher, MassTransitLayoutInvalidationPublisher>();
-            services.AddScoped<IFacilityCapacityRestrictionPublisher, MassTransitFacilityCapacityRestrictionPublisher>();
-            services.AddScoped<IFacilityMaintenancePublisher, MassTransitFacilityMaintenancePublisher>();
-        }
-        else
-        {
-            services.AddScoped<ILayoutInvalidationPublisher, NoOpLayoutInvalidationPublisher>();
-            services.AddScoped<IFacilityCapacityRestrictionPublisher, NoOpFacilityCapacityRestrictionPublisher>();
-            services.AddScoped<IFacilityMaintenancePublisher, NoOpFacilityMaintenancePublisher>();
-        }
+        var deliveryConfigured = configuration["Messaging:OutboxDeliveryEnabled"];
+        var deliveryExplicitlyEnabled = !string.IsNullOrWhiteSpace(deliveryConfigured) && configuration.GetValue<bool>("Messaging:OutboxDeliveryEnabled");
+        var deliveryEnabled = configuration.GetValue("Messaging:OutboxDeliveryEnabled", true);
 
-        if (!outboxEnabled && !sagaEnabled)
-            return services;
+        // Required authoritative domain facts always use durable EF Bus Outbox publishers,
+        // completely independent of the optional UI hint flag Messaging:LayoutOutboxEnabled.
+        services.AddScoped<IFacilityCapacityRestrictionPublisher, MassTransitFacilityCapacityRestrictionPublisher>();
+        services.AddScoped<IFacilityMaintenancePublisher, MassTransitFacilityMaintenancePublisher>();
+        services.AddScoped<IFacilityStructurePublisher, MassTransitFacilityStructurePublisher>();
+
+        if (layoutOutboxEnabled)
+            services.AddScoped<ILayoutInvalidationPublisher, MassTransitLayoutInvalidationPublisher>();
+        else
+            services.AddScoped<ILayoutInvalidationPublisher, NoOpLayoutInvalidationPublisher>();
 
         var restrictedUser = configuration["ReservationAdmission:BrokerUser"];
         var restrictedPassword = configuration["ReservationAdmission:BrokerPassword"];
@@ -45,66 +44,57 @@ public static class FacilityMessaging
         var user = sagaEnabled ? restrictedUser! : (configuration["SMARTPARK_RABBITMQ_USER"] ?? "smartpark");
         var password = sagaEnabled ? restrictedPassword : configuration["SMARTPARK_RABBITMQ_PASSWORD"];
 
-        if (!hasUri && string.IsNullOrWhiteSpace(password))
-            throw new InvalidOperationException("Configure RabbitMq:ConnectionString or SMARTPARK_RABBITMQ_PASSWORD when Messaging:LayoutOutboxEnabled is true.");
+        var hasBrokerConfig = sagaEnabled || hasUri || !string.IsNullOrWhiteSpace(password);
+        if (!hasBrokerConfig && (layoutOutboxEnabled || deliveryExplicitlyEnabled))
+            throw new InvalidOperationException("Configure RabbitMq:ConnectionString or SMARTPARK_RABBITMQ_PASSWORD when broker delivery or layout outbox is enabled.");
 
         services.AddMassTransit(registration =>
         {
             if (sagaEnabled)
                 registration.AddConsumer<ReservationSlotConsumer>();
 
-            if (outboxEnabled)
+            registration.AddEntityFrameworkOutbox<ParkingDbContext>(outbox =>
             {
-                registration.AddEntityFrameworkOutbox<ParkingDbContext>(outbox =>
+                outbox.UsePostgres();
+                outbox.QueryDelay = TimeSpan.FromSeconds(1);
+                outbox.UseBusOutbox(bus =>
                 {
-                    outbox.UsePostgres();
-                    outbox.QueryDelay = TimeSpan.FromSeconds(1);
-                    outbox.UseBusOutbox(bus =>
-                    {
-                        if (!configuration.GetValue("Messaging:OutboxDeliveryEnabled", true))
-                            bus.DisableDeliveryService();
-                    });
+                    if (!hasBrokerConfig || !deliveryEnabled)
+                        bus.DisableDeliveryService();
                 });
-            }
+                if (!hasBrokerConfig)
+                    outbox.DisableInboxCleanupService();
+            });
 
-            registration.UsingRabbitMq((context, bus) =>
+            if (hasBrokerConfig)
             {
-                if (hasUri)
+                registration.UsingRabbitMq((context, bus) =>
                 {
-                    bus.Host(UriFromAmqp(amqp!));
-                }
-                else
-                {
-                    bus.Host(hostName, port, vhost, host =>
+                    if (hasUri)
                     {
-                        host.Username(user);
-                        host.Password(password!);
-                    });
-                }
-
-                if (sagaEnabled)
-                {
-                    bus.ReceiveEndpoint("facility-reservation-slot-v1", endpoint =>
+                        bus.Host(UriFromAmqp(amqp!));
+                    }
+                    else
                     {
-                        endpoint.ConfigureConsumeTopology = false;
-                        endpoint.UseMessageRetry(r => r.Interval(2, TimeSpan.FromMilliseconds(250)));
-                        endpoint.UseInMemoryOutbox(context);
-                        endpoint.ConfigureConsumer<ReservationSlotConsumer>(context);
-                    });
-                }
+                        bus.Host(hostName, port, vhost, host =>
+                        {
+                            host.Username(user);
+                            host.Password(password!);
+                        });
+                    }
 
-                if (outboxEnabled)
-                {
-                    bus.Message<LayoutInvalidatedV1>(message =>
-                        message.SetEntityName(LayoutInvalidationResources.ExchangeName));
-                    bus.Publish<LayoutInvalidatedV1>(publish =>
+                    if (sagaEnabled)
                     {
-                        publish.Durable = true;
-                        publish.AutoDelete = false;
-                        publish.ExchangeType = "fanout";
-                    });
+                        bus.ReceiveEndpoint("facility-reservation-slot-v1", endpoint =>
+                        {
+                            endpoint.ConfigureConsumeTopology = false;
+                            endpoint.UseMessageRetry(r => r.Interval(2, TimeSpan.FromMilliseconds(250)));
+                            endpoint.UseInMemoryOutbox(context);
+                            endpoint.ConfigureConsumer<ReservationSlotConsumer>(context);
+                        });
+                    }
 
-                    // Emergency restriction fanout exchanges consumed by OperationService.
+                    // Required authoritative facts always bind durable fanout exchanges regardless of LayoutOutboxEnabled.
                     bus.Message<FacilityCapacityRestrictedV1>(message =>
                         message.SetEntityName(FacilityCapacityRestrictionTopology.RestrictedExchangeName));
                     bus.Publish<FacilityCapacityRestrictedV1>(publish =>
@@ -122,7 +112,6 @@ public static class FacilityMessaging
                         publish.ExchangeType = "fanout";
                     });
 
-                    // Authoritative scheduled maintenance change events consumed by OperationService.
                     bus.Message<FacilityMaintenanceChangedV1>(message =>
                         message.SetEntityName(FacilityMaintenanceTopology.ChangedExchangeName));
                     bus.Publish<FacilityMaintenanceChangedV1>(publish =>
@@ -131,8 +120,35 @@ public static class FacilityMessaging
                         publish.AutoDelete = false;
                         publish.ExchangeType = "fanout";
                     });
-                }
-            });
+
+                    bus.Message<FacilityStructureChangedV1>(message =>
+                        message.SetEntityName(FacilityStructureTopology.ChangedExchangeName));
+                    bus.Publish<FacilityStructureChangedV1>(publish =>
+                    {
+                        publish.Durable = true;
+                        publish.AutoDelete = false;
+                        publish.ExchangeType = "fanout";
+                    });
+
+                    if (layoutOutboxEnabled)
+                    {
+                        bus.Message<LayoutInvalidatedV1>(message =>
+                            message.SetEntityName(LayoutInvalidationResources.ExchangeName));
+                        bus.Publish<LayoutInvalidatedV1>(publish =>
+                        {
+                            publish.Durable = true;
+                            publish.AutoDelete = false;
+                            publish.ExchangeType = "fanout";
+                        });
+                    }
+                });
+            }
+            else
+            {
+                // Capture-only mode for offline/test hosts without broker credentials:
+                // EF Bus Outbox still captures scoped IPublishEndpoint calls into OutboxMessage rows.
+                registration.UsingInMemory((context, cfg) => { });
+            }
         });
 
         return services;

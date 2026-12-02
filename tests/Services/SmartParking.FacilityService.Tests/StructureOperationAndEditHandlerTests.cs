@@ -1,5 +1,8 @@
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartParking.FacilityService.Application;
+using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
 using SmartParking.FacilityService.Application.Usecases.Operations.Commands.ExecuteStructureOperation;
 using SmartParking.FacilityService.Application.Usecases.Operations.Queries.GetStructureOperation;
 using SmartParking.FacilityService.Domain;
@@ -129,16 +132,82 @@ public sealed class StructureOperationAndEditHandlerTests
         var siteId = Guid.NewGuid();
         var authorizer = new FakeAuthorizer();
         var store = new FakeOperationStore();
-        var planner = new FakePlanner();
         var scopeResolver = new FakeScopeResolver(owner);
         var logger = NullLogger<ExecuteStructureOperationCommandHandler>.Instance;
-        var handler = new ExecuteStructureOperationCommandHandler(scopeResolver, store, planner, null!, authorizer, logger);
+        var handler = new ExecuteStructureOperationCommandHandler(scopeResolver, store, null!, authorizer, logger);
 
         await Assert.ThrowsAsync<StructureException>(() =>
             handler.Handle(new ExecuteStructureOperationCommand(siteId, Guid.Empty, new StructureEdit("removeSlot")), CancellationToken.None));
 
         await Assert.ThrowsAsync<StructureException>(() =>
             handler.Handle(new ExecuteStructureOperationCommand(siteId, Guid.NewGuid(), new StructureEdit("unknownAction")), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ExecuteStructureOperationCommandHandler_CommitsOwnerLocallyWithoutPlannerOrRemoteHold()
+    {
+        var owner = new OwnerScope(Guid.NewGuid(), Guid.NewGuid());
+        var structure = new ParkingStructure(new(Guid.NewGuid(), owner.TenantId, "LOCAL", "Local Site", "123 Main St", null, null, true, 0));
+        var zone = structure.AddUnit(UnitType.ZONE, "Zone 1", maxCapacity: 5);
+        var slotId = structure.AddSlot(zone, "A01", VehicleType.CAR);
+
+        var authorizer = new FakeAuthorizer();
+        var store = new FakeOperationStore();
+        var repo = new FakeStructureRepository(structure, store);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(BeginStructureEditCommand).Assembly));
+        services.AddSingleton<IParkingStructureRepository>(repo);
+        services.AddSingleton<IOwnerAuthorizer>(authorizer);
+        services.AddSingleton<ISlotOperatorAuthorizer>(new FakeSlotOperatorAuthorizer());
+        await using var sp = services.BuildServiceProvider();
+
+        var handler = new ExecuteStructureOperationCommandHandler(
+            new FakeScopeResolver(owner),
+            store,
+            sp.GetRequiredService<IMediator>(),
+            authorizer,
+            NullLogger<ExecuteStructureOperationCommandHandler>.Instance);
+
+        var result = await handler.Handle(
+            new ExecuteStructureOperationCommand(structure.Site.Id, Guid.NewGuid(), new StructureEdit("removeSlot", ResourceId: slotId)),
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Empty(structure.Slots);
+        Assert.Equal(1, repo.BeginCalls);
+        Assert.Equal(1, repo.CommitCalls);
+    }
+
+    [Fact]
+    public async Task ExecuteStructureOperationCommandHandler_ReplaysCompletedOperationWithoutMutatingAgain()
+    {
+        var owner = new OwnerScope(Guid.NewGuid(), Guid.NewGuid());
+        var structure = CreateSampleStructure();
+        var store = new FakeOperationStore { Existing = new StructureOperation(Guid.NewGuid(), structure.Site.Id, "completed", null, null) };
+        var repo = new FakeStructureRepository(structure, store);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(BeginStructureEditCommand).Assembly));
+        services.AddSingleton<IParkingStructureRepository>(repo);
+        services.AddSingleton<IOwnerAuthorizer>(new FakeAuthorizer());
+        services.AddSingleton<ISlotOperatorAuthorizer>(new FakeSlotOperatorAuthorizer());
+        await using var sp = services.BuildServiceProvider();
+
+        var handler = new ExecuteStructureOperationCommandHandler(
+            new FakeScopeResolver(owner),
+            store,
+            sp.GetRequiredService<IMediator>(),
+            new FakeAuthorizer(),
+            NullLogger<ExecuteStructureOperationCommandHandler>.Instance);
+
+        var result = await handler.Handle(
+            new ExecuteStructureOperationCommand(structure.Site.Id, Guid.NewGuid(), new StructureEdit("active", Active: false)),
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(0, repo.BeginCalls);
+        Assert.Equal(0, repo.CommitCalls);
     }
 
     [Fact]
@@ -174,10 +243,44 @@ public sealed class StructureOperationAndEditHandlerTests
         }
     }
 
-    private sealed class FakePlanner : IStructureImpactPlanner
+    private sealed class FakeSlotOperatorAuthorizer : ISlotOperatorAuthorizer
     {
-        public Task<ReallocationPlan> PlanAsync(OwnerScope owner, Guid siteId, Guid operationId, StructureEdit edit, CancellationToken cancellationToken)
-            => Task.FromResult(new ReallocationPlan("success", null, "none"));
+        public Task<OwnerScope> ScopeAsync(Guid siteId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<bool> IsAuthorizedAsync(OwnerScope actor, Guid siteId, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class FakeStructureRepository(ParkingStructure structure, FakeOperationStore store) : IParkingStructureRepository
+    {
+        public int BeginCalls { get; private set; }
+        public int CommitCalls { get; private set; }
+
+        public Task<IReadOnlyList<SiteProfile>> ListAsync(OwnerScope owner, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<SiteProfile>>([structure.Site]);
+
+        public Task<ParkingStructure> ReadAsync(OwnerScope owner, Guid siteId, CommitmentSnapshot? snapshot, CancellationToken cancellationToken)
+            => Task.FromResult(structure);
+
+        public Task<SiteProfile> CreateAsync(OwnerScope owner, SiteProfile site, CancellationToken cancellationToken)
+            => Task.FromResult(site);
+
+        public Task<IParkingStructureEdit> BeginEditAsync(OwnerScope owner, Guid siteId, Guid? operationId, CancellationToken cancellationToken)
+        {
+            BeginCalls++;
+            return Task.FromResult<IParkingStructureEdit>(new FakeEdit(this, structure, store, operationId));
+        }
+
+        private sealed class FakeEdit(FakeStructureRepository ownerRepo, ParkingStructure structure, FakeOperationStore store, Guid? operationId) : IParkingStructureEdit
+        {
+            public ParkingStructure Structure => structure;
+            public Task CommitAsync(Guid? markedSlot, string? reason, CancellationToken cancellationToken)
+            {
+                ownerRepo.CommitCalls++;
+                if (operationId is { } opId)
+                    store.Existing = new StructureOperation(opId, structure.Site.Id, "completed", null, null);
+                return Task.CompletedTask;
+            }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FakeOperationStore : IStructureOperationStore
@@ -186,7 +289,10 @@ public sealed class StructureOperationAndEditHandlerTests
         public Task<IAsyncDisposable> LockAsync(Guid id, CancellationToken cancellationToken)
             => Task.FromResult<IAsyncDisposable>(new DummyLock());
         public Task<StructureOperation> BeginAsync(OwnerScope owner, Guid site, Guid key, StructureEdit edit, CancellationToken cancellationToken)
-            => Task.FromResult(Existing ?? new StructureOperation(key, site, "pending", null, null));
+        {
+            Existing ??= new StructureOperation(key, site, "pending", null, null);
+            return Task.FromResult(Existing);
+        }
         public Task<StructureOperation> UpdateAsync(OwnerScope owner, Guid id, string status, string? reason, string? impact, CancellationToken cancellationToken)
             => Task.FromResult(new StructureOperation(id, Guid.NewGuid(), status, reason, impact));
         public Task<StructureOperation> ReadAsync(OwnerScope owner, Guid site, Guid id, CancellationToken cancellationToken)

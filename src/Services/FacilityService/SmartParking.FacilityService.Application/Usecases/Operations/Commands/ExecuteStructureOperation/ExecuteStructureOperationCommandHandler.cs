@@ -10,7 +10,6 @@ namespace SmartParking.FacilityService.Application.Usecases.Operations.Commands.
 public sealed class ExecuteStructureOperationCommandHandler(
     IOwnerScopeResolver scopeResolver,
     IStructureOperationStore store,
-    IStructureImpactPlanner planner,
     IMediator mediator,
     IOwnerAuthorizer owners,
     ILogger<ExecuteStructureOperationCommandHandler> logger)
@@ -42,52 +41,29 @@ public sealed class ExecuteStructureOperationCommandHandler(
         operation = await store.ReadAsync(owner, request.SiteId, operation.Id, ct);
         if (operation.Status == "completed") return operation;
 
-        // A previous attempt may have committed physically but lost its response.
-        // Recovery publishes the durable outcome before we plan any new changes.
-        await mediator.Send(new RecoverAuthorizedStructureCommand(owner, request.SiteId), ct);
-        operation = await store.ReadAsync(owner, request.SiteId, operation.Id, ct);
-        if (operation.Status == "completed") return operation;
-
-        var plan = await planner.PlanAsync(owner, request.SiteId, operation.Id, request.Edit, ct);
-        if (plan.Status != "resolved")
-        {
-            return await store.UpdateAsync(
-                owner, operation.Id, plan.Status == "failed" ? "failed" : "pending",
-                plan.Reason, plan.Impact, ct);
-        }
-
-        await store.UpdateAsync(
-            owner, operation.Id, "pending",
-            "Impact resolved; awaiting physical commit and projection acknowledgement.",
-            plan.Impact, ct);
-
         try
         {
-            // The Domain rechecks the change under the normal hold and local row
-            // locks. A planner response by itself does not authorize eviction.
+            // Owner-local commit with PhysicalSiteGuard, local row locks, and atomic FacilityStructureChangedV1 outbox.
             await using (var session = await mediator.Send(new BeginStructureEditCommand(owner, request.SiteId, OperationId: operation.Id), ct))
             {
                 StructureEditHandler.Apply(session.Structure, request.Edit);
                 await session.CommitAsync(ct);
             }
 
-            // Synchronization acknowledgement already completed this operation
-            // atomically. Updating it again would race with recovery.
             return await store.ReadAsync(owner, request.SiteId, operation.Id, ct);
         }
         catch (StructureBatchException error)
         {
             // The operation is marked failed, but the per-item payload must reach the caller: the
             // middleware renders the contract's 409 body, and nothing was physically applied.
-            await store.UpdateAsync(owner, operation.Id, "failed", error.Message, plan.Impact, ct);
+            await store.UpdateAsync(owner, operation.Id, "failed", error.Message, null, ct);
             throw;
         }
         catch (StructureException error)
         {
-            var status = error.Code is "STRUCTURE_IN_USE" or "STRUCTURE_BUSY" or "COMMITMENTS_UNAVAILABLE"
-                ? "pending" : "failed";
+            var status = error.Code == "STRUCTURE_BUSY" ? "pending" : "failed";
             return await store.UpdateAsync(
-                owner, operation.Id, status, error.Message, plan.Impact, ct);
+                owner, operation.Id, status, error.Message, null, ct);
         }
     }
 }

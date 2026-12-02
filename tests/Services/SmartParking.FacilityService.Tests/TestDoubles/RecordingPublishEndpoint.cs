@@ -9,6 +9,7 @@ internal sealed class RecordingPublishEndpoint : IPublishEndpoint
     public List<FacilityCapacityRestrictedV1> Restricted { get; } = [];
     public List<FacilityCapacityRestrictionReleasedV1> Released { get; } = [];
     public List<FacilityMaintenanceChangedV1> MaintenanceChanged { get; } = [];
+    public List<FacilityStructureChangedV1> StructureChanged { get; } = [];
 
     public ConnectHandle ConnectPublishObserver(IPublishObserver observer) => throw new NotSupportedException();
 
@@ -22,6 +23,8 @@ internal sealed class RecordingPublishEndpoint : IPublishEndpoint
             Released.Add(released);
         if (message is FacilityMaintenanceChangedV1 maintenance)
             MaintenanceChanged.Add(maintenance);
+        if (message is FacilityStructureChangedV1 structureChanged)
+            StructureChanged.Add(structureChanged);
         return Task.CompletedTask;
     }
 

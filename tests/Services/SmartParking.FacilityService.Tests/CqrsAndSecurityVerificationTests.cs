@@ -182,7 +182,7 @@ public sealed class CqrsAndSecurityVerificationTests
             return Task.FromResult(new ParkingStructure(site, [], [], [], null, false, null, null, [], [], [], null));
         }
 
-        public Task<IParkingStructureEdit> BeginEditAsync(OwnerScope owner, Guid siteId, CommitmentSnapshot snapshot, Guid? operationId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<IParkingStructureEdit> BeginEditAsync(OwnerScope owner, Guid siteId, Guid? operationId, CancellationToken ct) => throw new NotImplementedException();
         public Task<SiteProfile> CreateAsync(OwnerScope owner, SiteProfile site, CancellationToken ct) => throw new NotImplementedException();
         public Task<IReadOnlyList<SiteProfile>> ListAsync(OwnerScope owner, CancellationToken ct) => throw new NotImplementedException();
     }

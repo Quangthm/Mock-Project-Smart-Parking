@@ -26,6 +26,7 @@ using OpsOutboxMessage = SmartParking.OperationService.Application.Common.Interf
 
 namespace SmartParking.FacilityService.Tests;
 
+[Collection("FacilityRabbitMqOutbox")]
 public sealed partial class FacilityLayoutOutboxTests
 {
     private static readonly HashSet<string> ProtectedDatabases = new(StringComparer.OrdinalIgnoreCase)

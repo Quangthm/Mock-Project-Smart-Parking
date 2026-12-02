@@ -36,29 +36,6 @@ public sealed class StructureCommitmentsClientDiagnosticsTests
             entry.Level == LogLevel.Error && entry.Message.Contains("500"));
     }
 
-    [Fact]
-    public async Task AcquireAsync_Conflict_StaysStructureBusy()
-    {
-        var client = new StructureCommitmentsClient(Client(HttpStatusCode.Conflict, null));
-
-        var error = await Assert.ThrowsAsync<StructureException>(() =>
-            client.AcquireAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None));
-
-        Assert.Equal("STRUCTURE_BUSY", error.Code);
-        Assert.NotEqual("COMMITMENTS_UNAVAILABLE", error.Code);
-    }
-
-    [Fact]
-    public async Task AcquireAsync_NonConflictFailure_ThrowsCommitmentsUnavailable()
-    {
-        var client = new StructureCommitmentsClient(Client(HttpStatusCode.BadGateway, "downstream"));
-
-        var error = await Assert.ThrowsAsync<StructureException>(() =>
-            client.AcquireAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None));
-
-        Assert.Equal("COMMITMENTS_UNAVAILABLE", error.Code);
-    }
-
     private static HttpClient Client(HttpStatusCode status, string? body) =>
         new(new StubHandler(status, body)) { BaseAddress = new Uri("http://localhost/") };
 

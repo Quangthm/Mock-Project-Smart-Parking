@@ -1,25 +1,66 @@
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SmartParking.Contracts.Facility;
 using SmartParking.FacilityService.Application;
+using SmartParking.FacilityService.Application.Common.Helpers;
+using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
 using SmartParking.FacilityService.Application.Common.Interfaces.Services;
 using SmartParking.FacilityService.Domain;
 
 namespace SmartParking.FacilityService.Persistence;
 
 // One transaction and site row lock per mutation. Register as scoped; NpgsqlDataSource is singleton.
-public sealed class PostgresParkingStructureRepository(
-    NpgsqlDataSource source,
-    ParkingDbContext? context = null,
-    ILayoutInvalidationPublisher? layoutInvalidations = null) : IParkingStructureRepository
+public sealed class PostgresParkingStructureRepository : IParkingStructureRepository
 {
+    private readonly NpgsqlDataSource source;
+    private readonly ParkingDbContext? context;
+    private readonly ILayoutInvalidationPublisher? layoutInvalidations;
+    private readonly IFacilityStructurePublisher? structurePublisher;
+    private readonly IFacilityMaintenancePublisher? maintenancePublisher;
+    private readonly IFacilityCapacityRestrictionPublisher? restrictionPublisher;
+    private readonly TimeProvider clock;
+
+    [ActivatorUtilitiesConstructor]
+    public PostgresParkingStructureRepository(
+        NpgsqlDataSource source,
+        ParkingDbContext context,
+        ILayoutInvalidationPublisher layoutInvalidations,
+        IFacilityStructurePublisher structurePublisher,
+        IFacilityMaintenancePublisher maintenancePublisher,
+        IFacilityCapacityRestrictionPublisher restrictionPublisher,
+        TimeProvider? clock = null)
+    {
+        this.source = source ?? throw new ArgumentNullException(nameof(source));
+        this.context = context ?? throw new ArgumentNullException(nameof(context));
+        this.layoutInvalidations = layoutInvalidations ?? throw new ArgumentNullException(nameof(layoutInvalidations));
+        this.structurePublisher = structurePublisher ?? throw new ArgumentNullException(nameof(structurePublisher));
+        this.maintenancePublisher = maintenancePublisher ?? throw new ArgumentNullException(nameof(maintenancePublisher));
+        this.restrictionPublisher = restrictionPublisher ?? throw new ArgumentNullException(nameof(restrictionPublisher));
+        this.clock = clock ?? TimeProvider.System;
+    }
+
+    // Convenience constructor for isolated raw-DB tests without DI outbox services.
+    public PostgresParkingStructureRepository(NpgsqlDataSource source)
+    {
+        this.source = source ?? throw new ArgumentNullException(nameof(source));
+        clock = TimeProvider.System;
+    }
+
     internal static NpgsqlCommand Command(NpgsqlConnection db, NpgsqlTransaction tx, string sql, params object?[] values)
     {
         var command = new NpgsqlCommand(sql, db, tx);
-        foreach (var value in values) command.Parameters.Add(new NpgsqlParameter { Value = value ?? DBNull.Value });
+        foreach (var value in values)
+        {
+            command.Parameters.Add(value is NpgsqlParameter parameter
+                ? parameter
+                : new NpgsqlParameter { Value = value ?? DBNull.Value });
+        }
         return command;
     }
+
     internal static async Task Execute(NpgsqlConnection db, NpgsqlTransaction tx, string sql, CancellationToken ct, params object?[] values)
     { await using var cmd = Command(db, tx, sql, values); await cmd.ExecuteNonQueryAsync(ct); }
+
     private static async Task EnsureTenantAsync(
         NpgsqlConnection db, NpgsqlTransaction tx, OwnerScope owner, CancellationToken ct)
     {
@@ -31,10 +72,13 @@ public sealed class PostgresParkingStructureRepository(
             throw new StructureException("FORBIDDEN", "Active tenant is required.");
         }
     }
+
     private static SiteProfile Profile(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4),
         r.IsDBNull(5) ? null : r.GetDecimal(5), r.IsDBNull(6) ? null : r.GetDecimal(6), r.GetString(7) == "ACTIVE", r.GetInt32(8), r.GetString(7),
         r.IsDBNull(9) ? null : r.GetString(9), r.IsDBNull(10) ? null : r.GetString(10), r.IsDBNull(11) ? null : r.GetInt32(11));
+
     private const string SiteColumns = "id, tenant_id, site_code, name, address, latitude, longitude, status, total_physical_capacity, lot_type, model_file_name, max_floors";
+
     internal static string AuditState(ParkingStructure structure) => System.Text.Json.JsonSerializer.Serialize(new { structure.Site, structure.Units, structure.Slots, structure.Paths, structure.BackupPolicies });
 
     public async Task<IReadOnlyList<SiteProfile>> ListAsync(OwnerScope owner, CancellationToken ct)
@@ -47,11 +91,12 @@ public sealed class PostgresParkingStructureRepository(
             while (await reader.ReadAsync(ct)) result.Add(Profile(reader));
         await tx.CommitAsync(ct); return result;
     }
+
     public async Task<SiteProfile> CreateAsync(OwnerScope owner, SiteProfile site, CancellationToken ct)
     {
         if (site.TenantId != owner.TenantId)
             throw new StructureException("FORBIDDEN", "Site must belong to the supplied tenant.");
-        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
+        await using var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct, requireOutbox: structurePublisher is not null);
         var db = txScope.Connection;
         var tx = txScope.Transaction;
         await EnsureTenantAsync(db, tx, owner, ct);
@@ -62,6 +107,15 @@ public sealed class PostgresParkingStructureRepository(
                 VALUES ($1, $2, $3, $4, $5, $6::numeric, $7::numeric, $8, $9, $10)
                 """, ct, site.Id, site.TenantId, site.Code, site.Name, site.Address, site.Latitude, site.Longitude, site.LotType, site.ModelFileName, site.MaxFloors);
             await Execute(db, tx, "INSERT INTO structure_change_audit(id,site_id,actor_id,after_state) VALUES ($1,$2,$3,$4::jsonb)", ct, Guid.NewGuid(), site.Id, owner.UserId, AuditState(new ParkingStructure(site)));
+
+            if (structurePublisher is not null)
+            {
+                var fact = StructureChangeFactBuilder.BuildSiteCreated(
+                    site, Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow());
+                await txScope.StageRequiredAsync(
+                    token => structurePublisher.StageChangedAsync(fact, token), ct);
+            }
+
             await txScope.StageAndCommitAsync(
                 layoutInvalidations,
                 site.TenantId,
@@ -86,14 +140,15 @@ public sealed class PostgresParkingStructureRepository(
     }
 
     public async Task<IParkingStructureEdit> BeginEditAsync(
-        OwnerScope owner, Guid siteId, CommitmentSnapshot snapshot, Guid? operationId, CancellationToken ct)
+        OwnerScope owner, Guid siteId, Guid? operationId, CancellationToken ct)
     {
-        var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct);
+        var txScope = await FacilityOutboxTransaction.BeginAsync(source, context, ct, requireOutbox: structurePublisher is not null);
         try
         {
             var db = txScope.Connection;
             var tx = txScope.Transaction;
             await EnsureTenantAsync(db, tx, owner, ct);
+            await PhysicalSiteGuard.RequireAvailableAsync(db, tx, siteId, ct);
 
             if (operationId is { } operation)
             {
@@ -107,8 +162,18 @@ public sealed class PostgresParkingStructureRepository(
                     throw new StructureException("STRUCTURE_CONFLICT", "This physical operation has already committed.");
             }
 
-            var structure = await Load(db, tx, owner.TenantId, siteId, true, ct, snapshot);
-            return new ParkingStructureEdit(txScope, owner, siteId, operationId, structure, layoutInvalidations);
+            var structure = await Load(db, tx, owner.TenantId, siteId, true, ct, null);
+            return new ParkingStructureEdit(
+                txScope,
+                owner,
+                siteId,
+                operationId,
+                structure,
+                layoutInvalidations,
+                structurePublisher,
+                maintenancePublisher,
+                restrictionPublisher,
+                clock);
         }
         catch
         {

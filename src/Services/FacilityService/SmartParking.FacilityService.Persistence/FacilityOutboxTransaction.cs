@@ -37,8 +37,12 @@ internal sealed class FacilityOutboxTransaction : IAsyncDisposable
     public static async Task<FacilityOutboxTransaction> BeginAsync(
         NpgsqlDataSource source,
         ParkingDbContext? context,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool requireOutbox = false)
     {
+        if (requireOutbox && context is null)
+            throw new InvalidOperationException("A shared ParkingDbContext transaction is required to stage authoritative Facility facts.");
+
         if (context is not null)
         {
             var efTx = await context.Database.BeginTransactionAsync(ct);
@@ -115,6 +119,27 @@ internal sealed class FacilityOutboxTransaction : IAsyncDisposable
         await stage(ct);
         if (_context is not null && _context.ChangeTracker.HasChanges())
             await _context.SaveChangesAsync(ct);
+    }
+
+    // Stages authoritative Facility domain facts in the active EF transaction and fails closed
+    // if no ParkingDbContext transaction is active or if staging throws.
+    public async Task StageRequiredAsync(Func<CancellationToken, Task> stage, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(stage);
+        if (_context is null)
+            throw new InvalidOperationException("Cannot stage authoritative Facility facts without an active ParkingDbContext transaction.");
+
+        try
+        {
+            await stage(ct);
+            if (_context.ChangeTracker.HasChanges())
+                await _context.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            _context.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     public async Task RollbackAsync(CancellationToken ct)

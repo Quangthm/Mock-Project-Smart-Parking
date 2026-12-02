@@ -28,6 +28,7 @@ using OpsOutboxMessage = SmartParking.OperationService.Application.Common.Interf
 
 namespace SmartParking.FacilityService.Tests;
 
+[Collection("FacilityRabbitMqOutbox")]
 public sealed class FacilitySlice3WriterOutboxTests
 {
     [StructurePostgresFact, Trait("Category", "Postgres")]
@@ -38,7 +39,7 @@ public sealed class FacilitySlice3WriterOutboxTests
 
         var owner = new OwnerScope(env.ActorId, env.TenantId);
 
-        // 1. CreateAsync captures structure/full-layout/capacity-summary outbox atomically.
+        // 1. CreateAsync captures FacilityStructureChangedV1 + LayoutInvalidatedV1 atomically.
         var createdSite = new SiteProfile(Guid.NewGuid(), env.TenantId, "S3CR", "Slice 3 Site", "1 Test St", null, null, true, 0);
         using (var scope = provider.CreateScope())
         {
@@ -46,56 +47,47 @@ public sealed class FacilitySlice3WriterOutboxTests
             await repo.CreateAsync(owner, createdSite, CancellationToken.None);
         }
 
-        Assert.Equal(1L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(2L, await env.CountOutboxMessagesAsync());
         var createRow = await env.ReadLatestOutboxAsync();
         AssertValidLayoutBody(createRow.Body, env.TenantId, createdSite.Id,
             [LayoutInvalidationResources.Structure, LayoutInvalidationResources.FullLayout, LayoutInvalidationResources.CapacitySummary]);
 
         // 2. Rollback (BeginEdit + AddUnit disposed without CommitAsync) captures neither unit nor outbox.
-        var tokenRollback = await env.PrepareSynchronizationAsync(createdSite.Id);
         using (var scope = provider.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<IParkingStructureRepository>();
-            await using var edit = await repo.BeginEditAsync(owner, createdSite.Id, new CommitmentSnapshot([], false, []), null, CancellationToken.None);
+            await using var edit = await repo.BeginEditAsync(owner, createdSite.Id, null, CancellationToken.None);
             edit.Structure.AddUnit(UnitType.ZONE, "Z_ROLLBACK");
         }
 
-        Assert.Equal(1L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(2L, await env.CountOutboxMessagesAsync());
         Assert.Equal(0L, await env.ScalarLongAsync($"SELECT count(*) FROM spatial_units WHERE site_id = '{createdSite.Id}'"));
 
-        // 3. Committed edit captures state + outbox atomically.
-        var tokenCommit = await env.PrepareSynchronizationAsync(createdSite.Id);
+        // 3. Committed edit captures state + FacilityStructureChangedV1 + LayoutInvalidatedV1 atomically.
         Guid zoneId;
         using (var scope = provider.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<IParkingStructureRepository>();
-            await using var edit = await repo.BeginEditAsync(owner, createdSite.Id, new CommitmentSnapshot([], false, []), null, CancellationToken.None);
+            await using var edit = await repo.BeginEditAsync(owner, createdSite.Id, null, CancellationToken.None);
             zoneId = edit.Structure.AddUnit(UnitType.ZONE, "Z_LIVE", maxCapacity: 5);
             edit.Structure.AddSlot(zoneId, "C01", VehicleType.CAR);
-            var outcome = StructureOutcomeBuilder.Build(edit.Structure, new HashSet<Guid>(), new HashSet<Guid>());
-            await edit.CommitAsync(tokenCommit, outcome, null, null, CancellationToken.None);
+            await edit.CommitAsync(null, null, CancellationToken.None);
         }
 
-        Assert.Equal(2L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(4L, await env.CountOutboxMessagesAsync());
         var editRow = await env.ReadLatestOutboxAsync();
         AssertValidLayoutBody(editRow.Body, env.TenantId, createdSite.Id,
             [LayoutInvalidationResources.Structure, LayoutInvalidationResources.FullLayout, LayoutInvalidationResources.CapacitySummary]);
 
-        // 4. No-op edit (no mutation, before == after) commits ready synchronization with 0 new outbox rows.
-        var tokenNoOp = await env.PrepareSynchronizationAsync(createdSite.Id);
+        // 4. No-op edit (no mutation, before == after) commits with 0 new outbox rows.
         using (var scope = provider.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<IParkingStructureRepository>();
-            await using var edit = await repo.BeginEditAsync(owner, createdSite.Id, new CommitmentSnapshot([], false, []), null, CancellationToken.None);
-            var originalSlots = edit.Structure.Slots.Select(s => s.Id).ToHashSet();
-            var originalUnits = edit.Structure.Units.Select(u => u.Id).ToHashSet();
-            var outcome = StructureOutcomeBuilder.Build(edit.Structure, originalSlots, originalUnits);
-            await edit.CommitAsync(tokenNoOp, outcome, null, null, CancellationToken.None);
+            await using var edit = await repo.BeginEditAsync(owner, createdSite.Id, null, CancellationToken.None);
+            await edit.CommitAsync(null, null, CancellationToken.None);
         }
 
-        Assert.Equal(2L, await env.CountOutboxMessagesAsync());
-        Assert.Equal("ready", await env.ScalarStringAsync($"SELECT state FROM structure_synchronizations WHERE token = '{tokenNoOp}'"));
-        _ = tokenRollback;
+        Assert.Equal(4L, await env.CountOutboxMessagesAsync());
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres")]
@@ -144,7 +136,7 @@ public sealed class FacilitySlice3WriterOutboxTests
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task OccupancyProjectionRepository_EmitsAtomicallyWithProjection_AndSuppressesDuplicatesStaleAndSpentNoOps()
+    public async Task OccupancyProjectionRepository_AppliesProjectionWithoutEmittingDuplicateLayoutInvalidation()
     {
         await using var env = await FacilitySlice3IsolatedDatabaseEnv.CreateAsync();
         await using var provider = env.BuildProvider(outboxDeliveryEnabled: false, rabbitMqConnection: null);
@@ -153,7 +145,7 @@ public sealed class FacilitySlice3WriterOutboxTests
         var sessionA = Guid.NewGuid();
         var relEventId = Guid.NewGuid();
 
-        // 1. Fresh SlotStateChanged (AVAILABLE -> OCCUPIED) emits exact EventId outbox message.
+        // 1. Fresh SlotStateChanged (AVAILABLE -> OCCUPIED) updates projection without duplicate Facility LayoutInvalidatedV1.
         using (var scope = provider.CreateScope())
         {
             var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
@@ -162,12 +154,10 @@ public sealed class FacilitySlice3WriterOutboxTests
                 CancellationToken.None));
         }
 
-        Assert.Equal(1L, await env.CountOutboxMessagesAsync());
-        var occOutbox = await env.ReadLatestOutboxAsync();
-        Assert.Equal(occEventId, AssertValidLayoutBody(occOutbox.Body, env.TenantId, env.SiteId,
-            [LayoutInvalidationResources.FullLayout, LayoutInvalidationResources.CapacitySummary]));
+        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
+        Assert.Equal("OCCUPIED", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
 
-        // 2. Duplicate eventId returns false and emits 0 new outbox rows.
+        // 2. Duplicate eventId returns false and emits 0 outbox rows.
         using (var scope = provider.CreateScope())
         {
             var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
@@ -175,7 +165,7 @@ public sealed class FacilitySlice3WriterOutboxTests
                 new OccupancyProjectionEvent(occEventId, "SlotStateChanged", DateTimeOffset.UtcNow, 2, env.SiteId, env.SlotId, sessionA, "AVAILABLE")),
                 CancellationToken.None));
         }
-        Assert.Equal(1L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
 
         // 3. Same-state no-op (already OCCUPIED) advances watermark without emitting outbox row.
         using (var scope = provider.CreateScope())
@@ -185,9 +175,9 @@ public sealed class FacilitySlice3WriterOutboxTests
                 new OccupancyProjectionEvent(Guid.NewGuid(), "SlotStateChanged", DateTimeOffset.UtcNow, 2, env.SiteId, env.SlotId, sessionA, "OCCUPIED")),
                 CancellationToken.None));
         }
-        Assert.Equal(1L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
 
-        // 4. Stale lower sequence returns false and emits 0 new outbox rows.
+        // 4. Stale lower sequence returns false and emits 0 outbox rows.
         using (var scope = provider.CreateScope())
         {
             var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
@@ -195,9 +185,9 @@ public sealed class FacilitySlice3WriterOutboxTests
                 new OccupancyProjectionEvent(Guid.NewGuid(), "SlotStateChanged", DateTimeOffset.UtcNow, 1, env.SiteId, env.SlotId, sessionA, "AVAILABLE")),
                 CancellationToken.None));
         }
-        Assert.Equal(1L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
 
-        // 5. OccupancyReleased (OCCUPIED -> AVAILABLE) emits releaseEventId atomically with release ledger.
+        // 5. OccupancyReleased (OCCUPIED -> AVAILABLE) commits release ledger with 0 duplicate outbox rows.
         using (var scope = provider.CreateScope())
         {
             var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
@@ -205,11 +195,10 @@ public sealed class FacilitySlice3WriterOutboxTests
                 new OccupancyProjectionEvent(relEventId, "OccupancyReleased", DateTimeOffset.UtcNow, 3, env.SiteId, env.SlotId, sessionA, null)),
                 CancellationToken.None));
         }
-        Assert.Equal(2L, await env.CountOutboxMessagesAsync());
-        Assert.Equal(relEventId, AssertValidLayoutBody((await env.ReadLatestOutboxAsync()).Body, env.TenantId, env.SiteId,
-            [LayoutInvalidationResources.FullLayout, LayoutInvalidationResources.CapacitySummary]));
+        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
+        Assert.Equal("AVAILABLE", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
 
-        // 6. Re-occupy with session B (seq 4 -> emits 3rd outbox), then redeliver spent release for session A (seq 5 -> 0 new outbox!).
+        // 6. Re-occupy with session B (seq 4), then redeliver spent release for session A (seq 5 -> stays OCCUPIED).
         using (var scope = provider.CreateScope())
         {
             var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
@@ -220,7 +209,7 @@ public sealed class FacilitySlice3WriterOutboxTests
                 new OccupancyProjectionEvent(Guid.NewGuid(), "OccupancyReleased", DateTimeOffset.UtcNow, 5, env.SiteId, env.SlotId, sessionA, null)),
                 CancellationToken.None));
         }
-        Assert.Equal(3L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
         Assert.Equal("OCCUPIED", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
 
         // 7. Release with null SlotId records processed_events with 0 outbox rows.
@@ -231,11 +220,11 @@ public sealed class FacilitySlice3WriterOutboxTests
                 new OccupancyProjectionEvent(Guid.NewGuid(), "OccupancyReleased", DateTimeOffset.UtcNow, 6, env.SiteId, null, Guid.NewGuid(), null)),
                 CancellationToken.None));
         }
-        Assert.Equal(3L, await env.CountOutboxMessagesAsync());
+        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
     }
 
     [StructureRabbitMqFact, Trait("Category", "RabbitMQ")]
-    public async Task OccupancyProjectionWorker_CommitsAtomicallyBeforeAck_AndRedeliveryProducesNoDuplicateInvalidation()
+    public async Task OccupancyProjectionWorker_CommitsProjectionWithoutDuplicateLayoutInvalidation()
     {
         await using var env = await FacilitySlice3IsolatedDatabaseEnv.CreateAsync();
         var rabbitConn = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_TEST_CONNECTION")!;
@@ -300,18 +289,11 @@ public sealed class FacilitySlice3WriterOutboxTests
             await channel.BasicPublishAsync(projExchange, "occupancy.changed", Encoding.UTF8.GetBytes(payloadJson));
 
             await WaitUntilAsync(
-                async () => broadcasts.Count == 1 && await env.CountOutboxMessagesAsync() == 0 &&
-                    await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'") == "OCCUPIED",
+                async () => await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'") == "OCCUPIED",
                 TimeSpan.FromSeconds(15),
-                "Expected OccupancyProjectionWorker to commit projection + outbox and drain through RabbitMQ to Operations.");
+                "Expected OccupancyProjectionWorker to commit projection.");
 
-            Assert.Equal(eventId, broadcasts[0].EventId);
-
-            // Redeliver the exact same eventId -> consumer drops duplicate and ACKs cleanly with 0 extra broadcasts.
-            await channel.BasicPublishAsync(projExchange, "occupancy.changed", Encoding.UTF8.GetBytes(payloadJson));
-            await Task.Delay(1200);
-
-            Assert.Single(broadcasts);
+            Assert.Empty(broadcasts);
             Assert.Equal(0L, await env.CountOutboxMessagesAsync());
         }
         finally
@@ -411,6 +393,178 @@ public sealed class FacilitySlice3WriterOutboxTests
         catch
         {
             // Best-effort RabbitMQ test topology cleanup.
+        }
+    }
+
+    [StructurePostgresFact, Trait("Category", "Postgres")]
+    public async Task EmergencyRestrictionStore_AndStructureMembershipUpdate_StageRequiredOutbox_WithoutOverwritingPhysicalState()
+    {
+        await using var env = await FacilitySlice3IsolatedDatabaseEnv.CreateAsync();
+        await using var provider = env.BuildProvider(outboxDeliveryEnabled: false, rabbitMqConnection: null);
+        var owner = new OwnerScope(env.ActorId, env.TenantId);
+
+        // Mark A01 as administrative UNAVAILABLE beforehand to prove FORCED_MAINTENANCE never clobbers it.
+        await using (var conn = await env.DataSource.OpenConnectionAsync())
+        {
+            await new NpgsqlCommand($"UPDATE parking_slots SET physical_state = 'UNAVAILABLE' WHERE id = '{env.SlotId}'", conn)
+                .ExecuteNonQueryAsync();
+        }
+
+        // 1. EmergencyRestrictionStore.CreateAsync writes restriction + OutboxMessage rows atomically, with 0 physical_state overwrite.
+        EmergencyRestriction restriction;
+        using (var scope = provider.CreateScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IEmergencyRestrictionStore>();
+            restriction = await store.CreateAsync(
+                env.TenantId,
+                env.SiteId,
+                env.ActorId,
+                "OWNER",
+                EmergencyRestrictionRules.ForcedMaintenanceMode,
+                EmergencyRestrictionRules.UnitScope,
+                env.UnitId,
+                slotId: null,
+                "Structural cable inspection",
+                effectiveUntil: null,
+                CancellationToken.None);
+        }
+
+        Assert.Equal(2L, await env.CountOutboxMessagesAsync());
+        Assert.Equal("UNAVAILABLE", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
+
+        // 2. Adding a new slot inside the restricted unit updates affected_slot_ids & emits FacilityStructureChangedV1 + FacilityCapacityRestrictedV1 without overwriting physical_state.
+        Guid addedSlotId;
+        using (var scope = provider.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IParkingStructureRepository>();
+            await using var edit = await repo.BeginEditAsync(owner, env.SiteId, null, CancellationToken.None);
+            addedSlotId = edit.Structure.AddSlot(env.UnitId, "A02", VehicleType.CAR);
+            await edit.CommitAsync(null, null, CancellationToken.None);
+        }
+
+        Assert.Equal(5L, await env.CountOutboxMessagesAsync());
+        var affectedJson = await env.ScalarStringAsync(
+            $"SELECT affected_slot_ids::text FROM structure_emergency_restrictions WHERE id = '{restriction.Id}'");
+        Assert.NotNull(affectedJson);
+        Assert.Contains(env.SlotId.ToString(), affectedJson!, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(addedSlotId.ToString(), affectedJson!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("UNAVAILABLE", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
+        Assert.Equal("AVAILABLE", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{addedSlotId}'"));
+
+        // 3. EmergencyRestrictionStore.ReleaseAsync emits FacilityCapacityRestrictionReleasedV1 + LayoutInvalidatedV1, preserving physical_state.
+        using (var scope = provider.CreateScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IEmergencyRestrictionStore>();
+            var released = await store.ReleaseAsync(
+                env.TenantId, env.SiteId, restriction.Id, env.ActorId, "OWNER", CancellationToken.None);
+            Assert.NotNull(released);
+        }
+
+        Assert.Equal(7L, await env.CountOutboxMessagesAsync());
+        Assert.Equal("UNAVAILABLE", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
+        Assert.Equal("AVAILABLE", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{addedSlotId}'"));
+
+        var types = await env.ReadOutboxMessageTypesAsync();
+        Assert.Contains(types, t => t.Contains(nameof(FacilityCapacityRestrictedV1), StringComparison.Ordinal));
+        Assert.Contains(types, t => t.Contains(nameof(FacilityStructureChangedV1), StringComparison.Ordinal));
+        Assert.Contains(types, t => t.Contains(nameof(FacilityCapacityRestrictionReleasedV1), StringComparison.Ordinal));
+        Assert.Contains(types, t => t.Contains(nameof(LayoutInvalidatedV1), StringComparison.Ordinal));
+    }
+
+    [StructureRabbitMqFact, Trait("Category", "Postgres"), Trait("Category", "RabbitMQ")]
+    public async Task RequiredAuthoritativeFacts_DrainToBoundRabbitMqExchanges_WhenLayoutOutboxIsDisabled()
+    {
+        await using var env = await FacilitySlice3IsolatedDatabaseEnv.CreateAsync();
+        var rabbitConn = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_TEST_CONNECTION")!;
+        var suffix = Guid.NewGuid().ToString("N");
+        var owner = new OwnerScope(env.ActorId, env.TenantId);
+
+        var bindings = new (string Key, string Exchange, string Queue)[]
+        {
+            ("structure", FacilityStructureTopology.ChangedExchangeName, $"smartpark-phaseb-test-{suffix}-structure"),
+            ("maintenance", FacilityMaintenanceTopology.ChangedExchangeName, $"smartpark-phaseb-test-{suffix}-maintenance"),
+            ("restricted", FacilityCapacityRestrictionTopology.RestrictedExchangeName, $"smartpark-phaseb-test-{suffix}-restricted"),
+            ("released", FacilityCapacityRestrictionTopology.ReleasedExchangeName, $"smartpark-phaseb-test-{suffix}-released"),
+            ("layout", LayoutInvalidationResources.ExchangeName, $"smartpark-phaseb-test-{suffix}-layout")
+        };
+
+        var factory = new ConnectionFactory { Uri = new Uri(rabbitConn) };
+        await using var rmqConn = await factory.CreateConnectionAsync();
+        await using var channel = await rmqConn.CreateChannelAsync();
+        foreach (var (_, exchange, queue) in bindings)
+        {
+            await channel.ExchangeDeclareAsync(exchange, ExchangeType.Fanout, durable: true, autoDelete: false);
+            await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false);
+            await channel.QueueBindAsync(queue, exchange, string.Empty);
+        }
+
+        await using var facilityProvider = env.BuildProvider(
+            outboxDeliveryEnabled: true,
+            rabbitMqConnection: rabbitConn,
+            layoutOutboxEnabled: false);
+
+        try
+        {
+            await StartHostedServicesAsync(facilityProvider);
+            await WaitForBusHealthyAsync(facilityProvider);
+
+            using (var scope = facilityProvider.CreateScope())
+            {
+                var repo = scope.ServiceProvider.GetRequiredService<IParkingStructureRepository>();
+                await using var edit = await repo.BeginEditAsync(owner, env.SiteId, null, CancellationToken.None);
+                edit.Structure.AddSlot(env.UnitId, "B01", VehicleType.CAR);
+                await edit.CommitAsync(null, null, CancellationToken.None);
+            }
+
+            using (var scope = facilityProvider.CreateScope())
+            {
+                var mwStore = scope.ServiceProvider.GetRequiredService<IMaintenanceWindowStore>();
+                var start = DateTime.UtcNow.AddHours(1);
+                await mwStore.CreateAsync(owner, env.SiteId, start, start.AddHours(2), "Nightly calibration", CancellationToken.None);
+            }
+
+            using (var scope = facilityProvider.CreateScope())
+            {
+                var erStore = scope.ServiceProvider.GetRequiredService<IEmergencyRestrictionStore>();
+                var created = await erStore.CreateAsync(
+                    env.TenantId, env.SiteId, env.ActorId, "OWNER",
+                    EmergencyRestrictionRules.EmergencyMode, EmergencyRestrictionRules.SiteScope,
+                    null, null, "Gate barrier fault", null, CancellationToken.None);
+                await erStore.ReleaseAsync(env.TenantId, env.SiteId, created.Id, env.ActorId, "OWNER", CancellationToken.None);
+            }
+
+            var requiredQueues = bindings.Where(b => b.Key != "layout").ToArray();
+            var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
+            await WaitUntilAsync(async () =>
+            {
+                if (await env.CountOutboxMessagesAsync() != 0)
+                    return false;
+
+                foreach (var (key, _, queue) in requiredQueues)
+                {
+                    if (bodies.ContainsKey(key)) continue;
+                    var msg = await channel.BasicGetAsync(queue, autoAck: true);
+                    if (msg is not null)
+                        bodies[key] = Encoding.UTF8.GetString(msg.Body.ToArray());
+                }
+
+                return bodies.Count == requiredQueues.Length;
+            }, TimeSpan.FromSeconds(15), "Expected all 4 authoritative Facility fact types to drain to RabbitMQ with LayoutOutboxEnabled=false.");
+
+            foreach (var (key, _, _) in requiredQueues)
+                Assert.Contains(env.SiteId.ToString(), bodies[key], StringComparison.OrdinalIgnoreCase);
+
+            var layoutMsg = await channel.BasicGetAsync(bindings.Single(b => b.Key == "layout").Queue, autoAck: true);
+            Assert.Null(layoutMsg);
+        }
+        finally
+        {
+            await StopHostedServicesAsync(facilityProvider);
+            foreach (var (_, _, queue) in bindings)
+            {
+                try { await channel.QueueDeleteAsync(queue, ifUnused: false, ifEmpty: false); }
+                catch { /* best-effort test queue cleanup */ }
+            }
         }
     }
 }

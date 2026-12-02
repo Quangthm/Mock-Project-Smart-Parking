@@ -137,6 +137,63 @@ public sealed class FacilityStructureEndpointTests
         Assert.Equal(1, windows.GetArrayLength());
         Assert.Equal(MaintenanceWindowId, windows[0].GetProperty("id").GetGuid());
         Assert.Equal("pending", windows[0].GetProperty("enforcementState").GetString());
+        Assert.Equal("SITE", windows[0].GetProperty("scope").GetString());
+        Assert.Equal(JsonValueKind.Null, windows[0].GetProperty("unitId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, windows[0].GetProperty("slotId").ValueKind);
+    }
+
+    // 4b. SPARK-399: serviceState.windows projects explicit scope (SITE | UNIT | SLOT) + unitId + slotId,
+    // and fails closed to null scope when IDs are contradictory.
+    [Fact]
+    public async Task StructureReadProjectsExplicitMaintenanceWindowScopeMetadata()
+    {
+        var harness = new Harness();
+        var now = DateTime.UtcNow;
+        var siteWindowId = Guid.Parse("77777777-0000-0000-0000-000000000001");
+        var unitWindowId = Guid.Parse("77777777-0000-0000-0000-000000000002");
+        var slotWindowId = Guid.Parse("77777777-0000-0000-0000-000000000003");
+        var contradictoryWindowId = Guid.Parse("77777777-0000-0000-0000-000000000004");
+
+        harness.Windows.Seed(new MaintenanceWindow(siteWindowId, TenantId, SiteId, null, null,
+            now.AddHours(1), now.AddHours(2), "Whole site inspection", UserId, now, null, "acknowledged", null, now));
+        harness.Windows.Seed(new MaintenanceWindow(unitWindowId, TenantId, SiteId, UnitId, null,
+            now.AddHours(2), now.AddHours(3), "Floor resurfacing", UserId, now, null, "acknowledged", null, now));
+        harness.Windows.Seed(new MaintenanceWindow(slotWindowId, TenantId, SiteId, UnitId, LiveSlotId,
+            now.AddHours(3), now.AddHours(4), "Bay sensor swap", UserId, now, null, "pending", null, null));
+        harness.Windows.Seed(new MaintenanceWindow(contradictoryWindowId, TenantId, SiteId, null, LiveSlotId,
+            now.AddHours(4), now.AddHours(5), "Malformed slot window", UserId, now, null, "pending", null, null));
+
+        using var factory = new FacilityApiFactory(harness);
+        using var client = Authenticated(factory);
+
+        using var response = await client.GetAsync($"/api/parking-lots/{SiteId}/structure");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        var windows = body.GetProperty("data").GetProperty("serviceState").GetProperty("windows").EnumerateArray().ToDictionary(
+            item => item.GetProperty("id").GetGuid());
+
+        Assert.Equal(4, windows.Count);
+
+        var siteWindow = windows[siteWindowId];
+        Assert.Equal("SITE", siteWindow.GetProperty("scope").GetString());
+        Assert.Equal(JsonValueKind.Null, siteWindow.GetProperty("unitId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, siteWindow.GetProperty("slotId").ValueKind);
+
+        var unitWindow = windows[unitWindowId];
+        Assert.Equal("UNIT", unitWindow.GetProperty("scope").GetString());
+        Assert.Equal(UnitId, unitWindow.GetProperty("unitId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, unitWindow.GetProperty("slotId").ValueKind);
+
+        var slotWindow = windows[slotWindowId];
+        Assert.Equal("SLOT", slotWindow.GetProperty("scope").GetString());
+        Assert.Equal(UnitId, slotWindow.GetProperty("unitId").GetGuid());
+        Assert.Equal(LiveSlotId, slotWindow.GetProperty("slotId").GetGuid());
+
+        var contradictoryWindow = windows[contradictoryWindowId];
+        Assert.Equal(JsonValueKind.Null, contradictoryWindow.GetProperty("scope").ValueKind);
+        Assert.Equal(JsonValueKind.Null, contradictoryWindow.GetProperty("unitId").ValueKind);
+        Assert.Equal(LiveSlotId, contradictoryWindow.GetProperty("slotId").GetGuid());
     }
 
     // 5a. A successful slot create returns 200 with the new identifier.
@@ -311,7 +368,6 @@ public sealed class FacilityStructureEndpointTests
     public async Task BatchWithoutIdempotencyKeyIs400()
     {
         var harness = new Harness();
-        harness.Planner.PlanStatus = "resolved";
         using var factory = new FacilityApiFactory(harness);
         using var client = Authenticated(factory);
 
@@ -331,7 +387,6 @@ public sealed class FacilityStructureEndpointTests
     public async Task BatchWithFailingItemIs409WithItems()
     {
         var harness = new Harness();
-        harness.Planner.PlanStatus = "resolved";
         using var factory = new FacilityApiFactory(harness);
         using var client = Authenticated(factory);
 
@@ -364,7 +419,6 @@ public sealed class FacilityStructureEndpointTests
     public async Task ValidBatchIs200()
     {
         var harness = new Harness();
-        harness.Planner.PlanStatus = "resolved";
         using var factory = new FacilityApiFactory(harness);
         using var client = Authenticated(factory);
 
@@ -385,7 +439,7 @@ public sealed class FacilityStructureEndpointTests
         Assert.Equal("completed", body.GetProperty("data").GetProperty("status").GetString());
     }
 
-    // 9a. A completed operation replays as 200 without re-planning.
+    // 9a. A completed operation replays as 200 without re-executing.
     [Fact]
     public async Task OperationsCompletedIs200()
     {
@@ -407,13 +461,13 @@ public sealed class FacilityStructureEndpointTests
         Assert.Equal("completed", body.GetProperty("data").GetProperty("status").GetString());
     }
 
-    // 9b. An unresolved plan reports 202 and does not claim completion.
+    // 9b. A local site lock conflict (STRUCTURE_BUSY) reports 202 pending.
     [Fact]
     public async Task OperationsPendingIs202()
     {
         var harness = new Harness();
         harness.Operations.BeginStatus = "pending";
-        harness.Planner.PlanStatus = "pending";
+        harness.Repository.SimulateBusy = true;
         using var factory = new FacilityApiFactory(harness);
         using var client = Authenticated(factory);
 
@@ -430,20 +484,19 @@ public sealed class FacilityStructureEndpointTests
         Assert.Equal("pending", body.GetProperty("data").GetProperty("status").GetString());
     }
 
-    // 9c. A failed plan reports 409.
+    // 9c. A domain/validation conflict reports 409 failed.
     [Fact]
     public async Task OperationsConflictIs409()
     {
         var harness = new Harness();
         harness.Operations.BeginStatus = "pending";
-        harness.Planner.PlanStatus = "failed";
         using var factory = new FacilityApiFactory(harness);
         using var client = Authenticated(factory);
 
         using var response = await client.PostAsJsonAsync($"/api/parking-lots/{SiteId}/operations", new
         {
             idempotencyKey = Guid.NewGuid(),
-            edit = EditBody("active", active: true),
+            edit = EditBody("removeSlot", resourceId: ForeignResourceId),
             tenantId = (Guid?)null
         });
 
@@ -451,6 +504,40 @@ public sealed class FacilityStructureEndpointTests
         var body = await ReadJsonAsync(response);
         Assert.False(body.GetProperty("success").GetBoolean());
         Assert.Equal("failed", body.GetProperty("data").GetProperty("status").GetString());
+    }
+
+    // 9d. SPARK-393: AddUnit and AddSlot commit owner-locally without any Operations HTTP call.
+    [Fact]
+    public async Task AddUnitAndAddSlotCommitLocallyWithOperationsOffline()
+    {
+        var harness = new Harness();
+        using var factory = new FacilityApiFactory(harness);
+        using var client = Authenticated(factory);
+
+        using var addUnitResponse = await client.PostAsJsonAsync($"/api/parking-lots/{SiteId}/units", new
+        {
+            type = "ZONE",
+            name = "Zone Offline",
+            parentId = UnitId,
+            capacity = 5,
+            tenantId = (Guid?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, addUnitResponse.StatusCode);
+        var unitBody = await ReadJsonAsync(addUnitResponse);
+        Assert.True(unitBody.GetProperty("success").GetBoolean());
+        var addedUnitId = unitBody.GetProperty("data").GetGuid();
+
+        using var addSlotResponse = await client.PostAsJsonAsync($"/api/parking-lots/{SiteId}/slots", new
+        {
+            unitId = addedUnitId,
+            code = "OFF1",
+            vehicleType = "CAR",
+            type = "STANDARD",
+            tenantId = (Guid?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, addSlotResponse.StatusCode);
+        var slotBody = await ReadJsonAsync(addSlotResponse);
+        Assert.True(slotBody.GetProperty("success").GetBoolean());
     }
 
     private static HttpClient Authenticated(FacilityApiFactory factory)
@@ -521,24 +608,20 @@ public sealed class FacilityStructureEndpointTests
         public Harness()
         {
             Operations = new InMemoryStructureOperationStore();
-            Synchronization = new InMemoryStructureSynchronizationStore(Operations);
             Repository = new InMemoryParkingStructureRepository(
                 BuildStructure(),
                 [ActiveSite, InactiveSite],
-                Synchronization,
+                Operations,
                 new Dictionary<Guid, DateTime> { [ReleasedSlotId] = ReleasedDeletedAt });
             Commitments = new StubStructureCommitments();
-            Planner = new StubStructureImpactPlanner();
             Windows = new InMemoryMaintenanceWindowStore();
             Owner = new StubOwnerAuthorizer();
             Operator = new StubSlotOperatorAuthorizer();
         }
 
         public InMemoryStructureOperationStore Operations { get; }
-        public InMemoryStructureSynchronizationStore Synchronization { get; }
         public InMemoryParkingStructureRepository Repository { get; }
         public StubStructureCommitments Commitments { get; }
-        public StubStructureImpactPlanner Planner { get; }
         public InMemoryMaintenanceWindowStore Windows { get; }
         public StubOwnerAuthorizer Owner { get; }
         public StubSlotOperatorAuthorizer Operator { get; }
@@ -575,25 +658,14 @@ public sealed class FacilityStructureEndpointTests
                 services.RemoveAll<IStructureCommitments>();
                 services.AddSingleton<IStructureCommitments>(harness.Commitments);
 
-                services.RemoveAll<IStructureSynchronizationRepository>();
-                services.AddSingleton<IStructureSynchronizationRepository>(harness.Synchronization);
                 services.RemoveAll<IReservationSlotReader>();
                 services.AddSingleton<IReservationSlotReader>(harness.ReservationDependencies);
 
                 services.RemoveAll<IStructureOperationStore>();
                 services.AddSingleton<IStructureOperationStore>(harness.Operations);
 
-                services.RemoveAll<IStructureImpactPlanner>();
-                services.AddSingleton<IStructureImpactPlanner>(harness.Planner);
-
                 services.RemoveAll<IMaintenanceWindowStore>();
                 services.AddSingleton<IMaintenanceWindowStore>(harness.Windows);
-
-                // The background recovery worker would open the gate pool. Removing it
-                // keeps startup and the whole test free of database I/O.
-                var worker = services.FirstOrDefault(
-                    descriptor => descriptor.ImplementationType == typeof(StructureSynchronizationWorker));
-                if (worker is not null) services.Remove(worker);
             });
         }
     }
@@ -631,26 +703,18 @@ public sealed class FacilityStructureEndpointTests
     {
         public Task<CommitmentSnapshot> ReadSnapshotAsync(Guid tenantId, Guid siteId, CancellationToken cancellationToken)
             => Task.FromResult(new CommitmentSnapshot([], false));
-
-        public Task<CommitmentSnapshot> AcquireAsync(Guid tenantId, Guid siteId, Guid token, CancellationToken cancellationToken)
-            => Task.FromResult(new CommitmentSnapshot([], false));
-
-        public Task ReleaseAsync(Guid tenantId, Guid siteId, Guid token, StructureOutcome? outcome, CancellationToken cancellationToken)
-            => Task.CompletedTask;
-
-        public Task ForceReleaseAsync(Guid tenantId, Guid siteId, CancellationToken cancellationToken)
-            => Task.CompletedTask;
     }
 
     private sealed class InMemoryParkingStructureRepository(
         ParkingStructure structure,
         IReadOnlyList<SiteProfile> sites,
-        InMemoryStructureSynchronizationStore synchronization,
+        InMemoryStructureOperationStore operations,
         IReadOnlyDictionary<Guid, DateTime> releasedDeletedAt) : IParkingStructureRepository
     {
         private readonly List<SiteProfile> known = [.. sites];
 
         public int ListCalls { get; private set; }
+        public bool SimulateBusy { get; set; }
 
         public Task<IReadOnlyList<SiteProfile>> ListAsync(OwnerScope owner, CancellationToken cancellationToken)
         {
@@ -672,24 +736,29 @@ public sealed class FacilityStructureEndpointTests
         }
 
         public Task<IParkingStructureEdit> BeginEditAsync(
-            OwnerScope owner, Guid siteId, CommitmentSnapshot snapshot, Guid? operationId, CancellationToken cancellationToken)
-            => siteId == structure.Site.Id
-                ? Task.FromResult<IParkingStructureEdit>(new Edit(structure, synchronization, releasedDeletedAt))
+            OwnerScope owner, Guid siteId, Guid? operationId, CancellationToken cancellationToken)
+        {
+            if (SimulateBusy)
+                throw new StructureException("STRUCTURE_BUSY", "Site configuration is being managed.");
+
+            return siteId == structure.Site.Id
+                ? Task.FromResult<IParkingStructureEdit>(new Edit(structure, operations, operationId, releasedDeletedAt))
                 : Task.FromException<IParkingStructureEdit>(
                     new StructureException("SITE_NOT_FOUND", "Parking site was not found in this tenant."));
+        }
 
         // Minimal faithful edit: the only observable write contract this suite needs is that a new
         // identifier colliding with a soft-deleted row is rejected with ReleasedIdentifierException,
-        // and that a successful commit marks the synchronization row ready.
+        // and that a successful commit marks any associated operation completed.
         private sealed class Edit(
             ParkingStructure structure,
-            InMemoryStructureSynchronizationStore synchronization,
+            InMemoryStructureOperationStore operations,
+            Guid? operationId,
             IReadOnlyDictionary<Guid, DateTime> releasedDeletedAt) : IParkingStructureEdit
         {
             public ParkingStructure Structure => structure;
 
             public Task CommitAsync(
-                Guid synchronizationToken, StructureOutcome outcome,
                 Guid? markedSlot, string? reason, CancellationToken cancellationToken)
             {
                 var released = structure.ReleasedSlots.FirstOrDefault(slot => structure.Slots.Any(
@@ -700,56 +769,13 @@ public sealed class FacilityStructureEndpointTests
                     throw new ReleasedIdentifierException(released.Id, released.Code, deletedAt);
                 }
 
-                synchronization.MarkReady(synchronizationToken);
+                if (operationId is { } opId)
+                    operations.MarkCompleted(opId);
+
                 return Task.CompletedTask;
             }
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class InMemoryStructureSynchronizationStore(InMemoryStructureOperationStore operations)
-        : IStructureSynchronizationRepository
-    {
-        private readonly Dictionary<Guid, StructureSynchronization> rows = [];
-
-        public Task<IAsyncDisposable?> TryLockSiteAsync(Guid siteId, CancellationToken cancellationToken)
-            => Task.FromResult<IAsyncDisposable?>(new NoopDisposable());
-
-        public Task PrepareAsync(StructureSynchronization synchronization, CancellationToken cancellationToken)
-        {
-            rows[synchronization.Token] = synchronization;
-            return Task.CompletedTask;
-        }
-
-        public Task<IReadOnlyList<StructureSynchronization>> PendingAsync(Guid? siteId, CancellationToken cancellationToken)
-            => Task.FromResult<IReadOnlyList<StructureSynchronization>>(rows.Values
-                .Where(row => row.State != "completed" && (siteId is null || row.SiteId == siteId))
-                .ToArray());
-
-        public Task<StructureSynchronization> FencePreparationAsync(Guid token, CancellationToken cancellationToken)
-        {
-            var row = rows[token] with { State = "aborting" };
-            rows[token] = row;
-            return Task.FromResult(row);
-        }
-
-        public Task AcknowledgeAsync(Guid token, CancellationToken cancellationToken)
-        {
-            if (rows.TryGetValue(token, out var row))
-            {
-                if (row.State == "ready" && row.OperationId is { } operationId)
-                    operations.MarkCompleted(operationId);
-                rows[token] = row with { State = "completed" };
-            }
-
-            return Task.CompletedTask;
-        }
-
-        // Called by the edit commit in place of the real UPDATE ... SET state='ready'.
-        public void MarkReady(Guid token)
-        {
-            if (rows.TryGetValue(token, out var row)) rows[token] = row with { State = "ready" };
         }
     }
 
@@ -795,15 +821,6 @@ public sealed class FacilityStructureEndpointTests
             if (operations.TryGetValue(id, out var operation))
                 operations[id] = operation with { Status = "completed", Reason = null };
         }
-    }
-
-    private sealed class StubStructureImpactPlanner : IStructureImpactPlanner
-    {
-        public string PlanStatus { get; set; } = "resolved";
-
-        public Task<ReallocationPlan> PlanAsync(
-            OwnerScope owner, Guid siteId, Guid operationId, StructureEdit edit, CancellationToken cancellationToken)
-            => Task.FromResult(new ReallocationPlan(PlanStatus, null, "none"));
     }
 
     // Replicates the Postgres store's observable rules: overlap exclusion on create, extend-only on
