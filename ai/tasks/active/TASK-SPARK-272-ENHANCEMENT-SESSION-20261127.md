@@ -1,5 +1,31 @@
 # SPARK-272 enhancement session — 2026-11-27
 
+## 2 December 2026 — AV-DOC.2a architecture and contract foundation
+
+**In Progress.** A15 accepted AV-E2d.2's four passing PostgreSQL methods, five objectives and two-file documentation closure. Independent publication review completed at `76995626db85bb5d00a5adbafbadf7da45cf95d0`. This supersedes the preparation-time status below. AV-DOC.1 was accepted subject to DOC-R01–DOC-R07. DOC-D01–DOC-D07 and DOC-A01–DOC-A06 authorize only the two foundation documents, seven routing/status edits and this active record for AV-DOC.2a.
+
+**Foundation implemented in the working tree. Independent architecture review and explicit Technical Lead acceptance pending.** The feature branch, HEAD and upstream stayed at `76995626db85bb5d00a5adbafbadf7da45cf95d0`, zero ahead/behind. The directly queried published feature tip matched. Entry had no staged, unstaged or untracked changes.
+
+| Action | Exact repository path | Work |
+|---|---|---|
+| Add | `docs/02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md` | 21-section canonical architecture, evidence and decision crosswalk |
+| Add | `docs/03-design/api/SPARK-272-resource-availability.md` | Implemented private wire, synthetic examples, source references and joint integration checklist |
+| Modify | `docs/02-architecture/architecture-decisions/README.md` | Architecture routing |
+| Modify | `docs/05-project-management/decision-log/README.md` | v0.1–v0.11 historical revision index |
+| Modify | `docs/05-project-management/handoffs/README.md` | Live architecture, wire and owner handoff routing |
+| Modify | `docs/03-design/api/README.md` | Three read directions |
+| Modify | `docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.11.md` | Dated successor and A15 notice above the original text |
+| Modify | `docs/03-design/api/SPARK-272-parking-search.md` | Published feature versus demo and private/public time selection |
+| Modify | `ai/architecture-reference.md` | Dated Conflict Register entry |
+| Modify | `ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md` | Authorization, delivery inventory, results and handoff |
+
+**Documentation verification.** V01/V02 checked the decision crosswalk, later approvals, scope and supersession against v0.11 §§1–9 and owner records. V03 checked the selected route, JWT, parser/validator, canonical reader and response writer; eight illustrative JSON blocks parsed, covering three request modes, four successes and an unavailable response. V04 compared public DTO, cursor and selection/freshness behavior at the historic demo and feature pins. V05/V06 compared the evidence ledger, five A14 objectives and owner/activation gates. These were static checks; no historical runtime test or example was executed.
+
+V07 checked changed local links, reference definitions, heading targets, all historical version paths and the active session. V08 checked untouched annex bytes from heading through EOF (147,560, SHA-256 `7ef30ae8afa698589b5889926164f3b817757191318460573db745008a1d8dcf`) and embedded original body (147,052, SHA-256 `c3b9ad7ed4f7a707569c46e1b51de88e8912084320cabfb5e33ae6410056a1f6`) against the pre-edit bytes and standalone v0.7. V09/V10 checked the original session location, exact working-tree inventory, empty staging area, whitespace, and the two new Markdown files separately. Final scope is two untracked additions and eight unstaged modifications, zero moves/deletions, no extra artifacts or runtime changes.
+
+**Next action:** independent review of these ten paths and explicit Lead disposition. AV-DOC.2b session archival/continuation, .2c existing project and owner-document alignment, and .2d teaching guide/final verification each need separate authorization. Preserve individually actionable AV-24, L03 and public selector work alongside blocked producer, trust, recovery, realtime and acceptance dependencies. During .2c correct BR-CAP-05 on admission versus actual placement and review BR-CAP-04 on accepted policy. Carry DOC-R05's linkage, interval, minimum-proof and forecast assumptions into the guide. The final demo checklist and technical-report guide were unavailable. No alternative path was assumed. No staging, publication, Jira action or feature activation occurred.
+
+
 ## 2 December 2026 — AV-E2d.2 targeted PostgreSQL qualification
 
 **A14 qualification complete. Four distinct PostgreSQL cases executed once each and passed. Zero failed, skipped or repeated. Independent review and Technical Lead acceptance of .2 are pending.** A13 accepted .1 at its reported controlled level. The Lead published `b35575dbcbf4dc9ad535de9e29e1f37a376de512`. Independent review of its five production files, seven test files and two checkpoint records satisfied A14. The parent was `1b16fd9a9cb8ab7bb4b4611feff9e4a612f18706`.

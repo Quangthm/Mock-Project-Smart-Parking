@@ -33,3 +33,11 @@ All new API endpoint specifications and refactors must follow the standard templ
 
 > **Machine-Readable Specifications:** The OpenAPI 3.1 contract for the 3D Digital Twin subsystem is located at [3d-digital-twin-openapi.yaml](3d-digital-twin-openapi.yaml).
 > **Task-Specific History:** Historical task split specs (SPARK-228, SPARK-244) are preserved in [../../archive/api/](../../archive/api/README.md).
+
+## Availability reads
+
+| Caller → receiver | Purpose and exact contract |
+|---|---|
+| Public client → Operations | Anonymous site/category aggregate, current or paired interval. [Parking search by release](SPARK-272-parking-search.md) |
+| Facility → Operations | Authorized CAR site evaluation with independent visible observations. Default-disabled. [Private resource availability](SPARK-272-resource-availability.md) |
+| Operations → Facility | Structural candidate retrieval for public search. [Private Facility evidence](SPARK-272-parking-search.md#private-facility-evidence) |

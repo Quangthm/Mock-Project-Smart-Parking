@@ -10,11 +10,11 @@ The [implementation register](../../05-project-management/decision-log/deferred-
 
 **December 4 demo baseline.** PR #122 merged the four-field exact-only `availability` object and v2 cursors. Use the Query, Availability and pricing, Errors and handoff, and Private Facility evidence sections below for this release. A minimum-only calculation still yields a null public `availableCount` and fails the positive filter. The current closure path copies the Facility window observation into `sourceAsOf.operations` even though it bypasses the Operations reader. Installed-service verification is a separate gate. [Merged PR #122](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/122)
 
-**Controlled AV-E2c.2a implementation.** The Operations working tree implements the six-field projection and v3 cursor described below. Production activation requires coordinated .2c acceptance. The official demo continues to use the merged exact-only release. The route, query, price, envelope, errors and authenticated history read retain their existing meanings. .2b separately aligns Facility structural evidence. [SPARK-272 v0.10, §§5–7](../../05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.10.md)
+**Published feature implementation.** At `76995626db85bb5d00a5adbafbadf7da45cf95d0` Operations implements the six-field projection and v3 cursor below. The December 4 demo remains on PR #122 at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a`. Both public baselines accept current or paired interval selection. Public explicit future-point selection awaits separate contract review. The default-disabled Facility-to-Operations private read also supports explicit future points and signed projected CAR headroom. Producer alignment (.2b) and coordinated consumer activation (.2c) remain separate. Pricing, history origin and anonymous search retain their established contracts. [Availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) and [private resource specification](SPARK-272-resource-availability.md).
 
 ### Upcoming response and provenance
 
-Each item carries all six members of `availability`. Both counts are explicit JSON integers or null. `kind` selects `current` or `interval`. For current CAR use the canonical W measure and floor each present value at zero. For interval CAR use the canonical B measure. Keep the signed measure inside Operations. A zero minimum leaves exact zero unproven.
+Each item carries all six members of `availability`. Both counts are explicit JSON integers or null. `kind` selects `current` or `interval`. For current CAR use the canonical W measure and floor each present value at zero. For interval CAR use the canonical B measure. The authorized private Operator read retains signed headroom. A zero minimum leaves exact zero unproven.
 
 | Canonical result | `kind` | `availableCount` | `minimumAvailableCount` | `countQuality` |
 |---|---|---:|---:|---|
@@ -38,7 +38,7 @@ A fresh minimum-only example is `{"kind":"current","availableCount":null,"minimu
 | Previously confirmed closure expires before current delivery, with no independent capacity proof | Last window observation / stale | null | stale, stale |
 | Stale evidence | Last actual evaluation or closure observation if used, otherwise null / stale | Actual DB evaluation if used, otherwise null | stale, stale |
 
-Closure publishes 0/0/exact. `sourceAsOf.facility` is the catalogue observation and `sourceAsOf.payment` the price or batch observation. A single final delivery time governs field withdrawal, filtering, ordering, digest and page `asOf`. Withdraw **both** counts when their evidence expires. Recheck known published current-window transitions with an exclusive end and interval closure against the original stay. Allowable observation clock skew never extends a validity boundary. C01 limits .2a to existing published windows and freshness. Per-resource validity needs the revised .2b owner input. Invalid catalogue, contradictory owner data, timeout and cancellation keep their existing failure paths.
+Closure publishes 0/0/exact. `sourceAsOf.facility` is the catalogue observation and `sourceAsOf.payment` the price or batch observation. A single final delivery time governs field withdrawal, filtering, ordering, digest and page `asOf`. Withdraw **both** counts when their evidence expires. Recheck known published current-window transitions with an exclusive end and interval closure against the original stay. Allowable observation clock skew never extends a validity boundary. C01 limits .2a to existing published windows and freshness. D19 preserves these public checks. The upcoming .2b structural producer supplies original-stay/point evidence without per-resource validity certificates. D18 applies a single structural input-age check to the private Operator read; it adds no private delivery-age check. Invalid catalogue, contradictory owner data, timeout and cancellation keep their existing failure paths.
 
 ### Upcoming filtering, ordering and cursor cutover
 
@@ -53,6 +53,8 @@ QA keeps executable Postman expectations on the merged contract for the demo. At
 ---
 
 ## Query
+
+The query parameters apply to both public releases. In the table, `availableOnly` describes the PR #122 demo filter. The published feature uses the positive confirmed-count rule under “Upcoming filtering, ordering and cursor cutover”.
 
 | Parameter | Requirement |
 | --- | --- |
@@ -92,6 +94,8 @@ Distance continuation retains its distance/site-ID keyset behavior while re-eval
 
 ## Availability and pricing
 
+This section specifies the four-field PR #122 response. The six-field feature response and its closure provenance are specified under “Upcoming response and provenance”. Pricing and booking-origin behavior apply to both.
+
 Facility owns registered structural inventory, category compatibility, eligibility and maintenance. Operations owns recorded occupation, movement and departure, sessions, reservations, allocations and commercial quota. Facility structural freshness, tenant/site attribution, configuration version and completeness checks still apply. Operations also enforces its structural state and edit-hold checks.
 
 For current named CAR inventory, `G` counts generally available ordinary bays. Signed headroom `W = G − R − U` accounts once for each effective occupied bay with an unfulfilled protected entitlement (`R`) and each independent compatible admission still unrepresented (`U`). Fixed backup never offsets `R`. The current public count is `max(0, W)` when W is exact. An internal deficit therefore appears as a known zero. A certified minimum alone or an unknown result yields `null`, including when G is exactly zero but W is uncertain. Published closure independently establishes zero. Operators retain discretion over physical entry.
@@ -104,7 +108,7 @@ Maintenance beginning exactly at `E` does not overlap Facility's stay check. A c
 
 The success envelope is `{success:true,data:{items,nextCursor,asOf},traceId}`. Each item includes public site ID, name, address, coordinates, lot type, supported categories, `distanceMeters`, `availability`, `price`, `sourceAsOf`, and `fieldStatus`. `availability` contains `kind` (`current` or `interval`), nullable `availableCount`, nullable `asOf`, and nullable `reason`. The current count is the number of additional ordinary CAR walk-ins supported by the evidence. The interval count is compatible named CAR bays capped by the remaining applicable commercial quota. A current zero means no ordinary walk-in headroom, even when the model shows an individually available bay. Null covers minimum-only, unknown and stale availability. Published closure produces known zero with reason `closed`. A closed facility still appears when `availableOnly` is false.
 
-`sourceAsOf.facility` is the catalogue observation. For a canonical count, `sourceAsOf.operations` is the Operations snapshot time. The merged Facility-only closure path copies the window observation into this field. The upcoming contract corrects that provenance. `sourceAsOf.payment` is the price or price-batch observation. `fieldStatus` reports `fresh`, `unknown`, or `stale` independently for Facility, availability, and price. A general slot row update timestamp is metadata and does not prove physical-observation age. A missing estimate or tariff leaves `price=null` with an unknown reason. Unknown and stale availability keep `availableCount=null`. Full, unknown, stale, and unsupported outcomes remain distinct.
+`sourceAsOf.facility` is the catalogue observation. For a canonical count, `sourceAsOf.operations` is the Operations snapshot time. The merged Facility-only closure path copies the window observation into this field. The published feature contract corrects that provenance. `sourceAsOf.payment` is the price or price-batch observation. `fieldStatus` reports `fresh`, `unknown`, or `stale` independently for Facility, availability, and price. A general slot row update timestamp is metadata and does not prove physical-observation age. A missing estimate or tariff leaves `price=null` with an unknown reason. Unknown and stale availability keep `availableCount=null`. Full, unknown, stale, and unsupported outcomes remain distinct.
 
 When present, `price` contains `{kind,amountVnd,billingUnit,policyVersion,asOf}`. `kind` is `tariff` in current mode and `estimate` in interval mode; `billingUnit` is `hour` or `total` respectively. Each `fieldStatus` member contains `{freshness,reason}`. Timestamps use offset-aware date-time values; nullable observations and reasons remain nullable rather than being replaced by a fabricated zero.
 
