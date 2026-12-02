@@ -13,13 +13,19 @@ internal static class BookingContracts
         RequestId = row.RequestId,
         ZeroReceiptId = row.ZeroReceiptId,
         Vehicle = string.IsNullOrWhiteSpace(row.VehicleType) ? null : new(row.VehicleType, row.OriginalPlate ?? row.NormalizedPlate),
-        LicensePlate = row.OriginalPlate ?? row.NormalizedPlate
+        LicensePlate = row.OriginalPlate ?? row.NormalizedPlate,
+        CancelledAt = row.CancelledAt,
+        FacilityFailureEarnedAt = row.FacilityFailureEarnedAt,
+        FacilityFailureEligible = row.FacilityFailureEarnedAt.HasValue &&
+            row.Status is "PENDING_PAYMENT" or "CONFIRMED" or "ALLOCATED"
     };
 
     public static BookingView View(BookingReadResult result) => View(result.Reservation) with
     {
         AllocatedSlotId = result.AllocatedSlotId,
         AllocationStatus = result.AllocationStatus,
-        ParkingSessionId = result.ParkingSessionId
+        ParkingSessionId = result.ParkingSessionId,
+        PhysicalSessionState = result.PhysicalSessionState,
+        CancellationReason = result.CancellationReason
     };
 }

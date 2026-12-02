@@ -128,6 +128,7 @@ public static class OperationHost
         {
             context.Response.Headers.CacheControl = "no-store";
             if (!admissionEnabled && (context.Request.Path.StartsWithSegments("/api/reservation-requests") ||
+                context.Request.Path.StartsWithSegments("/api/cancellation-requests") ||
                 context.Request.Path.StartsWithSegments("/api/reservation-price-previews") ||
                 context.Request.Path.StartsWithSegments("/api/reservation-quotes") ||
                 context.Request.Path.StartsWithSegments("/api/me/reservations")))

@@ -296,6 +296,8 @@ CREATE TABLE IF NOT EXISTS reservations (
         CHECK (status IN ('PENDING_PAYMENT', 'CONFIRMED', 'ALLOCATED', 'PARKING', 'COMPLETED', 'EXPIRED', 'NO_SHOW', 'CANCELLED', 'INVALIDATED', 'UNFULFILLABLE')),
     hold_expires_at TIMESTAMPTZ,
     cancelled_at TIMESTAMPTZ,
+    facility_failure_earned_at TIMESTAMPTZ,
+    facility_failure_reason TEXT CHECK (facility_failure_reason IN ('UNFULFILLED_AT_DEADLINE', 'UNFULFILLED_AFTER_LATE_CONFIRMATION', 'UNFULFILLED_AFTER_ASSIGNMENT_LOSS')),
     accepted_pricing_snapshot JSONB,
     version INT NOT NULL DEFAULT 1, -- Optimistic Concurrency Control
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -340,6 +342,41 @@ CREATE TABLE IF NOT EXISTS reservation_cancellation_evidence (
 );
 CREATE INDEX IF NOT EXISTS ix_reservation_cancellation_evidence_account
     ON reservation_cancellation_evidence(account_id,cancelled_at);
+
+-- Durable Account-current REQUEST cancellation receipt & Saga state (SPARK-336 / UC-RES-03).
+-- Read-only pre-check only until UserService confirms Allowed; no speculative release/refund.
+CREATE TABLE IF NOT EXISTS reservation_cancellation_requests (
+    id UUID PRIMARY KEY,
+    reservation_id UUID NOT NULL REFERENCES reservations(id),
+    user_id UUID NOT NULL,
+    account_id UUID NOT NULL,
+    idempotency_key UUID NOT NULL,
+    operation TEXT NOT NULL CHECK (operation = 'CANCEL_OWN_RESERVATION'),
+    requested_mode TEXT NOT NULL CHECK (requested_mode IN ('VOLUNTARY', 'FACILITY_FAILURE')),
+    fingerprint TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('CHECKING', 'FINALIZING', 'CANCELLED', 'REJECTED', 'DENIED', 'FAILED_DEPENDENCY')),
+    account_check TEXT NOT NULL CHECK (account_check IN ('PENDING', 'SUCCEEDED', 'REJECTED', 'SKIPPED', 'FAILED_DEPENDENCY')),
+    outcome_code TEXT NULL,
+    resolved_reason TEXT NULL CHECK (resolved_reason IN ('VOLUNTARY', 'FACILITY_FAILURE', 'ADMIN_CORRECTION')),
+    refund_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    restricted_until TIMESTAMPTZ NULL,
+    admitted_at TIMESTAMPTZ NOT NULL,
+    overall_deadline TIMESTAMPTZ NOT NULL,
+    attempt_id UUID NOT NULL,
+    decision_id UUID NULL,
+    decided_at TIMESTAMPTZ NULL,
+    completed_at TIMESTAMPTZ NULL,
+    progress_version BIGINT NOT NULL DEFAULT 1 CHECK (progress_version > 0),
+    UNIQUE (account_id, reservation_id, idempotency_key),
+    CHECK (admitted_at < overall_deadline)
+);
+CREATE INDEX IF NOT EXISTS idx_reservation_cancellation_requests_reservation
+    ON reservation_cancellation_requests(reservation_id, admitted_at DESC);
+
+CREATE TABLE IF NOT EXISTS reservation_cancellation_sagas (
+    correlation_id UUID PRIMARY KEY REFERENCES reservation_cancellation_requests(id),
+    current_state TEXT NOT NULL
+);
 
 -- 5. BẢNG PHIÊN ĐỖ XE THỰC TẾ (PARKING SESSIONS)
 CREATE TABLE IF NOT EXISTS parking_sessions (

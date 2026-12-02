@@ -26,6 +26,9 @@ public sealed partial class ReservationRow
     public Guid? ConfirmationEffectId { get; private set; }
     public DateTimeOffset? ConfirmationEvaluatedAt { get; private set; }
     public DateTimeOffset? ClaimEndTime { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
+    public DateTimeOffset? FacilityFailureEarnedAt { get; private set; }
+    public string? FacilityFailureReason { get; private set; }
 
     public static ReservationRow PrepareQuote(Guid requestId, Guid accountId, string plate, Guid tenantId,
         Guid siteId, Guid slotId, string method, DateTimeOffset start, DateTimeOffset end, DateTimeOffset claimEnd,
@@ -130,6 +133,26 @@ public sealed partial class ReservationRow
         ActiveClaimSlotId = null;
         ConfirmationState = "NO_ENTITLEMENT";
         ConfirmationCode = reason;
+    }
+
+    public void RecordFacilityFailureEligibility(DateTimeOffset earnedAt, string reason)
+    {
+        if (FacilityFailureEarnedAt is not null) return;
+        if (reason is not ("UNFULFILLED_AT_DEADLINE" or "UNFULFILLED_AFTER_LATE_CONFIRMATION" or "UNFULFILLED_AFTER_ASSIGNMENT_LOSS"))
+            throw new ArgumentException("Invalid facility-failure reason.", nameof(reason));
+        FacilityFailureEarnedAt = earnedAt.ToUniversalTime();
+        FacilityFailureReason = reason;
+    }
+
+    public void Cancel(DateTimeOffset cancelledAt)
+    {
+        if (Status == "PARKING")
+            throw new GateTransitionException("CANNOT_CANCEL_PARKING", "A parked visit cannot be cancelled as an unused reservation.");
+        if (Status is not ("PENDING_PAYMENT" or "CONFIRMED" or "ALLOCATED"))
+            throw new GateTransitionException("RESERVATION_NOT_CANCELLABLE", "This reservation can no longer be cancelled.");
+        Status = "CANCELLED";
+        CancelledAt = cancelledAt.ToUniversalTime();
+        ActiveClaimSlotId = null;
     }
 
     private void RecordConfirmation(DateTimeOffset at)
