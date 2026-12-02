@@ -72,13 +72,36 @@ internal sealed class SearchTestHost : IAsyncDisposable
         Assert.Equal("no-store", res.Headers.CacheControl?.ToString());
         return (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").Clone();
     }
-    public async Task Error(string path, int status)
+    public DiscoveryCursor ReadCursor(string cursor) => app.Services.GetRequiredService<IDiscoveryCursors>().Decode(cursor);
+
+    public static void AssertAvailability(JsonElement item, string kind, int? exact, int? minimum, string quality,
+        DateTimeOffset? asOf, string? reason, DateTimeOffset? operations)
+    {
+        var value = item.GetProperty("availability");
+        Assert.Equal(6, value.EnumerateObject().Count());
+        Assert.Equal(kind, value.GetProperty("kind").GetString());
+        Assert.Equal(exact, value.GetProperty("availableCount").Deserialize<int?>());
+        Assert.Equal(minimum, value.GetProperty("minimumAvailableCount").Deserialize<int?>());
+        Assert.Equal(quality, value.GetProperty("countQuality").GetString());
+        Assert.Equal(asOf, value.GetProperty("asOf").Deserialize<DateTimeOffset?>());
+        Assert.Equal(reason, value.GetProperty("reason").GetString());
+        Assert.Equal(operations, item.GetProperty("sourceAsOf").GetProperty("operations").Deserialize<DateTimeOffset?>());
+        var status = item.GetProperty("fieldStatus").GetProperty("availability");
+        Assert.Equal(reason is null or "closed" ? "fresh" : reason, status.GetProperty("freshness").GetString());
+        Assert.Equal(reason == "closed" ? null : reason, status.GetProperty("reason").GetString());
+    }
+
+    public string ProtectAsV2(string cursor) => app.Services.GetRequiredService<IDataProtectionProvider>()
+        .CreateProtector("Operations.PublicDiscovery.Cursor.v2").Protect(JsonSerializer.Serialize(ReadCursor(cursor)));
+
+    public async Task Error(string path, int status, string? code = null)
     {
         using var res = await Client.GetAsync(path);
         Assert.Equal(status, (int)res.StatusCode);
         Assert.Equal("no-store", res.Headers.CacheControl?.ToString());
         var root = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(root.GetProperty("success").GetBoolean());
+        if (code is not null) Assert.Equal(code, root.GetProperty("code").GetString());
         Assert.False(root.TryGetProperty("data", out _));
         Assert.DoesNotContain("PRIVATE-UPSTREAM-BODY", root.ToString());
     }
