@@ -50,10 +50,10 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
     internal IQueryable<SlotAllocationRow> Allocations() =>
         Rows<SlotAllocationRow>("slot_allocations", ApplicableAllocation("f"));
 
-    internal IQueryable<ReservationRow> Bookings(DateTimeOffset evaluated, bool currentCar) =>
+    internal IQueryable<ReservationRow> Bookings(DateTimeOffset evaluated, Guid[] admissionOwnerSites) =>
         Rows<ReservationRow>("reservations", $"""
             (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT') AND {AllocationOwner})
-            OR (@current_car AND EXISTS (SELECT 1 FROM parking_sessions v
+            OR (scope.site = ANY(@admission_owner_sites) AND EXISTS (SELECT 1 FROM parking_sessions v
                     WHERE v.tenant_id = scope.tenant AND v.site_id = scope.site AND v.reservation_id = f.id
                     AND v.exit_time IS NULL AND v.vehicle_type = 'CAR' AND v.current_slot_id IS NULL)
                 AND (f.status IN ('CONFIRMED','ALLOCATED','PARKING','PENDING_PAYMENT')
@@ -79,7 +79,7 @@ internal sealed class DiscoveryFactBatchQuery(ReservationDbContext db, IReadOnly
                         ))
                     )
             )
-            """, new("current_car", currentCar), new("evaluated", evaluated))
+            """, new("admission_owner_sites", admissionOwnerSites), new("evaluated", evaluated))
             .Select(r => new ReservationRow { Id = r.Id, TenantId = r.TenantId, SiteId = r.SiteId,
                 VehicleType = r.VehicleType, TargetSlotId = r.TargetSlotId, ActiveClaimSlotId = r.ActiveClaimSlotId,
                 ExpectedStartTime = r.ExpectedStartTime, ExpectedEndTime = r.ClaimEndTime ?? r.ExpectedEndTime,

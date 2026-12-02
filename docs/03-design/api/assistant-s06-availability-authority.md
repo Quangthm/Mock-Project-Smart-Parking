@@ -1,5 +1,7 @@
 # S06 — Operations availability authority decision packet
 
+> **Successor · 2 December 2026.** The accepted Operations canonical calculation and scoped bounded reader supersede the proposed evaluator and private authority wire below. Facility owns structural facts, Operations owns actual occupation and canonical calculation, and chatbot consumes only the public aggregate. See the [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md), [public parking-search specification](SPARK-272-parking-search.md) and [private resource availability specification](SPARK-272-resource-availability.md). The proposal and proof below remain historical.
+
 | Metadata | Value |
 | --- | --- |
 | Status | Evaluator source/offline implemented after user continuation; authoritative count producer absent; S06 PARTIAL |

@@ -166,11 +166,7 @@ public class InitiatePaymentCheckoutCommandHandler : IRequestHandler<InitiatePay
         }
 
         var transactionId = Guid.NewGuid();
-        long orderCodeNumber;
-        if (!long.TryParse(order.OrderCode, out orderCodeNumber))
-        {
-            orderCodeNumber = Math.Abs(BitConverter.ToInt64(order.Id.ToByteArray(), 0)) % 900000000000L + 100000000000L;
-        }
+        var orderCodeNumber = Integrations.PayOsOrderCodes.Resolve(order.OrderCode, order.Id);
 
         var expiresAt = order.ExpiresAt ?? now.AddMinutes(15);
         var description = $"SP {orderCodeNumber}";
@@ -212,7 +208,8 @@ public class InitiatePaymentCheckoutCommandHandler : IRequestHandler<InitiatePay
             Description: description,
             ReturnUrl: request.ReturnUrl ?? "https://smartparking.vn/driver/checkout/success",
             CancelUrl: request.CancelUrl ?? "https://smartparking.vn/driver/checkout/cancel",
-            ExpiresAt: expiresAt
+            ExpiresAt: expiresAt,
+            PaymentOrderId: order.Id
         );
 
         if (order.ReviewedMethod != null && DateTimeOffset.UtcNow >= expiresAt)

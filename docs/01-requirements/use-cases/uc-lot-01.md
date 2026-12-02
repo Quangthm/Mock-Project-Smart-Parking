@@ -19,8 +19,8 @@ Operational/configuration actions require current owned-lot or assigned-task aut
 2. Keep rejected additional-lot history immutable without affecting the Owner or other lots. Draft as new creates a new proposal with independent review, even for identical content; submission/provisioning retries cannot duplicate applications/sites.
 3. After approval, provision/activate once with visible retryable failure/unknown state. Open only after required Facility configuration and Operations readiness under current permissions; approval never opens automatically.
 4. Configure owned profile/layout/category pools and supported 3D templates. User owns application evidence; Facility configuration, Operations accepted occupancy/claims/plan coverage and Payment terms remain separate.
-5. For spatial deactivation explicitly select/handle descendants and resolve operational dependencies; FE multiselect submits one-lot all-or-nothing batches. Validate every item's authorization/version/dependencies and return per-item errors with no mutation if any fails.
-6. Submit planned service/capacity change; Operations restricts conflicting claims and evaluates commitments. Commit after compatible recovery or explicit failure outcomes; emergency physical closure is recorded immediately and stops admission safely.
+5. For spatial deactivation explicitly select/handle descendants and validate local structural dependencies; FE multiselect submits one-lot all-or-nothing batches. Validate every item's authorization/version/dependencies and return per-item errors with no mutation if any fails.
+6. Under the approved target, Facility validates authorization, versions and explicit descendants, then commits the authorized same-site change and required durable fact atomically. Downstream unavailability delays Operations reconciliation without vetoing the local commit. Preserve actual occupation, safe physical clearance, accepted rights and Payment-owned financial disposition. Emergency closure remains immediate for physical safety.
 
 ## Alternatives and failures
 

@@ -122,7 +122,7 @@ Read capability phụ thuộc cấu hình, publication/readiness, HTTPS trust v�
 | Operations | `/api/me/reservations`, `/{id}` | Lịch đặt và chi tiết theo scope Account |
 | Operations search | `/api/parking-search` | Catalogue/giá công khai qua Facility và Payment khi đủ cấu hình |
 
-Assistant chuyển private results trực tiếp thành thẻ/phản hồi có cấu trúc. Tool đọc không cho model truy cập DB hoặc chọn URL tùy ý. Capabilities=true chỉ báo nhánh được mở, cần test câu hỏi thật và đối chiếu UI owner. Search không chứng minh positive capacity hoặc giữ chỗ được suốt khoảng thời gian. Site chưa được owner publish không là fixture tìm bãi hợp lệ. [Read integration](../api/assistant-s06-read-integration.md) và [availability authority](../api/assistant-s06-availability-authority.md) giữ contract chi tiết.
+Assistant chuyển private results trực tiếp thành thẻ/phản hồi có cấu trúc. Tool đọc không cho model truy cập DB hoặc chọn URL tùy ý. Capabilities=true chỉ báo nhánh được mở, cần test câu hỏi thật và đối chiếu UI owner. Search không chứng minh positive capacity hoặc giữ chỗ được suốt khoảng thời gian. Site chưa được owner publish không là fixture tìm bãi hợp lệ. [Read integration](../api/assistant-s06-read-integration.md) và [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) và [public parking-search specification](../api/SPARK-272-parking-search.md) quy định cách đọc availability: demo PR #122 chỉ dùng exact/v2, còn exact/minimum/v3 cần phối hợp chuyển đổi. Chatbot chỉ dùng aggregate công khai.
 
 <a id="booking-prerequisites"></a>
 

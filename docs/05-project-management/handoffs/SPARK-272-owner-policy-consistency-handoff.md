@@ -1,5 +1,7 @@
 # SPARK-272 · Owner policy publication consistency
 
+> **Reader and writer scope · 2 December 2026.** Operations consumes valid persisted effective revisions and immutable accepted terms under §10 of the [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md). M01/M02 and PC01–PC06 still govern independent Owner-side publication consistency, site/platform concurrency, validation and atomic rejection of invalid publication. The writer defect remains open.
+
 30 November 2026 · From Operations availability to the Owner policy teammate · Technical Lead review pending
 
 **MVP decision.** Availability can use valid persisted platform and site revisions today. The source of a valid revision, whether seeded or published, is immaterial to the reader. The Owner publication defect remains open. M01 retains the reviewed delivery scope. M02 and PC01–PC06 govern the separate Owner correction. This handoff proposes teammate work for review.

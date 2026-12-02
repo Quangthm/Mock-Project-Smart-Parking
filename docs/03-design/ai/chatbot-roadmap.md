@@ -60,7 +60,7 @@ Các API xe, lịch đặt của bản thân, catalogue và discovery pricing đ
 
 G08 bổ sung UX thu hồi quyền. FAQ và HTTP recovery vẫn tuân policy JWT hiện hành. Việc chọn một hướng thiết kế cần đi cùng producer/API và evidence tương ứng.
 
-Checkout staff/gate và Driver booking có mục đích nghiệp vụ riêng. Cần đối chiếu route/DTO/quyền/amount/snapshot theo contract booking trước khi nối chatbot, kể cả khi một route Payment có tên gần giống đã tồn tại. Tham chiếu [read integration](../api/assistant-s06-read-integration.md), [availability authority](../api/assistant-s06-availability-authority.md) và [booking/search proposal](../api/assistant-s06-search-owner-proposal.md).
+Checkout staff/gate và Driver booking có mục đích nghiệp vụ riêng. Cần đối chiếu route/DTO/quyền/amount/snapshot theo contract booking trước khi nối chatbot, kể cả khi một route Payment có tên gần giống đã tồn tại. Tham chiếu [read integration](../api/assistant-s06-read-integration.md), [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) và [public parking-search specification](../api/SPARK-272-parking-search.md). Hai đề xuất S06 lưu lại bằng chứng thiết kế trước đây. Nhánh feature exact/minimum/v3 cần tích hợp và nghiệm thu riêng; demo PR #122 tiếp tục exact/v2.
 
 ## Quyết định trước khi mở rộng
 

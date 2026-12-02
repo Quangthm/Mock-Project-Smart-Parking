@@ -79,7 +79,11 @@ internal static class PassPlanHelper
             return new PassFinancialReadinessDto(false, null, null, "PLAN_NOT_CONFIGURED");
         }
 
-        var term = siteTerms.FirstOrDefault(t => t.PlanId == plan.Id && t.IsActive);
+        var term = siteTerms.FirstOrDefault(t =>
+            t.SiteId == plan.SiteId &&
+            t.PlanId == plan.Id &&
+            t.IsActive &&
+            string.Equals(t.ProductType, productType.ToString(), StringComparison.OrdinalIgnoreCase));
         if (term is null)
         {
             return new PassFinancialReadinessDto(false, null, null, "MISSING_FINANCIAL_TERMS");

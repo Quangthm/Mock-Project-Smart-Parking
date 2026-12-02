@@ -108,10 +108,12 @@ public class PayOsAdapterTests
              "virtualAccountName":"","virtualAccountNumber":""}}
             """;
         using var http = new HttpClient();
+        var bindings = CheckoutBindingFixture.Create();
+        Assert.True(await bindings.BindAsync(123, new(1, "LIVE", string.Empty, "test-client", "test-api", checksum), default));
         var adapter = new PayOsAdapter(http, Options.Create(new PayOsOptions
         {
             ClientId = "test-client", ApiKey = "test-api", ChecksumKey = checksum
-        }), NullLogger<PayOsAdapter>.Instance);
+        }), NullLogger<PayOsAdapter>.Instance, checkoutBindings: bindings);
 
         var verified = await adapter.VerifyAndParseWebhookAsync(payload, signature);
 
@@ -218,7 +220,9 @@ public class PayOsAdapterTests
             ChecksumKey = checksumKey
         });
 
-        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance);
+        var bindings = CheckoutBindingFixture.Create();
+        Assert.True(await bindings.BindAsync(123456, new(1, "SANDBOX", string.Empty, null, null, checksumKey), default));
+        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance, checkoutBindings: bindings);
 
         var payloadData = new Dictionary<string, object?>
         {
@@ -257,7 +261,9 @@ public class PayOsAdapterTests
     {
         var httpClient = new HttpClient();
         var options = Options.Create(new PayOsOptions { ChecksumKey = "secret-key" });
-        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance);
+        var bindings = CheckoutBindingFixture.Create();
+        Assert.True(await bindings.BindAsync(123456, new(1, "SANDBOX", string.Empty, null, null, "secret-key"), default));
+        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance, checkoutBindings: bindings);
 
         var webhookJson = """
         {
@@ -278,6 +284,151 @@ public class PayOsAdapterTests
     }
 
     [Fact]
+    public async Task VerifyAndParseWebhookAsync_OrderCreatedBeforeRotation_UsesRetainedKey()
+    {
+        const string retainedKey = "retained-old-key";
+        const string rotatedKey = "rotated-new-key";
+
+        var store = new PaymentIntegrationSettingsStore(Options.Create(new PayOsOptions
+        {
+            Mode = PaymentIntegrationSettingsStore.LiveMode,
+            LiveClientId = "live-client",
+            LiveApiKey = "live-api-key",
+            LiveChecksumKey = retainedKey
+        }));
+
+        var orderCreatedAt = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var bindings = CheckoutBindingFixture.Create();
+        Assert.True(await bindings.BindAsync(123456L, store.GetCurrentSnapshot(), default));
+        store.Save(
+            PaymentIntegrationSettingsStore.LiveMode,
+            "https://api-merchant.payos.vn",
+            clientId: null,
+            apiKey: null,
+            checksumKey: rotatedKey);
+
+        var adapter = new PayOsAdapter(
+            new HttpClient(),
+            Options.Create(new PayOsOptions()),
+            NullLogger<PayOsAdapter>.Instance,
+            store, bindings);
+
+        var payloadData = new Dictionary<string, object?>
+        {
+            ["amount"] = 25000L,
+            ["orderCode"] = 123456L,
+            ["reference"] = "REF9999",
+            ["paymentLinkId"] = "LINK123"
+        };
+        var retainedSignature = PayOsSignatureService.CreateSignatureFromDictionary(payloadData, retainedKey);
+
+        var result = await adapter.VerifyAndParseWebhookAsync(
+            BuildWebhookJson(), retainedSignature, orderCreatedAt);
+
+        Assert.True(result.IsValidSignature);
+        Assert.Equal("SUCCESS", result.PaymentStatus);
+
+        // A signature made with the newly rotated key must not verify an order created
+        // before the rotation.
+        var rotatedSignature = PayOsSignatureService.CreateSignatureFromDictionary(payloadData, rotatedKey);
+        var rejected = await adapter.VerifyAndParseWebhookAsync(
+            BuildWebhookJson(), rotatedSignature, orderCreatedAt);
+
+        Assert.False(rejected.IsValidSignature);
+        Assert.Equal("FAILED", rejected.PaymentStatus);
+    }
+
+    [Fact]
+    public async Task VerifyAndParseWebhookAsync_OrderCreatedAfterRotation_UsesCurrentKey()
+    {
+        const string retainedKey = "retained-old-key";
+        const string rotatedKey = "rotated-new-key";
+
+        var store = new PaymentIntegrationSettingsStore(Options.Create(new PayOsOptions
+        {
+            Mode = PaymentIntegrationSettingsStore.LiveMode,
+            LiveClientId = "live-client",
+            LiveApiKey = "live-api-key",
+            LiveChecksumKey = retainedKey
+        }));
+
+        store.Save(
+            PaymentIntegrationSettingsStore.LiveMode,
+            "https://api-merchant.payos.vn",
+            clientId: null,
+            apiKey: null,
+            checksumKey: rotatedKey);
+
+        var orderCreatedAt = DateTimeOffset.UtcNow.AddMinutes(1);
+        var bindings = CheckoutBindingFixture.Create();
+        Assert.True(await bindings.BindAsync(123456L, store.GetCurrentSnapshot(), default));
+        var adapter = new PayOsAdapter(
+            new HttpClient(),
+            Options.Create(new PayOsOptions()),
+            NullLogger<PayOsAdapter>.Instance,
+            store, bindings);
+
+        var payloadData = new Dictionary<string, object?>
+        {
+            ["amount"] = 25000L,
+            ["orderCode"] = 123456L,
+            ["reference"] = "REF9999",
+            ["paymentLinkId"] = "LINK123"
+        };
+        var rotatedSignature = PayOsSignatureService.CreateSignatureFromDictionary(payloadData, rotatedKey);
+
+        var result = await adapter.VerifyAndParseWebhookAsync(
+            BuildWebhookJson(), rotatedSignature, orderCreatedAt);
+
+        Assert.True(result.IsValidSignature);
+        Assert.Equal("SUCCESS", result.PaymentStatus);
+    }
+
+    [Fact]
+    public async Task VerifyAndParseWebhookAsync_MissingChecksumKey_RejectsWithoutFallback()
+    {
+        var store = new PaymentIntegrationSettingsStore(Options.Create(new PayOsOptions
+        {
+            Mode = PaymentIntegrationSettingsStore.LiveMode,
+            LiveClientId = "live-client",
+            LiveApiKey = "live-api-key",
+            LiveChecksumKey = string.Empty
+        }));
+
+        var adapter = new PayOsAdapter(
+            new HttpClient(),
+            Options.Create(new PayOsOptions()),
+            NullLogger<PayOsAdapter>.Instance,
+            store);
+
+        var payloadData = new Dictionary<string, object?>
+        {
+            ["amount"] = 25000L,
+            ["orderCode"] = 123456L
+        };
+        var signature = PayOsSignatureService.CreateSignatureFromDictionary(payloadData, "any-key");
+
+        var result = await adapter.VerifyAndParseWebhookAsync(
+            BuildWebhookJson(), signature, DateTimeOffset.UtcNow);
+
+        Assert.False(result.IsValidSignature);
+        Assert.Equal("FAILED", result.PaymentStatus);
+    }
+
+    private static string BuildWebhookJson() => """
+        {
+            "code": "00",
+            "desc": "success",
+            "data": {
+                "orderCode": 123456,
+                "amount": 25000,
+                "reference": "REF9999",
+                "paymentLinkId": "LINK123"
+            }
+        }
+        """;
+
+    [Fact]
     public async Task InitiatePaymentAsync_HttpTimeoutWithoutCallerAbort_ReturnsGatewayTimeout()
     {
         var httpClient = new HttpClient(new StubHttpMessageHandler((_, _) =>
@@ -287,12 +438,14 @@ public class PayOsAdapterTests
         };
         var options = Options.Create(new PayOsOptions
         {
-            ClientId = "live-client-id",
-            ApiKey = "live-api-key",
-            ChecksumKey = "live-checksum-key"
+            Mode = PaymentIntegrationSettingsStore.LiveMode,
+            LiveClientId = "live-client-id",
+            LiveApiKey = "live-api-key",
+            LiveChecksumKey = "live-checksum-key"
         });
+        var store = new PaymentIntegrationSettingsStore(options);
 
-        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance);
+        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance, store, CheckoutBindingFixture.Create());
         var request = new PaymentInitiateRequest(
             TransactionId: Guid.NewGuid(),
             OrderCode: 20261020002,
@@ -323,12 +476,14 @@ public class PayOsAdapterTests
         };
         var options = Options.Create(new PayOsOptions
         {
-            ClientId = "live-client-id",
-            ApiKey = "live-api-key",
-            ChecksumKey = "live-checksum-key"
+            Mode = PaymentIntegrationSettingsStore.LiveMode,
+            LiveClientId = "live-client-id",
+            LiveApiKey = "live-api-key",
+            LiveChecksumKey = "live-checksum-key"
         });
+        var store = new PaymentIntegrationSettingsStore(options);
 
-        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance);
+        var adapter = new PayOsAdapter(httpClient, options, NullLogger<PayOsAdapter>.Instance, store, CheckoutBindingFixture.Create());
         var request = new PaymentInitiateRequest(
             TransactionId: Guid.NewGuid(),
             OrderCode: 20261020003,
