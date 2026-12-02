@@ -16,7 +16,11 @@
 
 ## 3. Work Completed
 
-DOC-A07 accepted the canonical architecture and contracts after independent review of the published foundation. DOC-A08 authorized this session disposition. Before the move, the incoming-link check found a live Facility–Operations handoff reference outside the nine-file scope and stopped with a clean worktree. The reviewer verified the link at the published baseline. DOC-A09 authorized its one-line definition repair. The working-tree package is ready for independent review.
+### 2 December 2026 — AV-DOC.2c (DOC-A11)
+
+DOC-A10 accepted AV-DOC.2b. Independent post-push review verified and closed that checkpoint at `8b0bd901e4d2b3dc3b99ed743275d62325a93fc3`. The checkout, upstream and published feature tip matched on entry. DOC-A11 authorizes alignment of up to 35 existing Markdown files (34 listed documents and this session). The authorized documentation alignment is implemented and awaits independent architecture review and Lead acceptance. The joint integration and activation gate remains blocked. Scope ends at static verification and independent review. Material conflicts requiring excluded files or new decisions go to the Lead. AV-DOC.2d, runtime work and publication require separate authorization.
+
+DOC-A07 accepted the canonical architecture and contracts after independent review of the published foundation. DOC-A08 authorized this session disposition. Before the move, the incoming-link check found a live Facility–Operations handoff reference outside the nine-file scope and stopped with a clean worktree. The reviewer verified the link at the published baseline. DOC-A09 authorized its one-line definition repair. DOC-A10 and the subsequent independent review closed the published package.
 
 | Accepted checkpoint | Recorded evidence |
 |---|---|
@@ -30,23 +34,31 @@ DOC-A07 accepted the canonical architecture and contracts after independent revi
 
 The [A14 observations][observations] record admission-owner inclusion and exclusion, equal site totals for full and motorcycle-only views, seven ordinary SELECTs and an eighth for accepted historical policy recovery. In one mixed-site read, the 2,049-row scope degraded, the 2,048-row scope retained exact 0/0 and the healthy site retained exact 1/1. The fixtures also distinguished original stay from commercial buffer and measured the exclusive projection cutoff on one database instant while actual occupation persisted. The [isolated instance, commands and cleanup][cleanup] identify the environment and its teardown. The evidence groups overlap. Each retains its original verification level.
 
+Group A milestone: aligned the gate review, implementation register, policy catalogue, MVP and Owner handoffs, and scan design. Historical fixture evidence and scan transport were retained.
+
+Group B milestone: aligned Facility owner instructions, structural authority, SRS/business rules/use cases, and architecture/API design. The exact wire remains owned by the accepted specifications. DOC-F03 records the provisional Facility caller budget.
+
+Group C milestone: aligned release-specific frontend/chatbot guidance, QA expectations, AC-097 and historical S06 routing. Demo execution and later installed acceptance remain separate.
+
 ## 4. Technical Decisions
 
 - The [canonical architecture][architecture] governs AV-01–AV-31, E2B-D01–D17 as amended by D18–D20, E2C2-D01–D09 and AV30-D01–D06. Its decision crosswalk and [historical v0.11][decisions] preserve supersessions. Latest explicit Lead decisions and approved companion requirements govern.
-- Facility owns genuine structural identity, restrictions and model/mapping revisions. It authorizes and commits local structural changes and emits durable facts. Operations owns recorded occupation, movement and verified departure. It calculates G, signed W = G − R − U, projected Wp and whole-stay B. Registered stock, visible resources and actual occupation are independent. A certified minimum of zero leaves the exact count unknown. The interval uses structural eligibility on original `[S,E)` and commercial compatibility on `[S,E+buffer)`, applying the buffer once. Forecast expiry never clears actual occupation.
+- Facility owns genuine structural identity, restrictions and model/mapping revisions. In the approved target it commits authorized local structural changes and required durable facts atomically. The complete producer and reconciliation path remains separately gated. Operations owns recorded occupation, movement and verified departure. It calculates G, signed W = G − R − U, projected Wp and whole-stay B. Registered stock, visible resources and actual occupation are independent. A certified minimum of zero leaves the exact count unknown. The interval uses structural eligibility on original `[S,E)` and commercial compatibility on `[S,E+buffer)`, applying the buffer once. Forecast expiry never clears actual occupation.
 - Payment owns financial execution. The original SPARK-273 guarded reservation workflow and approved broker exception remain in force. Availability is advisory. D18 limits private freshness checks to structural input age. D19 preserves public freshness and withdraws per-resource validity certificates. D20 requires genuine maintenance activation events.
 - The December 4 demo uses PR #122 at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a`, four-field exact-only availability and v2 cursors. The published feature has six-field exact/minimum availability and v3 cursors. The [public API][public] selects current or a paired interval. The [private CAR API][private] supports current, explicit future point and interval via `POST /internal/discovery/v1/resource-availability:read` and stays default-disabled pending joint activation.
 - Refresh uses explicit actions and supported scoped invalidations. Business polling, a new scheduler, worker, cache, persistent calculated projection, infrastructure and distributed coordination are outside the approved design.
 
 ## 5. Files Changed
 
-| File or group | AV-DOC.2b working-tree change |
+| File or group | Historical AV-DOC.2b change, now published |
 |---|---|
 | [Completed enhancement session][archive] and this continuation | Move the original evidence file from active to completed, insert its dated closure, and open this focused record. |
 | [Canonical architecture][architecture], [private API][private], [architecture index](../../../docs/02-architecture/architecture-decisions/README.md) and [decision-log index](../../../docs/05-project-management/decision-log/README.md) | Record accepted publication and route readers to evidence or remaining work. |
 | [v0.10](../../../docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.10.md) and [v0.11][decisions] | Repair pre-annex evidence links and align the v0.11 successor notice. |
 | [Public API][public], [chatbot handoff](../../../docs/05-project-management/handoffs/SPARK-272-AI-Chatbot-Architecture-Handoff-v1.1.md) and [tester handoff](../../../docs/04-testing/reports/SPARK-272-final-tester-handoff.md) | Repair historical execution links. |
 | [Facility–Operations contract](../../../docs/05-project-management/handoffs/SPARK-272-AV-E2b-facility-operations-consumption-contract.md) | DOC-A09 repairs only the session reference definition used by the authority table. |
+
+**AV-DOC.2c inventory:** Group A M11/M18/M24/M37/M42/M43, Group B M08–M10/M19–M23/M25–M29/M31–M33, Group C M12–M16/M34–M36/M38–M41, and this active continuation. All 35 entries are modified Markdown.
 
 ## 6. Issues and Blockers
 
@@ -60,7 +72,7 @@ The [A14 observations][observations] record admission-owner inclusion and exclus
 | AV-24 | Operations, with Facility and gate owners | Separately review a source-backed plan for Operations-local occupation, movement and departure writers. Trace all current claim/release callers, physical exclusivity, concurrency, replay safety and lifecycle guards. |
 | Public explicit future point | Operations and public consumer owners | Obtain separate selector contract and consumer review before implementation. |
 | L03 | Operations and Lead | Measure query cost, cancellation and scaling with representative inputs. Submit query prioritization separately. |
-| AV-DOC.2c and .2d | Documentation and service owners, independent reviewer and Lead | After .2b review, seek approval for .2c project and owner handoff alignment, including the provisional Facility caller timeout. Seek separate approval for .2d teaching guide and final verification. |
+| AV-DOC.2c and .2d | Documentation and service owners, independent reviewer and Lead | Review the implemented DOC-A11 alignment. DOC-F03 records the provisional 2,000 ms Facility timeout, capped by the remaining outer budget, separately from the implemented 1,500 ms Operations budget. AV-DOC.2d guide and final verification remain unauthorized. |
 | AV-D1 and AV-D2 | Facility inventory owner and Operations | D1 needs genuine exclusive, exhaustive named motorcycle inventory and eligibility. D2 needs disjoint pooled stock and correlated operational evidence. |
 | Policy publication | Owner policy service and Operations reader | Verify owner-side consistency, validation and atomic rejection across publication paths. Retain accepted historical terms. |
 | D08/SPARK-402 and SPARK-403–409 | Operations recovery owner, Facility durable producers, Payment for financial effects | Verify genuine committed facts, identities and replay, scoped reconciliation and no-op behavior. Preserve existing rights and financial effects. |
@@ -68,21 +80,21 @@ The [A14 observations][observations] record admission-owner inclusion and exclus
 
 ## 7. Validation Results
 
-Historical controlled and isolated PostgreSQL results are recorded in §3. Independent post-push reviews inspected published source, assertions or documents at their recorded levels. AV-DOC.2b verification is static: compare the archival body to the published blob, check annex bytes and session counts, resolve evidence links and heading fragments, and inspect the full unstaged inventory. Builds, product tests and installed services were not run for this checkpoint. Manual acceptance remains with the owners in §6.
+Historical controlled and isolated PostgreSQL results remain in §3. AV-DOC.2c static checks covered the allowlist, G01–G18, business/owner/release boundaries, protected blobs and annex hashes, stable IDs and headings, new local targets, status and whitespace. Ten pre-existing source links in the historical 3D design reference retired or unavailable paths. The current SPARK-276 branch still constructs synthetic slot identities from counts in FindParking.tsx. Installed services, product tests and manual acceptance were outside this checkpoint.
 
 ## 8. Git Status
 
-Entry HEAD, upstream and queried published feature tip matched `bc108483853e790d87de4cb26eeed1b51256158d`, parent `76995626db85bb5d00a5adbafbadf7da45cf95d0`. Entry was clean, zero ahead/behind. The .2b working tree contains one logical move with a closure header, this new session and ten bounded Markdown edits. The index is empty. Before manual staging, Git shows the former path as deleted and both new paths as untracked.
+AV-DOC.2c entry HEAD, upstream and queried feature tip all matched `8b0bd901e4d2b3dc3b99ed743275d62325a93fc3`, parent `bc108483853e790d87de4cb26eeed1b51256158d`. Entry was clean, zero ahead/behind. Exit has the same HEAD/upstream, 35 unstaged Markdown modifications, an empty index, no untracked files, seven active records and 34 completed records.
 
 ## 9. Handoff / Next Steps
 
-- [ ] Independent architecture reviewer: verify the scoped closure, evidence links, DOC-A09 single-line change, historical body and annexes against the pinned publication.
-- [ ] Technical Lead: review AV-DOC.2b for acceptance and decide staging and publication. The next documentation candidate is AV-DOC.2c, followed by separately gated .2d.
+- [ ] Independent architecture reviewer: verify DOC-A11 alignment and limitations against the accepted architecture, wire contracts and published baseline.
+- [ ] Technical Lead: decide AV-DOC.2c acceptance and publication. Issue separate approval before AV-DOC.2d.
 - [ ] Each owner: bring the evidence in §6 to the applicable checkpoint. The blocked joint gate leaves independent Operations and documentation work available for separate approval.
 
 ## 10. Context for Next Session
 
-Start with the [accepted architecture][architecture], [public release contract][public] and [private wire contract][private]. Use the [archive][archive] for historical commands, fixtures and findings. Confirm branch and publication with `git status --short --branch --untracked-files=all` and `git rev-parse HEAD '@{upstream}'`. DOC-A08/A09 authorize this documentation package only. Implementation, deployment, activation, Jira disposition and later documentation require their own authorization. Final acceptance and Git publication remain with the Technical Lead.
+Start with the [accepted architecture][architecture], [public release contract][public] and [private wire contract][private]. Use the [archive][archive] for historical commands, fixtures and findings. Confirm branch and publication with `git status --short --branch --untracked-files=all` and `git rev-parse HEAD '@{upstream}'`. DOC-A11 authorizes this documentation package only. Implementation, deployment, activation, Jira disposition and later documentation require their own authorization. Final acceptance and Git publication remain with the Technical Lead.
 
 [archive]: ../completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md
 [observations]: ../completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md#a14-execution-and-observations

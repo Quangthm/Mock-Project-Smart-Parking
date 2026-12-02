@@ -63,7 +63,7 @@ Existing requirement/rule/use-case/story IDs remain stable; maintained catalogue
 
 **Reservation:** Under the [18 November amendment](../../05-project-management/decision-log/2026-11-18-SPARK-273-reservation-contract-amendment.md), Driver selects their CAR and slot, accepts a Payment quote before any hold and receives a durable pending receipt. Account-current, plate ownership and Facility validation plus the guarded join precede any booking claim. Committed progress uses SignalR without frontend polling. H is capped by start T. Evaluate verified paid confirmation strictly before T under the required guards. Future covered confirmation requires verified acceptance and protected capacity strictly before H; expiry requires new review and a new request. Show the result only after durable commit. F (default T−15 minutes) establishes persistent facility-failure eligibility; T cancels still-unfulfilled confirmed bookings. There is no T−5 milestone. Positive-priced bookings enter a payment hold; the future fully covered path requires genuine Payment commercial acceptance with linked zero-value order and durable receipt evidence before guarded confirmation. Verified collection or covered acceptance and a compatible claim allow guarded confirmation. Allocation selects fulfillment, then arrival/admission and parking follow. Specific-slot booking protects a preference but does not promise that exact physical slot under every recovery condition.
 
-**Parking visit:** At the lot, the Operator validates the reservation/monthly entitlement or walk-in context and compatible availability. Actual entry creates the accepted visit/occupancy facts. Accepted checkout freezes the billable cutoff. Payment settlement, gate action and actual departure are separate facts; only actual departure releases occupancy. A paid stay cannot simply be reopened to continue parking.
+**Parking visit:** The Operator validates applicable rights and physical feasibility before admission. Operations records the admitted visit, which may remain unlocated even when linked to a reservation. Authoritative placement establishes occupation. Later movement updates the actual location. Verified departure clears the corresponding occupation. Checkout freezes billing and settlement remains independently governed. See the [discovery module](modules/03-discovery-visualization.md) and [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md).
 
 **Monthly/yearly coverage:** Owner separately enables these Driver products. Yearly covers 12 consecutive calendar months with at most one yearly period purchased in advance; the monthly maximum prepaid terms is a configurable policy with default 3. Yearly financial/refund/renewal policies are separately configurable and design-pending without invented rates/defaults. Driver buys disclosed product-specific terms. Full verified payment and the entitlement commit must meet the accepted product deadline; the monthly 15-minute/strict A<H contract remains unchanged and yearly deadline settings require design agreement. Coverage follows the canonical plate at the applicable location and time. Account context governs purchase, permissions, billing and audit. UserService registration changes alone leave coverage and accepted reservations intact. Reservation eligibility initially returns false. The pass reduces eligible fees without reserving capacity while outside. Voluntary cancellation first requires explicit resolution of dependent future reservations; closure uses its separate failure rules.
 
@@ -71,10 +71,14 @@ Existing requirement/rule/use-case/story IDs remain stable; maintained catalogue
 flowchart TD
     R["Reservation or monthly/yearly entitlement"] --> A["Admission check"]
     C["Compatible capacity and verified arrival"] --> A
-    A --> V["Actual entry and occupied visit"]
+    A --> V["Admitted visit, possibly unlocated"]
+    V --> P["Authoritative bay placement"]
+    P --> T["Recorded movement where applicable"]
     V --> B["Accepted checkout: billing cutoff"]
     B --> M["Commercial settlement"]
-    B --> D["Recorded actual departure"]
+    B --> D["Verified departure"]
+    P --> D
+    T --> D
     D --> F["Occupancy released"]
 ```
 

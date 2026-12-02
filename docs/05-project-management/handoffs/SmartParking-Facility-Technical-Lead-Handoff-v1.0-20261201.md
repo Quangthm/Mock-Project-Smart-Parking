@@ -29,21 +29,23 @@ Use applicable AGENTS.md, ai/AGENTS.md, ai/rule.md, ai/architecture-reference.md
 | Repository | Quangthm/Mock-Project-Smart-Parking |
 | Official develop / December 4 demo | `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a`, previously independently verified PR #122 merged baseline; exact-only public availability and v2 cursors |
 | SPARK-272 feature branch | `feature/SPARK-272-driver-view-parking-information-and-availability` |
-| Latest published Operations commit | `9b309ef7ea33065b4715df0cb0a337ba000d3291` — independently retrieved; 16-file inventory matches .3b report; actual contract source inspected |
+| Accepted Operations qualification publication | `76995626db85bb5d00a5adbafbadf7da45cf95d0` — A15 accepted AV-E2d.2 and independent post-push review verified publication. |
+| Historical .3b transport baseline | `9b309ef7ea33065b4715df0cb0a337ba000d3291` — 16-file inventory and contract source independently checked. |
 | Previous .3a published baseline | `628fc47fe2535154bf6f9e5cca9893e700ee894f` — accepted and independently reviewed |
 | Public .2a published baseline | `847ccadc3699d06f491ed816456bac96a6daf69a` — accepted |
 | Facility branch | `feat/SPARK-244-realtime-monitoring`; reported local worktree SmartParking-244 at `73fbe5265e4561c1315bfd7bbd2ac198a3ad0086`, parents reported as historical Facility `2df801ae27601e48bd2fc20aa87bd40237d49af0` and develop `27053eab...` |
 | Facility local state | Reported ahead 44 of remote and 24/0 vs develop at prior inspection, unpushed merge; preserve existing `.opencode/opencode.json` change. Primary checkout branch 340 and its backup dump are outside scope. Reverify actual state. |
 | PR #105 | Previously reported/inspected CLOSED, unmerged. Do not reopen or merge wholesale. |
 
-Governing source: [SPARK-272-Architecture-Decisions-v0.11.md, pinned](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/9b309ef7ea33065b4715df0cb0a337ba000d3291/docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.11.md), normative §§1–9 (historical v0.7 annex is evidence only). [Active task record](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/9b309ef7ea33065b4715df0cb0a337ba000d3291/ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md). Latest explicit Lead approvals, including this deletion-order amendment, take precedence over older proposals. The pinned v0.11 status text predates the Lead's A09 acceptance and publication; do not interpret its older "local/pending" status as current.
+Governing source: [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md). The [historical v0.11 decision reference](../decision-log/SPARK-272-Architecture-Decisions-v0.11.md) and [pinned .3b session evidence](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/9b309ef7ea33065b4715df0cb0a337ba000d3291/ai/tasks/active/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md) preserve the dated evidence.
 
 ### Operations checkpoint evidence
 
 - AV-E2c.2a: 76 distinct controlled passes + one isolated PostgreSQL C02 pass; 18 repeat evidence captures are not distinct tests. Public exact/minimum/unknown projection is accepted on feature branch, not activated in demo develop.
 - AV-E2b.3a: A08 accepted, 39 distinct controlled passes, zero reported failures/skips; published source/test assertions independently reviewed. Canonical visible occupation extension delivered.
-- AV-E2b.3b: A09 accepted at reported controlled level, 24 new transport + 2 pass-plan + 3 public cases = 29 distinct final passes, zero unresolved failures/skips, 30 total executions including one corrected alias defect. Published at the SHA above. Actual private request parser, validator, handler, response writer, auth scheme, guard and settings were independently inspected for this handoff. Complete post-push review remains a separate gate; this handoff is not a declaration of live security/integration acceptance.
-- AV-E2b.3c: A10 authorizes bounded isolated PostgreSQL qualification **conditional on** successful independent .3b post-push source review; Operations owner only. Real database command counts, concurrency/latency and cleanup remain to be qualified.
+- AV-E2b.3b: A09 accepted at reported controlled level, 24 new transport + 2 pass-plan + 3 public cases = 29 distinct final passes, zero unresolved failures/skips, 30 total executions including one corrected alias defect. Published at the historical .3b SHA above. Actual private request parser, validator, handler, response writer, auth scheme, guard and settings were independently inspected for this handoff. This dated source review carries no installed-service security or integration acceptance.
+- AV-E2b.3c: A11 accepted 13 distinct final passing isolated PostgreSQL cases over 16 executions. Independent review verified the published source and assertions.
+- AV-E2d: A13 accepted controlled .1, and A15 accepted four isolated PostgreSQL methods covering five objectives in .2. Signed future-point CAR Wp supports exact, certified minimum or unknown. Independent publication review verified the qualification closure.
 - AV-E2b.4: not authorized. No actual Facility signer, live trust deployment or end-to-end Facility/Operations/FE integration accepted yet.
 - Facility review package: agent-reported documentation/readback/link/JSON checks only. No fresh product build, PostgreSQL, broker or browser test in that assignment. Local Facility merge is not independently inspected remote source. Historical C02 minimum 56 is now an accepted Operations isolated test result, not a fresh Facility test; AV30 W40→35 remains a target example.
 
@@ -70,172 +72,27 @@ New synchronous user/service authorization uses JWT, established role and applic
 
 ## 4. Published private resource availability contract — consume, do not redesign
 
-**Actual implemented .3b contract**, read from published source at `9b309ef7ea33065b4715df0cb0a337ba000d3291`. This replaces P01 and the earlier private DTO/JSON examples in Facility Report03/08 and Plans. Use the exact wire below, not a new interpretation of historical handoffs.
+**Implemented and qualified Operations CAR read.** The [private resource availability specification](../../03-design/api/SPARK-272-resource-availability.md) governs exact transport, payloads, binding, errors and limits. Default-disabled pending joint activation. The pinned sources below remain dated .3b evidence.
 
 ### 4.1 Endpoint and trust
 
-`POST /internal/discovery/v1/resource-availability:read`
-
-Only exact selected canonical POST; no path base, query string, trailing/encoded/case alias or alternate raw target. Send `Content-Type: application/json` (UTF-8; charset optional or utf-8), no Content-Encoding. `Authorization: Bearer <dedicated Facility service JWT>`. Not a browser route. No shared `X-Service-Key` fallback. Existing legacy internal and pass-plan auth remain intact.
-
-Named Operations scheme `FacilityDiscoveryService`, policy `FacilityResourceAvailabilityRead`.
-
-JWT payload, exact names and values (illustrative; iat/exp are actual UTC Unix seconds at signing, not fixed constants):
-
-| Claim | Requirement |
-|---|---|
-| `iss` | `SmartParking.FacilityService` |
-| `sub` | `SmartParking.FacilityService` |
-| `sender` | `SmartParking.FacilityService` |
-| `aud` | sole audience `SmartParking.OperationService` |
-| `permission` | string `discovery:resource-availability:read` (service capability, **not** an end-user permission) |
-| `tenantId` | nonempty UUID string, signed, must match body binding |
-| `siteId` | nonempty UUID string, signed, must match body binding |
-| `iat` | positive integer Unix seconds, no more than five seconds in future |
-| `exp` | integer Unix seconds, later than iat, lifetime at most 60 seconds; valid under five-second clock skew |
-
-RS256 only, trusted RSA public key ≥2048 bits; no ambiguous claims/duplicate JSON properties, no multiple Authorization values or comma-separated tokens, header length at most 8192 characters. Do not forward browser JWT, share Facility private key with Operations, or create production credentials now. Actual signer lifetime selection, key custody/distribution/rotation and production trust deployment remain P02/.4 decisions. The verifier's 60-second maximum is implemented behavior, not a claim that a production issuance lifecycle is agreed or installed. Use an authenticated assigned-site Operator grant before minting service credentials in later approved integration. Do not use SLOT_OVERRIDE for monitoring. Preserve mutation-specific grants and unrelated legacy access paths.
+Use the dedicated Facility service JWT and trusted key lifecycle in the exact specification after authenticating the original Operator and verifying assigned tenant/site. Real signer deployment and rotation remain .4 gates.
 
 ### 4.2 Request JSON
 
-Example: complete registered CAR population of one bay, authorized view containing only a motorcycle bay. IDs/timestamps are illustrative controlled fixture values; real requests supply actual registered identities and current observation time.
-
-**Example request** with one ordinary registered CAR bay and a view containing only a motorcycle bay, at the fixture’s controlled time:
-
-```json
-{
-  "binding": {
-    "tenantId": "10000000-0000-0000-0000-000000000001",
-    "siteId": "20000000-0000-0000-0000-000000000001",
-    "configurationVersion": "30000000-0000-0000-0000-000000000001",
-    "modelAssetRevision": "asset-17",
-    "registeredMappingRevision": "map-42",
-    "category": "CAR",
-    "evaluation": {"mode": "current"}
-  },
-  "structuralObservedAt": "2026-12-01T09:00:00Z",
-  "registered": {
-    "pointComplete": true,
-    "stayComplete": false,
-    "resources": [
-      {"slotId": "00000001-0000-0000-0000-000000000000", "eligibleAtPoint": true, "eligibleThroughoutStay": null, "fixedBackup": false}
-    ]
-  },
-  "visible": {
-    "complete": true,
-    "resources": [
-      {"slotId": "00000002-0000-0000-0000-000000000000", "vehicleType": "MOTORCYCLE", "eligible": false, "fixedBackup": false}
-    ]
-  }
-}
-```
-
-**Illustrative response** when the CAR bay is available and the motorcycle bay is occupied:
-
-```json
-{
-  "success": true,
-  "traceId": "example-trace",
-  "data": {
-    "binding": {
-      "tenantId": "10000000-0000-0000-0000-000000000001",
-      "siteId": "20000000-0000-0000-0000-000000000001",
-      "configurationVersion": "30000000-0000-0000-0000-000000000001",
-      "modelAssetRevision": "asset-17",
-      "registeredMappingRevision": "map-42",
-      "category": "CAR",
-      "evaluation": {"mode": "current"}
-    },
-    "pointComplete": true,
-    "stayComplete": false,
-    "visibleComplete": true,
-    "g": {"quality": "exact", "exact": 1, "minimum": 1},
-    "w": {"quality": "exact", "exact": 1, "minimum": 1},
-    "b": {"quality": "inapplicable", "exact": null, "minimum": null},
-    "resources": [
-      {"slotId": "00000002-0000-0000-0000-000000000000", "actuallyOccupied": true, "occupiedAtTarget": true, "calculation": null}
-    ],
-    "outcome": "evaluated",
-    "reason": null
-  }
-}
-```
-
+Use the request examples in the exact specification. Bind one authorized site, category, time and model/mapping revision per explicit selection.
 
 ### 4.3 Required request semantics
 
-- Exactly four top-level keys: `binding`, `structuralObservedAt`, `registered`, `visible`. All nested keys shown are required, including required explicit nulls. No unknown/duplicate properties. No requestId, schemaVersion, ordinaryMembership, visibleMembership, flat union, eligibilityValidFrom/Until, extra clocks or physical manifest.
-- `binding` contains nonempty tenant/site/configuration UUIDs, nonblank modelAssetRevision and registeredMappingRevision (each ≤128 UTF-16 code units), exact `category: "CAR"`, and `evaluation`.
-- Exact evaluation discriminators and field sets: `{"mode":"current"}`; `{"mode":"futurePoint","targetAt":"2026-12-01T10:00:00Z"}`; `{"mode":"interval","startAt":"2026-12-01T10:00:00Z","endAt":"2026-12-01T11:00:00Z"}`. UTC Z, end > start. No irrelevant time fields, even as null. Explicit futurePoint remains futurePoint at equality with DB evaluation time; W remains unknown. Interval is original `[S,E)`; Facility does not apply the Operations commercial buffer. Future target/start ≤7 days; stay ≤24 hours. Server preliminary lookahead admits five-second skew; final check uses internal authoritative DB time.
-- `structuralObservedAt`: actual structural evidence observation in UTC Z, not last scan, idle bay age or response timestamp. One age check before canonical retrieval against configured limit. Exactly max age accepted; older returns 504 with no reader call; >5s future skew invalid. No age recheck at delivery. Input crossing the age threshold during an otherwise valid evaluation does not invalidate the result.
-- `registered.pointComplete` and `registered.stayComplete` are independent exhaustive stock assertions; resources are registered CAR members, not only ordinary eligible stock. Each row requires `slotId`, nullable `eligibleAtPoint`, nullable `eligibleThroughoutStay`, nullable `fixedBackup`. Outside interval: stayComplete=false and eligibleThroughoutStay=null. Stay eligibility true with point eligibility false is contradictory. Restricted/inactive/backup/unknown eligibility does not erase membership. Complete empty differs from incomplete empty.
-- `visible.complete` describes the authorized view population, not whole-site stock. Rows require `slotId`, `vehicleType` (CAR, MOTORCYCLE or null), nullable `eligible` (requested category at point or original stay), nullable `fixedBackup`. Visible-only members allowed. Consistent registered/visible overlap allowed; duplicate IDs within each population forbidden. Contradictory category/known eligibility/backup rejected. Visible known CAR absent from an applicable complete registered population is invalid even if restricted, fixed backup or eligibility unknown. Registered and visible populations may differ by floor, zone or filter; do not truncate or synthesize IDs. Unknown is not false. Use positively authorized IDs only.
-- Scope is one site and exclusive CAR category per private request. Distinct union max 2,048 IDs; each individual array also bounded. Both population scope and revision binding must refer to the structural/model evidence actually supplied. Facility is responsible for correct authorization and structural eligibility, not Operations count calculation.
+Supply independently scoped registered and visible populations. D18 checks structural input age before retrieval.
 
 ### 4.4 Response semantics and privacy
 
-The illustrative response above demonstrates a legitimate visible-only occupation observation. Actual success shape is `success`, `traceId`, `data`; data fields: `binding`, `pointComplete`, `stayComplete`, `visibleComplete`, `g`, `w`, `b`, `resources`, `outcome`, `reason`. Echo original binding/evaluation, not private timestamps. No returned structuralObservedAt, evaluatedAt, eligibility window or projection horizon timestamp.
-
-Measures use exactly `quality`, `exact`, `minimum`:
-
-| Quality | exact | minimum |
-|---|---|---|
-| exact | integer | same integer |
-| lowerBound | null | independently certified integer |
-| unknown | null | null |
-| inapplicable | null | null |
-
-G = general availability at selected point; W = ordinary walk-in headroom accounting for existing independent demand/protection; B = whole-stay compatible capacity. G/B nonnegative; **private W signed**, including its minimum when applicable. Minimum zero does not prove full. Current: G/W applicable, B inapplicable. Future point: G applicable, W unknown until AV-E2d, B inapplicable. Interval: G at start, W inapplicable, B applicable. The transport already supports futurePoint; frontend can defer exposure, but do not incorrectly call it unsupported by Operations or present unknown W as zero.
-
-Each returned resource row contains exactly `slotId`, `actuallyOccupied` (bool/null), `occupiedAtTarget` (bool/null), `calculation` (object/null). For calculated members, the only calculation keys are:
-
-```json
-{
-  "commercialCommitment": false,
-  "unpaidCommitment": false,
-  "advanceProtection": false,
-  "effectiveAllocation": false,
-  "fixedBackup": false,
-  "eligibleAtPoint": true,
-  "overlay": "UNRESERVED",
-  "generallyAvailable": true,
-  "intervalCompatible": null
-}
-```
-
-This is an illustrative known empty current CAR row's calculation object, not a substitute for authoritative facts. Fields preserve nullable evidence; overlay allowlist is BACKUP, RESERVED, PROTECTED, UNRESERVED or null. No `requiresReconciliation`, raw domain records or reservation/session/vehicle/account/allocation/payment identities. Actual occupation is independent of structural restriction and commercial availability; forecast vacancy never releases actual occupation. Interval target occupation means occupation projected at original stay start. Missing observation remains null, not false. Visible-only resource `calculation:null` is not proof of availability or lack of commercial claim. Hidden registered calculation members may influence whole-site totals but never appear in visible rows. Operations maps actual observations from delivered `OccupationObservations`, calculation from `Resources`, sorted by SlotId; no second evaluator.
-
-Outcome `evaluated` with reason null when supported result is determinate; otherwise `degraded`. Published reason precedence: `TARGET_ELAPSED`, `CALCULATION_UNKNOWN` (null calculation), `REGISTERED_INCOMPLETE` (applicable point/stay), `VISIBLE_INCOMPLETE`, `PARTIAL_EVIDENCE`. Expected unknown future W alone does not degrade a valid future G. Null calculation yields unknown applicable measures and empty resources; do not turn omitted rows into vacant. With available calculation, independent known fields may survive partial evidence. Binding/dependency failure is an error rather than a successful empty result.
+Current returns G and signed W where supported. Future-point returns G and signed Wp with exact, certified minimum or unknown evidence. Interval returns G at start and whole-stay B. A visible-only motorcycle row does not establish motorcycle capacity.
 
 ### 4.5 Limits, errors and configuration
 
-| Setting | Actual implementation / approved direction |
-|---|---|
-| `Discovery:ResourceAvailability:Enabled` | default false; explicit enablement and valid verification key required |
-| `Discovery:ResourceAvailability:FacilityPublicKeyPath` | unset by default; public RSA PEM (PUBLIC KEY or RSA PUBLIC KEY), no private material |
-| `Discovery:ResourceAvailability:MaxInputAgeSeconds` | default 30; accepted 1–30 |
-| `Discovery:ResourceAvailability:MaxResponseBytes` | default/max 786432 (768 KiB); accepted 1–786432 |
-| Actual request body | 1,048,576 bytes (1 MiB), including chunked input; JSON depth 8 |
-| Registered/visible union | 2,048 distinct IDs |
-| Operations processing budget | 1,500 ms, entry through response preparation; disconnect linked; permits released before transmission |
-| Operations limiter | 16 concurrent requests per instance, zero queue, zero inline retry |
-| Facility future dependency timeout | ≤2,000 ms and capped by remaining outer budget; zero inline retry; do not duplicate Operations limiter by default |
-| Revision length | 128 UTF-16 code units each |
-| Time horizon | 24h original stay; 7d target/start |
-
-The .3b controlled serialized 2,048-row interval fixture measured 704,701 UTF-8 bytes, 81,731 bytes below cap. Setting cap to 704,700 returned 503 before success headers. This is controlled payload evidence, not production latency or maximal real database proof. No new compression/cache/segmentation infrastructure.
-
-| HTTP | Code | Handling |
-|---|---|---|
-| 400 | VALIDATION_FAILED | Malformed/contradictory/unsupported input, noncanonical selected alias, excessive future skew/selection |
-| 401 | UNAUTHENTICATED | Missing/invalid service credential |
-| 403 | FORBIDDEN | Missing capability or signed scope mismatch |
-| 413 | REQUEST_TOO_LARGE | Body/resource bounds |
-| 429 | RATE_LIMITED | No free permit |
-| 503 | DEPENDENCY_UNAVAILABLE | Disabled/unavailable trust, dependency/result binding failure, oversized prepared response |
-| 504 | DEPENDENCY_TIMEOUT | Expired structural input or local execution deadline |
-
-Use existing ApiErrors failure envelope (`success:false`, `code`, `message`, `errors`, `traceId`) and actual HTTP status. No dual error vocabularies, no INVALID_REQUEST/UNSUPPORTED_MODE/PAYLOAD_TOO_LARGE aliases invented by consumer. Canonical private responses no-store. Never log raw JWT, manifests or private identities. No automatic retries, no stale/local calculated fallback. Disabled/unavailable private trust fails closed without unrelated service startup failure. Nonselected paths remain governed by their existing route/auth behavior.
+Use the approved provisional Facility caller-side timeout of 2,000 ms capped by the remaining outer budget. Operations implements a separate 1,500 ms processing budget. The caller setting is a target integration constraint. Installed configuration remains to be demonstrated.
 
 ### 4.6 Facility integration behavior (later .4 / 407-B approval)
 

@@ -9,13 +9,13 @@
 
 ## AI Chatbot handoff · Demo contract and AV-29 activation
 
-**Priority through 4 December.** Continue Driver-first work against Operations `GET /api/parking-search`, merged in PR #122. D01–D13, Q1–Q5, C-D14 and C-D15 retain the scope below. The teammate proposed `chatbot-demo-plan.md`. This 1 December handoff records the implementation decisions. At review, PR #103 was open and draft at `e44aa655`. D11 was satisfied at the ancestry level. This documentation checkpoint supplies no stack-readiness or demo-journey verification. [Governing architecture v0.10, §§5–7](../decision-log/SPARK-272-Architecture-Decisions-v0.10.md) · [D01–D13 handoff](SPARK-272-AI-Chatbot-Architecture-Handoff-v1.1.md) · [API by release](../../03-design/api/SPARK-272-parking-search.md)
+**Priority through 4 December.** Continue Driver-first work against Operations `GET /api/parking-search`, merged in PR #122. D01–D13, Q1–Q5, C-D14 and C-D15 retain the scope below. The teammate proposed `chatbot-demo-plan.md`. This 1 December handoff records the implementation decisions. At review, PR #103 was open and draft at `e44aa655`. D11 was satisfied at the ancestry level. This documentation checkpoint supplies no stack-readiness or demo-journey verification. [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) · [D01–D13 handoff](SPARK-272-AI-Chatbot-Architecture-Handoff-v1.1.md) · [API by release](../../03-design/api/SPARK-272-parking-search.md)
 
 | Milestone | Assistant work |
 |---|---|
 | Exact-only demo | Apply D13 at the provider boundary for input, history, repair and fallback. Apply C-D14 to inaccurate or obsolete FAQ content. Use authorized structured GPS/manual/history origins and keep exact locations out of provider requests. Use approved search and deterministic cards, retain the real siteId and open D12 only after explicit selection. Preserve account isolation, authentication and approved local configuration. Support Guest/history/paging only to the extent actually enabled. |
 | .2c preparation | Prepare input/output cases for the DTO, validator, card and renderer below. Keep the demo reader exact-only. Activate the six fields only after Operations, Facility, FE, Assistant and QA confirm compatibility on the same release. |
-| Later | .2b, AV-22, AV-E2d and D08/AV-30.1 have separate gates. Chatbot uses the public aggregate API. Reread through the appropriate path when the user requests a refresh or starts a relevant search. |
+| Later | Operations AV-E2d is implemented and qualified under A15. Genuine .2b producer, AV-22 integration and D08/AV-30.1 retain separate gates. Chatbot uses only public current or paired-interval search and rereads on relevant user request. |
 
 ### Consumer changes to coordinate for the contract transition
 
@@ -209,7 +209,7 @@ Send keyword/sort, preserve server order and retain defensive category/site/radi
 | `estimate` / `total` | Estimated total for the whole stay. A quote is separate. |
 | Missing price | Price unavailable. Never substitute 0 VND. |
 
-The current public API exposes exact counts only. Minimum-only or unknown evidence yields null. Do not calculate G/W/B, protection, quota, signed deficit or a new lower bound. Never use current headroom to exclude a future interval. Operations already maps exact W to `max(0,W)`. Never clamp locally, cache or recalculate authoritative counts, poll or introduce a boundary network timer.
+The December 4 PR #122 demo at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` exposes four-field exact-only availability and v2 cursors. Minimum-only or unknown evidence yields null. Do not calculate G/W/B, protection, quota, signed deficit or a new lower bound. Never use current headroom to exclude a future interval. Operations already maps exact W to `max(0,W)`. Never clamp locally, cache or recalculate authoritative counts, poll or introduce a boundary network timer.
 
 Use deterministic cards and preserve category, mode, interval, price unit and freshness. The user selects the actual `siteId`. An LLM must never generate substitute results on API/provider failure. Distinguish validation errors, empty responses, 401/403, 429, 503 and 504. Search creates no quote or order.
 

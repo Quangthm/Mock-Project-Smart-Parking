@@ -1,5 +1,7 @@
 # Parking Session Slot Scan — API Design
 
+> **Physical-writer boundary · 2 December 2026.** Current scan uses the [Operations physical guard and remote Facility claim/release](../../../src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateSlotOccupancy.cs). Existing concurrency, authorization and replay behavior applies. Expected allocation is separate from Operations-recorded placement, movement and verified departure. AV-24 is a separately gated Operations-local physical-writer plan preserving physical exclusivity, lifecycle and financial guards. See [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) §18.
+
 | Metadata | Value |
 | --- | --- |
 | Status | Implemented in working tree; contract review pending |

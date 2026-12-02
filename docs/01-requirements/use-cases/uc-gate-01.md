@@ -24,7 +24,8 @@ See the [operation matrix](../srs/authorization-operation-classification.md) and
 1. Verify arrival/identity and ticket/QR/manual evidence separately from actual entry.
 2. Validate reservation/monthly rights or account-free walk-in and actual compatible space.
 3. Authorize entry only when physically feasible; early entry uses disclosed extra terms.
-4. Record actual entry/session and occupancy once; link claim without double deduction.
+4. Record admitted entry and the session once, even if a reservation-linked entrant stays unlocated. Keep expected assignment separate. Operations records actual placement and movement on authoritative evidence and clears occupation at verified departure. Correlate the claim and the same vehicle to avoid duplicate consumption.
+5. Approved ordinary CAR headroom behavior is warning with explicit acknowledgement or authorized override. Existing admission, physical exclusivity and financial guards apply. AV-24 physical-writer replacement remains separately gated.
 
 ## Alternatives and failures
 

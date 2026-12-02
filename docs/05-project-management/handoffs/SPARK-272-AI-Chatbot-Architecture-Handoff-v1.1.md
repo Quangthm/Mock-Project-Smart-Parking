@@ -2,9 +2,9 @@
 
 ## Coordination update · 1 December 2026
 
-D01–D13 in v1.1 continue to govern chatbot decisions. After PR #122 merged, the Lead approved the Driver-first demo scope under Q1–Q5, C-D14 and C-D15. Use the 1 December handoff for implementation and the validator/card transition matrix for AV-29. Git status and pending approvals in the 29 November record describe that review date. [Demo implementation and consumer transition](2026-12-01-chatbot-demo-implementation-handoff.md) · [SPARK-272 v0.10 decisions, §§1–9](../decision-log/SPARK-272-Architecture-Decisions-v0.10.md)
+D01–D13 continue to govern, including D02 structured location, authorized own-history reads, D12 shared booking entry and D13 privacy. Q1–Q5, C-D14 and C-D15 retain Driver-first demo priority. The November review below preserves its dated findings. See the [demo implementation handoff](2026-12-01-chatbot-demo-implementation-handoff.md) and [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md).
 
-The 4 December demo uses exact-only results. The six-field DTO, minimum-only results and Facility-only closure provenance belong to coordinated .2c activation. Under AV-30.1, Operations proactively evaluates current availability after reconciliation commits or a successful no-op. Advisory failure preserves the business commit. Chatbot rereads the public API on user request, retaining D12 and approved language behavior. Integration evidence and authority to implement D08/AV-30.1 have separate gates. [API by release](../../03-design/api/SPARK-272-parking-search.md)
+The December 4 PR #122 demo at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` uses four-field exact-only availability and v2 cursors. The published six-field exact/minimum feature and v3 cursors require coordinated consumer cutover. Chatbot reads only the permitted public aggregate. Keep private Operator observations, precise location, private account and history data, plates and credentials outside external model or telemetry payloads. Preserve server ranking, approved language and knowledge behavior. Fresh search on user request is independent of the separately gated D08/AV-30.1 path. See the [public parking-search specification](../../03-design/api/SPARK-272-parking-search.md).
 
 ## Decision record · 29 November 2026
 

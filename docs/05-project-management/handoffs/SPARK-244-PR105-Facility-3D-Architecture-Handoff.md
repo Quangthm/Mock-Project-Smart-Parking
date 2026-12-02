@@ -2,28 +2,11 @@
 
 ## Facility handoff · 1 December 2026
 
-**First response requested.** Which CAR bays can Facility prove belong to each site, how complete is that membership, and for what period is eligibility valid? Operations needs this 407-A2 evidence before the owners finalize .2b. PR #122 merged into develop at `27053eab`. PR #105 closed unmerged on 1 December at `2df801ae`. The review below records the findings of 29 November. The 4 December demo publishes exact counts only. [Architecture v0.10, §§1–9](../decision-log/SPARK-272-Architecture-Decisions-v0.10.md) · [30 November AV-E2b amendment, §0](SPARK-272-AV-E2b-facility-operations-consumption-contract.md) · [PR #105 status](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/105)
+**407-A2 evidence request · 2 December 2026.** Supply genuine registered site-scoped CAR identities, completeness and structural eligibility. The 29 November PR #105 review below remains dated evidence. PR #122 at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` is the exact-only/v2 demo baseline.
 
 ### 407-A2 · Structural evidence for public search
 
-Facility verifies registered infrastructure, each ID’s tenant and site, exclusive vehicle category, hierarchy, eligibility, maintenance and emergency restrictions, administrative retirement, fixed backup status and publication version. Operations owns admitted vehicle records, parking sessions, actual locations, moves and departures, reservations, allocations, commercial commitments and G/W/B calculations. A parked vehicle can therefore occupy a backup bay, a newly restricted bay or a bay removed from the catalogue.
-
-Keep the **Operations → Facility** direction, `POST /internal/discovery/v1/slot-candidates:read`, the Operations JWT with `discovery:slot-candidates:read`, site/configuration pairs, CAR, `at` and the paired UTC `startAt/endAt`. Retain the `data{asOf,at,startAt,endAt,items}` envelope. Both owners should reconcile this response shape with their sources before requesting implementation approval.
-
-| Per-site field | Evidence required |
-|---|---|
-| `siteId`, `tenantId`, `configurationVersion` | Match the effective publication and actual tenant and site. Check for duplicate IDs, incorrect site or tenant assignments and publication changes. |
-| `registeredMembershipComplete` | Use `true` when the list covers every registered **CAR-only** ID at the site, including restricted and backup bays. A complete list can be empty or contain bays with unknown eligibility. With `false`, each returned ID still requires independent evidence. |
-| `eligibilityValidFrom`, `eligibilityValidUntil` | For current reads, derive a half-open interval from the structural observation and known change boundaries. Two nulls mean there is no usable certificate. The interval must cover both database evaluation and the time the current result is served. For interval reads, both fields are null and eligibility applies throughout `[S,E)`. |
-| `slots[{slotId,eligible,fixedBackup}]` | Verify each ID’s scope and exclusive CAR category. Both Boolean fields must be present and may be null when unknown. Bays with `eligible=false` or `fixedBackup=true` remain registered members. Distinguish explicit null, a missing field and false. |
-
-All site and slot fields must appear on the wire. A missing validity boundary, only one non-null boundary, or an empty or reversed interval is a contract error. For current reads, use the earliest relevant change boundary that existing data can prove. Return two nulls if evidence is insufficient. For interval reads, Operations records completeness for the requested stay. That certificate cannot establish completeness at a separate instant. A subset may support a minimum or leave availability unknown, depending on independent Operations evidence, including obligations outside the ordinary bay list.
-
-For example, if 50 CAR IDs are verified and one has unknown eligibility, return all 50 with the completeness flag set and null eligibility for that bay. For a trustworthy subset, set the flag to false and return only proven rows. Operations evaluates this evidence once alongside its sessions, obligations and quota. A truncated list, conflicting IDs or mixed CAR/motorcycle declarations cannot establish a valid subset. Remove `physicalState`, per-bay update age, occupied-set matching and the occupancy watermark from the target contract. Facility camera feeds, model colors and caches cannot establish availability counts.
-
-Retain 1–100 sites per request, the 32 KiB request limit and the batch limit of 2,048 bays **examined**, including incompatible bays. The 2,049th row fails the whole batch. Preserve catalogue and scope errors and the deadline. Measure the largest JSON response for the new shape against the Operations client’s **512 KiB** limit. A truncated prefix grants no capacity. The validity interval describes known events at the snapshot. Facility may commit a new change immediately afterward. Avoid repeated queries or a new mechanism to discover every time boundary.
-
-**404A dependency.** `DiscoverySlotCandidateReader` currently maps unknown eligibility to `Complete=false`. `SlotEligibilitySql.Decision` is shared with `ReservationSlotReader`, and the current CAR compatibility check can accept mixed-category rows. Reconcile category declarations, ancestors, backup, maintenance windows, emergency restrictions and independent administrative state. Demonstrate selected-slot and discovery results before removing physical-state overrides and restoration in 404A. Maintenance starting at 11:00 permits a [09:00,11:00) stay. A 10:59 start overlaps it. Operations applies the commercial buffer to 11:15 exactly once. [Facility reader](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/DiscoverySlotCandidateReader.cs) · [Shared predicate](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/SlotEligibilitySql.cs) · [Selected-slot reader](../../../src/Services/FacilityService/SmartParking.FacilityService.Persistence/ReservationSlotReader.cs)
+Operations calls Facility for public structural candidates. Verify exclusive category, tenant/site, publication, membership completeness, nullable eligibility and fixed backup. Distinguish a trustworthy subset from a truncated or contradictory batch. Preserve original half-open stay eligibility and shared 404A selected-slot predicate parity. For a stay [09:00,11:00), a restriction beginning at 11:00 does not overlap; Operations applies any accepted commercial buffer exactly once. D19 withdraws per-resource validity certificates and retains public freshness, provenance and cursor semantics. The producer remains gated under 407-A2 and AV-E2c.2b. See [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) §§12–14 and the [public parking-search specification](../../03-design/api/SPARK-272-parking-search.md).
 
 ### SPARK-403 / D08 / SPARK-409 · From infrastructure changes to view refresh
 
@@ -34,7 +17,7 @@ Retain 1–100 sites per request, the 32 KiB request limit and the batch limit o
 
 ### AV-22 · Operator view and 3D model
 
-In the **Facility → Operations** direction, the proposed private route is `POST /internal/discovery/v1/resource-availability:read`. Facility checks the Operator’s site authorization, obtains registered structural evidence and model/mapping, then makes **one** bounded read for the selected site, category and time. Join by real SlotId and matching revision. The floor/zone display set is independent of the whole-site calculation set. Keep actual occupancy, protection, restrictions, backup and forecast overlays distinct. If revisions differ or Operations fails, retain authorized geometry and show unknown data. Public aggregates require no Operator asset or mapping. AV-22 transport, permissions, integration and activation require separate approval.
+Facility calls the implemented, default-disabled [private resource availability specification](../../03-design/api/SPARK-272-resource-availability.md) once per explicit authorized selection. D18 requires structural input-age checking only. Match genuine SlotId to immutable model/mapping revisions and keep visible membership independent of registered stock. Preserve neutral/unknown presentation on mismatch or dependency failure. Actual signer, assigned-site authorization, composition, rendering and activation remain separate gates.
 
 ### Scope and response to the Technical Lead
 
@@ -45,6 +28,8 @@ Review 407-A2, reconcile 404A and prepare input/output examples now. Under F-D01
 ---
 
 ## Review record · 29 November 2026
+
+The original PR #105 findings and proposed acceptance steps are historical. The current Facility-local commit and D18–D20 directions above govern where earlier coordination proposals differ.
 
 **Date:** 29 November 2026  
 **From:** SmartParking technical lead — Operations / reservation / allocation / availability owner  

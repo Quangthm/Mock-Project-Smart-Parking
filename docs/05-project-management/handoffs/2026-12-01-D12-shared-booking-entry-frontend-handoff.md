@@ -40,7 +40,7 @@ D11 was satisfied at the Git ancestry level. The SPARK-272 feature branch is no 
 Applicable references:
 
 - `docs/05-project-management/handoffs/SPARK-272-AI-Chatbot-Architecture-Handoff-v1.1.md` — D01, D03, D12, B01–B07.
-- `docs/05-project-management/decision-log/SPARK-272-Architecture-Decisions-v0.9.md` was the baseline at approval. The [v0.10 decision record](../decision-log/SPARK-272-Architecture-Decisions-v0.10.md) governs current work.
+- Use the [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) and [public parking-search specification](../../03-design/api/SPARK-272-parking-search.md) for availability. A real selected site and permitted prefill enter D12. Fresh slot identity and a guarded reservation quote/admission remain mandatory. Navigation-only fallback remains available when genuine resolution is unavailable. Counts or intent create no entitlement.
 - `docs/03-design/api/SPARK-272-parking-search.md`.
 - `SPARK-273-Architecture-Decisions-v0.8.md` and `2026-11-18-SPARK-273-reservation-contract-amendment.md`.
 - SPARK-276 and applicable frontend integration handoffs, root and scoped `AGENTS.md` files, and the SmartPark Coding Skill.
