@@ -44,7 +44,7 @@ public sealed class ScanParkingSessionCommandHandler(
         RequireUnlocatedCar(session);
         if (session.NormalizedPlate != observedPlate)
             throw new ReservationGateException(409, "INVALID_SESSION_STATE", "The vehicle changed during Scan.");
-        var structure = await facility.ReadScanStructureAsync(scope.TenantId, request.SiteId, ct);
+        var structure = await ReadStructureAsync(scope.TenantId, request.SiteId, ct);
         var result = await availability.ReadCurrentForGuardedScanAsync(structure, observedPlate, ct);
         if (result.Calculation is not { InventoryComplete: true } calculation ||
             await sessions.HasUncertainScanEvidenceAsync(scope.TenantId, request.SiteId, result.EvaluatedAt, ct))
@@ -85,6 +85,22 @@ public sealed class ScanParkingSessionCommandHandler(
         await work.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Project(session);
+    }
+
+    private async Task<DiscoveryCapacityScope> ReadStructureAsync(Guid tenantId, Guid siteId, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(DiscoveryPolicy.Deadline);
+        try
+        {
+            var structure = await facility.ReadScanStructureAsync(tenantId, siteId, deadline.Token);
+            deadline.Token.ThrowIfCancellationRequested();
+            return structure;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new DiscoveryFailure(504, "DEPENDENCY_TIMEOUT");
+        }
     }
 
     private static void RequireUnlocatedCar(ParkingSessionRow session)

@@ -264,6 +264,14 @@ M  tests/Services/SmartParking.UserService.Tests/SearchTestCapacity.cs
 M  tests/Services/SmartParking.UserService.Tests/StructureHttpContractTests.cs
 ```
 
+## 12. AV24-R-F01 · Bound the guarded Facility read
+
+The reviewed source is `aedc543aa479dbcf92b61b80f75e5b280c09f68a` on `feature/SPARK-272-operations-local-parking-simulation`, directly above the PR #126 merge `1ac464f673481237b4e76117d3bdb1bd15164939`. The worktree was clean at preflight.
+
+Scan keeps the Facility structural read inside the vehicle and site guards so a coordinated structure edit cannot interleave with placement. That read now shares discovery's five-second deadline and links it to caller cancellation. The Facility client carries the token through response headers and body buffering. On expiry Scan returns HTTP 504 `DEPENDENCY_TIMEOUT`. Caller cancellation propagates. Both paths unwind before any placement, allocation or refresh write. Disposing the uncommitted EF transaction releases its transaction-scoped PostgreSQL advisory locks.
+
+Focused verification used `dotnet test tests/Services/SmartParking.FacilityService.Tests/SmartParking.FacilityService.Tests.csproj --no-restore --filter FullyQualifiedName~BlockedFacilityReadDisposesScanTransactionWithoutPlacement`. Both cases passed. The stalled Facility case took five seconds and returned the timeout code. The caller-cancelled case propagated cancellation. Both verified plate-before-site ordering, transaction disposal, unchanged session location/version and reserved allocation, and zero save, refresh or commit calls. These are controlled handler tests. Live PostgreSQL lock release remains an integration check. The 80 earlier revision passes were retained without rerunning them.
+
 [guide]: ../../../docs/06-research-and-reference/SmartParking-Availability-Calculation-Guide.md
 
 [archive]: ../completed/TASK-SPARK-272-ENHANCEMENT-SESSION-20261127.md

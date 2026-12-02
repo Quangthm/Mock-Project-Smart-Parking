@@ -123,6 +123,46 @@ public sealed class ReservationGateUseCaseTests
         Assert.DoesNotContain("commit", data.Calls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlockedFacilityReadDisposesScanTransactionWithoutPlacement(bool cancelCaller)
+    {
+        var data = ReservationFixture("RESERVED");
+        var allocation = data.Allocation!;
+        data.Resources = [EmptyBay(allocation.SlotId)];
+        using var services = CreateServices(data);
+        var mediator = services.GetRequiredService<IMediator>();
+        await mediator.Send(new CheckInReservationCommand(data.Site, allocation.ReservationId!.Value, "29A12345", null));
+        var session = data.Session!;
+        var version = session.Version;
+        var disposed = data.DisposedTransactions;
+        data.Calls.Clear();
+
+        using var caller = new CancellationTokenSource();
+        data.WaitForStructure = token =>
+        {
+            if (cancelCaller) caller.Cancel();
+            return Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        var scan = mediator.Send(new ScanParkingSessionCommand(data.Site, session.Id), caller.Token)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        if (cancelCaller)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scan);
+        else
+        {
+            var failure = await Assert.ThrowsAsync<DiscoveryFailure>(() => scan);
+            Assert.Equal((504, "DEPENDENCY_TIMEOUT"), (failure.Status, failure.Code));
+        }
+        Assert.Equal(new[] { "identity", "begin", "plate-guard", "guard", "structure" }, data.Calls);
+        Assert.Equal(disposed + 1, data.DisposedTransactions);
+        Assert.Null(session.CurrentSlotId);
+        Assert.Null(session.LocationScannedAt);
+        Assert.Equal(version, session.Version);
+        Assert.Equal("RESERVED", allocation.AllocationStatus);
+        Assert.Null(allocation.ParkingSessionId);
+    }
+
     [Fact]
     public async Task DuplicateVehicleDoesNotWriteOrCommit()
     {

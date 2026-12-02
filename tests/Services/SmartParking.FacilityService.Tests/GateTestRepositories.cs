@@ -28,6 +28,8 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     public CapacityDemand[]? Bookings;
     public CapacityVisit[] Visits = [];
     public TimeSpan StructureAge;
+    public Func<CancellationToken, Task>? WaitForStructure;
+    public int DisposedTransactions { get; private set; }
     public bool VacancyChanged;
     public bool FailSave;
     public static ResourceAvailability EmptyBay(Guid slot) =>
@@ -71,13 +73,18 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     public Task MarkPublishedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    public Task<DiscoveryCapacityScope> ReadScanStructureAsync(Guid tenant, Guid site, CancellationToken ct)
+    public ValueTask DisposeAsync()
+    {
+        DisposedTransactions++;
+        return ValueTask.CompletedTask;
+    }
+    public async Task<DiscoveryCapacityScope> ReadScanStructureAsync(Guid tenant, Guid site, CancellationToken ct)
     {
         Assert.Equal((Tenant, Site), (tenant, site));
         Calls.Add("structure");
-        return Task.FromResult(new DiscoveryCapacityScope(tenant, site, Guid.NewGuid(), DateTimeOffset.UtcNow - StructureAge,
-            Resources.Select(r => new NamedCapacityResource(r.SlotId, ["CAR"], r.Eligible, null, r.FixedBackup)).ToArray(), true, false));
+        if (WaitForStructure is not null) await WaitForStructure(ct);
+        return new(tenant, site, Guid.NewGuid(), DateTimeOffset.UtcNow - StructureAge,
+            Resources.Select(r => new NamedCapacityResource(r.SlotId, ["CAR"], r.Eligible, null, r.FixedBackup)).ToArray(), true, false);
     }
     public Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct)
     {
