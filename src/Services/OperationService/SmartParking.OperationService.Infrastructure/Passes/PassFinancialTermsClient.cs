@@ -101,7 +101,7 @@ public sealed class PassFinancialTermsClient(
 
     private string CreateServiceToken(string permission)
     {
-        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled") || client.BaseAddress is null ||
+        if (client.BaseAddress is null ||
             client.BaseAddress.Scheme != Uri.UriSchemeHttps && !configuration.GetValue<bool>("ReservationIntegration:AllowHttp"))
             throw Unavailable();
 

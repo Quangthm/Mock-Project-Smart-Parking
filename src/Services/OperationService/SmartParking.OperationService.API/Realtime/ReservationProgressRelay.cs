@@ -15,6 +15,10 @@ public sealed class ReservationProgressRelay(IHubContext<ReservationProgressHub>
         hub.Clients.Group(ReservationProgressHub.Group(accountId, progress.RequestId))
             .SendAsync("ReservationProgress", progress, ct);
 
+    public Task DeliverCancellationAsync(Guid accountId, CancellationStatusView status, CancellationToken ct) =>
+        hub.Clients.Group(ReservationProgressHub.Group(accountId, status.CancellationRequestId))
+            .SendAsync("ReservationCancellationProgress", status, ct);
+
     public async Task PaymentSucceededAsync(Guid accountId, ReservationPaymentSucceededNotification payment, CancellationToken ct)
     {
         logger.LogInformation("ReservationPaymentSucceeded SignalR send attempted. EventId {EventId}, ReservationId {ReservationId}, PaymentOrderId {PaymentOrderId}",

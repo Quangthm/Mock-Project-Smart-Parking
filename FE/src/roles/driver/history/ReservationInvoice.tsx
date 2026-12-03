@@ -3,7 +3,11 @@ import { Modal } from "../../../components/ui/Modal"
 import { paymentApi } from "../../../lib/paymentApi"
 import { getSessionGeneration } from "../../../lib/authApi"
 
-export function ReservationInvoice({ sessionId, orderId }: { sessionId?: string | null; orderId?: string | null }) {
+export function ReservationInvoice({ sessionId, orderId, title = "Reservation invoice" }: {
+  sessionId?: string | null
+  orderId?: string | null
+  title?: string
+}) {
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
@@ -48,14 +52,14 @@ export function ReservationInvoice({ sessionId, orderId }: { sessionId?: string 
     <button type="button" className="parking-history-details" aria-haspopup="dialog" onClick={() => void viewInvoice()}>
       View Invoice
     </button>
-    {open && <Modal title="Reservation invoice" className="reservation-history-modal" onClose={closeInvoice}>
+    {open && <Modal title={title} className="reservation-history-modal" onClose={closeInvoice}>
       {busy && <p role="status">Loading invoice…</p>}
       {error && <div className="reservation-history-error">
         <p role="alert">{error}</p>
         <button type="button" className="btn-outline" onClick={() => void viewInvoice()}>Try again</button>
       </div>}
       {pdfUrl && <>
-        <iframe className="reservation-invoice-preview" title="Reservation invoice PDF" src={pdfUrl} />
+        <iframe className="reservation-invoice-preview" title={`${title} PDF`} src={pdfUrl} />
         <a className="btn-outline" href={pdfUrl} download="SmartParking-invoice.pdf">Download PDF</a>
       </>}
     </Modal>}

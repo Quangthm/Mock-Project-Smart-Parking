@@ -55,7 +55,6 @@ public sealed class OccupancyOutboxWorker(
     {
         using var scope = scopeFactory.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<IOccupancyOutboxStore>();
-        var publisher = scope.ServiceProvider.GetRequiredService<IOutboxEventPublisher>();
         var broadcaster = scope.ServiceProvider.GetService<IRealtimeLayoutBroadcaster>();
 
         // Claim is a single short statement; no DB transaction/lock spans the network calls below.
@@ -65,10 +64,6 @@ public sealed class OccupancyOutboxWorker(
         var publishedIds = new List<Guid>(batch.Count);
         foreach (var message in batch)
         {
-            // A publisher failure propagates and leaves the message unconfirmed; the lease
-            // expires so the row becomes claimable again for retry (at-least-once delivery).
-            // SnapshotRequired is a UI invalidation, not a Facility occupancy delta.
-            if (message.EventType != "SnapshotRequired") await publisher.PublishAsync(message, stoppingToken);
             if (broadcaster is not null)
             {
                 try

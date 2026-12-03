@@ -135,7 +135,7 @@ public sealed class PassPlanAdapterTests
         await using var db = CreateInMemoryDb();
         var repo = new PassPlanRepository(db);
         var identity = System.Reflection.DispatchProxy.Create<IOwnerIdentityClient, DelegateOwnerIdentityProxy>();
-        ((DelegateOwnerIdentityProxy)identity).GetOwnerScopeAsyncFunc = (_, _) =>
+        ((DelegateOwnerIdentityProxy)identity).GetOwnerScopeAsyncFunc = _ =>
             Task.FromResult(new OwnerIdentityScope(UserId, [TenantId]));
 
         using var transport = new PassPlanStubHttpMessageHandler(req =>
@@ -225,7 +225,7 @@ public sealed class PassPlanAdapterTests
 
         var repo = new PassPlanRepository(db);
         var identity = System.Reflection.DispatchProxy.Create<IOwnerIdentityClient, DelegateOwnerIdentityProxy>();
-        ((DelegateOwnerIdentityProxy)identity).GetOwnerScopeAsyncFunc = (_, _) =>
+        ((DelegateOwnerIdentityProxy)identity).GetOwnerScopeAsyncFunc = _ =>
             Task.FromResult(new OwnerIdentityScope(UserId, [TenantId]));
 
         using var transport = new PassPlanStubHttpMessageHandler(_ => JsonResponse(HttpStatusCode.OK, "not-valid-json"));
@@ -276,7 +276,7 @@ public sealed class PassPlanAdapterTests
         await using var db = CreateInMemoryDb();
         var repo = new PassPlanRepository(db);
         var identity = System.Reflection.DispatchProxy.Create<IOwnerIdentityClient, DelegateOwnerIdentityProxy>();
-        ((DelegateOwnerIdentityProxy)identity).GetOwnerScopeAsyncFunc = (_, _) =>
+        ((DelegateOwnerIdentityProxy)identity).GetOwnerScopeAsyncFunc = _ =>
             throw new ReservationGateException(401, "UNAUTHENTICATED", "Missing session.");
 
         using var transport = new PassPlanStubHttpMessageHandler(_ => JsonResponse(HttpStatusCode.OK, "{}"));

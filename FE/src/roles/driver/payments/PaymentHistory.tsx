@@ -13,7 +13,7 @@ export function PaymentHistory() {
 }
 
 const issuedDate = new Intl.DateTimeFormat("en-VN", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" })
-const invoiceColumns = "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1fr)_8.5rem]"
+const invoiceColumns = "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,0.85fr)_repeat(2,minmax(8.5rem,1fr))] lg:gap-x-5"
 const emptyFilters = { status: "", fromDate: "", toDate: "", pageNumber: 1 }
 
 function InvoiceHistory() {
@@ -100,27 +100,30 @@ function InvoiceHistory() {
           <p role="status" className="font-semibold">{hasFilters ? "No invoices match these filters." : "No invoices yet."}</p>
         </div> : <>
           <div aria-hidden="true" className={`hidden gap-4 border-b border-[var(--border)] px-6 py-3 text-sm font-medium text-[var(--muted)] lg:grid ${invoiceColumns}`}>
-            <span>Parking invoice</span><span>Issued</span><span>Status</span><span className="text-right">Amount</span><span className="text-right">Receipt</span>
+            <span>Parking invoice</span><span>Issued</span><span>Status</span><span className="text-center">Amount</span><span className="text-center">Receipt</span>
           </div>
           <ul className="divide-y divide-[var(--border)]">
             {result.items.map(invoice => {
               const { invoiceIdentity, financialStatus, financialSummary, parkingSessionReference } = invoice
               const statusTone = financialStatus.status === "PAID" ? "text-[var(--badge-success-fg)]" :
                 financialStatus.status === "PENDING" ? "text-[var(--badge-warning-fg)]" : "text-[var(--muted)]"
-              return <li key={invoiceIdentity.invoiceId} className={`grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-4 sm:px-6 lg:gap-x-4 ${invoiceColumns}`}>
+              return <li key={invoiceIdentity.invoiceId} className={`grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-4 sm:px-6 ${invoiceColumns}`}>
                 <div className="col-span-2 min-w-0 space-y-1 wrap-anywhere lg:col-span-1">
                   <p className="font-semibold">{parkingSessionReference.siteName}</p>
+                  {parkingSessionReference.referenceType === "MONTHLY_PASS" && (
+                    <p className="text-sm font-semibold text-[var(--primary)]">Monthly Pass</p>
+                  )}
                   <p className="text-sm text-[var(--muted)]">{invoiceIdentity.invoiceNumber} · {parkingSessionReference.plateNumber}</p>
                 </div>
                 <time className="text-sm tabular-nums text-[var(--muted)]" dateTime={invoiceIdentity.issuedAt}>{issuedDate.format(new Date(invoiceIdentity.issuedAt))}</time>
                 <p className={`justify-self-end text-sm font-semibold lg:justify-self-start ${statusTone}`}>{formatStatus(financialStatus.status)}</p>
-                <div className="min-w-0 wrap-anywhere tabular-nums lg:text-right">
+                <div className="min-w-0 wrap-anywhere text-center tabular-nums">
                   <p className="font-semibold">{financialSummary.finalTotalAmount.toLocaleString("en-VN")} <span className="text-xs font-medium text-[var(--muted)]">{financialSummary.currency}</span></p>
                   {financialSummary.surplusRefund > 0 && <p className="text-xs text-[var(--muted)]">Refund {financialSummary.surplusRefund.toLocaleString("en-VN")} {financialSummary.currency}</p>}
                 </div>
-                <div className="min-w-0 justify-self-end">
-                  {financialStatus.status === "PAID" && financialStatus.isSettled && <button type="button" className="btn-outline min-h-11 gap-2 px-3 text-sm" aria-label={`Download PDF for invoice ${invoiceIdentity.invoiceNumber}`} disabled={downloading !== null} onClick={() => void savePdf(invoice)}>
-                    <UntitledIcon name="file" size={16} />
+                <div className="min-w-0 justify-self-center">
+                  {financialStatus.status === "PAID" && financialStatus.isSettled && <button type="button" className="btn-outline min-h-11 gap-1.5! px-2.5! py-1! text-xs! leading-tight! whitespace-nowrap!" aria-label={`Download PDF for invoice ${invoiceIdentity.invoiceNumber}`} disabled={downloading !== null} onClick={() => void savePdf(invoice)}>
+                    <UntitledIcon name="file" size={14} className="shrink-0" />
                     {downloading === invoiceIdentity.invoiceId ? "Downloading…" : "Download PDF"}
                   </button>}
                 </div>

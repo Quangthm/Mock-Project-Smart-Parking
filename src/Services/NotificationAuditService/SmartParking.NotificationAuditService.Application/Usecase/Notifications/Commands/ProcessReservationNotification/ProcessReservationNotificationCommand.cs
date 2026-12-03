@@ -7,11 +7,20 @@ public record ProcessReservationNotificationCommand : IRequest<NotificationDeliv
 {
     public Guid EventId { get; init; }
     public Guid ReservationId { get; init; }
-    public Guid DriverId { get; init; }
+    public Guid? AccountId { get; init; }
+    public Guid? UserId { get; init; }
+    public Guid TenantId { get; init; }
     public Guid SiteId { get; init; }
     public string SiteName { get; init; } = string.Empty;
     public string SlotCode { get; init; } = string.Empty;
     public DateTimeOffset StartTime { get; init; }
     public DateTimeOffset EndTime { get; init; }
     public DateTimeOffset OccurredAt { get; init; }
+
+    // Backward-compatibility alias for existing unit tests
+    public Guid DriverId
+    {
+        get => UserId ?? AccountId ?? Guid.Empty;
+        init => UserId = value;
+    }
 }

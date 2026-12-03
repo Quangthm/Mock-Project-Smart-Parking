@@ -18,7 +18,7 @@ public sealed class AuthorizationScopeStore(AppDbContext db) : IAuthorizationSco
         var accountIds = accounts.Select(a => a.Id!.Value).ToArray();
         var grants = await db.OperatorGrants.AsNoTracking().Where(g => accountIds.Contains(g.AccountId)).ToArrayAsync(ct);
         return accounts.Select(a => new AccountMembership(a.Id!.Value, a.UserId, a.RoleCode, a.Status,
-            a.DeletedOn, a.TenantId, a.SiteId, a.Permissions,
-            grants.SingleOrDefault(g => g.AccountId == a.Id)?.Permissions)).ToArray();
+            a.DeletedOn, a.TenantId, a.SiteId,
+            grants.Any(g => g.AccountId == a.Id), a.AdminDisabledAt)).ToArray();
     }
 }

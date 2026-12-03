@@ -177,7 +177,7 @@ public sealed class OwnerRegistrationTests
                 if (result.IsSuccess)
                 {
                     Assert.Equal("owner", result.Session!.User!.Role);
-                    Assert.Equal("owner", (await new global::UserService.Application.Usecase.Session.GetCurrentUserQueryHandler(new UnitOfWork(db, new UserRepository(db)))
+                    Assert.Equal("owner", (await new global::UserService.Application.Usecase.Session.GetCurrentUserQueryHandler(new UnitOfWork(db, new UserRepository(db)), clock)
                         .Handle(new(r.OwnerId), default))!.Role);
                 }
             }

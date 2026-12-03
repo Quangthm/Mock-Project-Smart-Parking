@@ -53,23 +53,22 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             {
                 siteId = mode == "scope" ? Guid.NewGuid() : s.GetProperty("siteId").GetGuid(),
                 tenantId = mode == "tenant" ? Guid.Empty : ProtectionTenant, configurationVersion = ParkingSearchHttpTests.FirstVersion,
-                complete = mode is not (null or "partial" or "coverage") &&
+                registeredMembershipComplete = mode is not (null or "partial" or "coverage") &&
                     (day.ValueKind == JsonValueKind.Null || day.GetDateTimeOffset() < clock.Now.AddDays(1)),
                 slots = slots.Select(id => new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
-                    physicalState = mode == "contradiction" ? "UNKNOWN" : id == OccupiedSlot ? "OCCUPIED" : "AVAILABLE", outcome = "ELIGIBLE", slotUpdatedAt = clock.Now })
+                    eligible = mode == "contradiction" ? (object)"invalid" : true, fixedBackup = false })
             });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data = new
                 { items, at = query.GetProperty("at"), startAt = day, endAt = query.GetProperty("endAt"),
                   asOf = mode == "stale" ? clock.Now.AddMinutes(-2) : clock.Now - CandidateAge } }) };
         }
-        Assert.Null(request.Headers.Authorization);
         Assert.False(request.Headers.Contains("X-Account-Id"));
         object data;
         if (request.RequestUri!.Host == "facility.invalid")
         {
             Assert.Equal("/api/public/parking-sites", request.RequestUri.AbsolutePath);
             Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.False(request.Headers.Contains("X-Discovery-Service-Key"));
+            Assert.Null(request.Headers.Authorization);
             var first = !request.RequestUri.Query.Contains("cursor=");
             var stamp = StaleFacility ? clock.Now.AddHours(-1) : Future ? clock.Now.AddMinutes(1) : clock.Now;
             object row = new { siteId = first ? ParkingSearchHttpTests.Far : ParkingSearchHttpTests.Near, name = first ? FarName : NearName, address = "Synthetic", latitude = first ? FarLatitude : 10.123456m,
@@ -93,8 +92,12 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             Assert.Equal("payment.invalid", request.RequestUri.Host);
             Assert.Equal("/internal/discovery/prices:read", request.RequestUri.AbsolutePath);
             Assert.Equal(HttpMethod.Post, request.Method);
-            Assert.Equal(SearchTestHost.Secret, Assert.Single(request.Headers.GetValues("X-Discovery-Service-Key")));
+            var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(request.Headers.Authorization!.Parameter);
+            Assert.Contains("SmartParking.PaymentService", jwt.Audiences);
+            Assert.Contains(jwt.Claims, c => c.Type == "permission" && c.Value == "discovery:prices:read");
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.All(body.GetProperty("sites").EnumerateArray(), site =>
+                Assert.Equal(ProtectionTenant, site.GetProperty("tenantId").GetGuid()));
             Assert.False(body.TryGetProperty("lat", out _));
             Assert.False(body.TryGetProperty("tenantId", out _));
             Assert.False(body.TryGetProperty("accountId", out _));
@@ -109,7 +112,7 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             var interval = body.GetProperty("startAt").ValueKind != JsonValueKind.Null;
             if (AdvanceAtPrices != TimeSpan.Zero) clock.Now += AdvanceAtPrices;
             var stamp = StalePrice ? clock.Now.AddMinutes(-10) : clock.Now;
-            var rows = body.GetProperty("siteIds").EnumerateArray().Select(id => new { siteId = id.GetGuid(),
+            var rows = body.GetProperty("sites").EnumerateArray().Select(s => s.GetProperty("siteId")).Select(id => new { siteId = id.GetGuid(),
                 price = id.GetGuid() == ParkingSearchHttpTests.Near || FarPrice.HasValue
                     ? new { kind = interval ? "estimate" : "tariff", billingUnit = interval ? "total" : "hour",
                         amountVnd = id.GetGuid() == ParkingSearchHttpTests.Near ? (interval ? 0 : NearPrice) : FarPrice!.Value,

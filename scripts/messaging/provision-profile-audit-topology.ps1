@@ -53,6 +53,6 @@ $actualQueue = Invoke-Broker 'GET' "queues/$vhost/$queue" $null
 $bindings = @(Invoke-Broker 'GET' "bindings/$vhost/e/$exchange/q/$queue" $null)
 if (!$actualExchange.durable -or $actualExchange.auto_delete -or $actualExchange.type -ne 'fanout' -or
     !$actualQueue.durable -or $actualQueue.auto_delete -or $actualQueue.exclusive -or $bindings.Count -eq 0) {
-    throw 'Durable profile audit topology verification failed. Keep outbox delivery disabled.'
+    throw 'Durable profile audit topology verification failed. Provision the required topology before starting UserService.'
 }
-Write-Output 'Durable profile audit exchange, queue and binding verified. Review broker policies before enabling outbox delivery.'
+Write-Output 'Durable profile audit exchange, queue and binding verified. Review broker policies before starting UserService.'

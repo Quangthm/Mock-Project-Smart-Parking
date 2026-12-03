@@ -7,7 +7,7 @@ import { BrandLogo, BrandWordmark } from "../../../components/brand/BrandLogo"
 import { PageHeader } from "../../../components/ui/PageHeader"
 import { PasswordVisibilityButton, PasswordVisibilityIcon } from "../../../components/forms/PasswordVisibilityIcon"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
-import { authApi, AuthApiError, type MfaLoginChallenge } from "../../../lib/authApi"
+import { authApi, AuthApiError, getSessionGeneration, type MfaLoginChallenge } from "../../../lib/authApi"
 import { TurnstileWidget, type TurnstileWidgetRef } from "../../../components/common/TurnstileWidget"
 import { resumePendingSignIn } from "../pendingRegistrationSignIn"
 import { pendingDriverKey } from "../Sign Up/DriverOtpForm"
@@ -108,12 +108,11 @@ export function SignIn({ flow = "password" }: { flow?: "password" | "email-otp" 
         details: `User signed in as ${user.role}`,
       })
 
-      store.notifyUser(
-        user.id,
-        "LOGIN_SUCCESS",
-        "Successful login",
-        "You have successfully logged in.",
-      )
+      if (user.role !== "driver") {
+        store.notifyUser(user.id, "LOGIN_SUCCESS", "Successful login", "You have successfully logged in.")
+      } else {
+        showUiToast("Signed in successfully", `Welcome back, ${user.name}.`, "success", getSessionGeneration())
+      }
 
       sessionStorage.removeItem(pendingDriverKey)
       sessionStorage.removeItem("sp_pending_owner_registration")
@@ -123,7 +122,7 @@ export function SignIn({ flow = "password" }: { flow?: "password" | "email-otp" 
       setUser(signedInUser)
       setView(user.role)
       navigate(getUserHomePath(user), { replace: true })
-      showUiToast("Signed in", `Welcome back, ${user.name}.`)
+      if (user.role !== "driver") showUiToast("Signed in", `Welcome back, ${user.name}.`)
 
     } catch (error) {
       const isRateLimited = error instanceof AuthApiError && error.status === 429
@@ -144,11 +143,17 @@ export function SignIn({ flow = "password" }: { flow?: "password" | "email-otp" 
         setError(recoveryError instanceof Error ? recoveryError.message : "Unable to resume registration. Please try again.")
         return
       }
-      const msg = error instanceof AuthApiError && error.code === "AUTH_FAILED"
+      const accessMessages: Record<string, string> = {
+        USER_DISABLED: "Your account has been disabled by an administrator. Please contact support.",
+        ACCOUNT_DISABLED: "This role account has been disabled. Please contact an administrator.",
+        ACCOUNT_LOCKED: "This account is temporarily locked. Please try again later or contact support.",
+      }
+      const accessMessage = error instanceof AuthApiError ? accessMessages[error.code ?? ""] : undefined
+      const msg = accessMessage ?? (error instanceof AuthApiError && error.code === "AUTH_FAILED"
         ? "Email or password is incorrect. New to SmartParking? Select Sign Up below."
         : error instanceof Error
           ? error.message
-          : "Sign in failed. Please try again."
+          : "Sign in failed. Please try again.")
 
       if (
         error instanceof AuthApiError &&

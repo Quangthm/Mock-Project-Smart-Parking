@@ -9,6 +9,7 @@ Thư mục này chứa các tài liệu đặc tả thiết kế chi tiết (End
 | Mã Jira | Tên Thiết kế / Khả năng | Tài liệu chi tiết | Trạng thái | Owning Service |
 | :---: | :--- | :--- | :---: | :--- |
 | `SPARK-233` / `SPARK-230` | **Owner Configures Parking Lot Policies** | [owner-parking-lot-policy-api-design.md](owner-parking-lot-policy-api-design.md) | `APPROVED` | `OperationService` |
+| `SPARK-336` / `SPARK-356` | **Driver Reservation Cancellation & Refund Tracking** | [reservation-cancellation-and-refund-api-design.md](reservation-cancellation-and-refund-api-design.md) | `DRAFT` | `OperationService` & `PaymentService` |
 
 ---
 

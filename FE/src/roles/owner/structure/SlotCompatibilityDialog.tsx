@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react"
 import { Modal } from "../../../components/ui/Modal"
 import { RoundedSelect } from "../../../components/ui/RoundedSelect"
-import { parkingApi, type Slot } from "../../../lib/parkingApi"
+import { parkingApi, type Slot, type Unit } from "../../../lib/parkingApi"
 import {
   MAX_SLOT_CATEGORIES,
   VEHICLE_CATEGORIES,
@@ -18,30 +18,49 @@ function storedCategories(slot: Slot): string[] {
   return primary ? [primary] : []
 }
 
+function unitOptionLabel(unit: Unit, unitById: ReadonlyMap<string, Unit>): string {
+  const base = unit.type ? `${unit.type}: ${unit.name}` : unit.name
+  const parent = unit.parentId ? unitById.get(unit.parentId) : undefined
+  return parent ? `${base} (${parent.name})` : base
+}
+
 export function SlotCompatibilityDialog({
   siteId,
   slot,
+  units = [],
   onClose,
   onChanged,
 }: {
   siteId: string
   slot: Slot
+  units?: Unit[]
   onClose: () => void
   onChanged: () => void
 }) {
   const initialCategories = useMemo(() => storedCategories(slot), [slot])
+  const initialPrimary =
+    slot.primaryVehicleType ?? (initialCategories.length === 1 ? initialCategories[0] : slot.vehicleType ?? "")
+  const [selectedUnitId, setSelectedUnitId] = useState(slot.unitId)
   const [categories, setCategories] = useState<string[]>(initialCategories)
-  const [primary, setPrimary] = useState(
-    slot.primaryVehicleType ?? (initialCategories.length === 1 ? initialCategories[0] : slot.vehicleType ?? ""),
-  )
+  const [primary, setPrimary] = useState(initialPrimary)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [categoryError, setCategoryError] = useState("")
 
+  const unitById = useMemo(() => new Map(units.map((unit) => [unit.id, unit])), [units])
   const resolution = resolveSlotPrimary(categories, primary || null)
   const blocked =
     slot.isPhysicallyOccupied ||
     Boolean(slot.reservationState && slot.reservationState !== "NONE")
+
+  const unitChanged = Boolean(selectedUnitId) && selectedUnitId !== slot.unitId
+  const compatibilityChanged = useMemo(() => {
+    const sortedNext = [...categories].sort()
+    const sortedInitial = [...initialCategories].sort()
+    if (sortedNext.length !== sortedInitial.length) return true
+    if (sortedNext.some((cat, index) => cat !== sortedInitial[index])) return true
+    return (resolution.primary ?? "") !== initialPrimary
+  }, [categories, initialCategories, resolution.primary, initialPrimary])
 
   function toggle(category: string) {
     const next = toggleSlotCategory(categories, category)
@@ -60,13 +79,23 @@ export function SlotCompatibilityDialog({
     setBusy(true)
     setError(null)
     try {
-      await parkingApi.edit(siteId, {
-        action: "configureSlot",
-        resourceId: slot.id,
-        slotType: slot.type,
-        vehicleTypes: categories,
-        primaryVehicleType: resolution.primary,
-      })
+      if (unitChanged) {
+        await parkingApi.edit(siteId, {
+          action: "moveSlot",
+          resourceId: slot.id,
+          unitId: selectedUnitId,
+          code: slot.code,
+        })
+      }
+      if (compatibilityChanged || !unitChanged) {
+        await parkingApi.edit(siteId, {
+          action: "configureSlot",
+          resourceId: slot.id,
+          slotType: slot.type,
+          vehicleTypes: categories,
+          primaryVehicleType: resolution.primary,
+        })
+      }
       setBusy(false)
       onChanged()
       onClose()
@@ -85,6 +114,27 @@ export function SlotCompatibilityDialog({
             in: a dual-category slot still supplies one allocatable space, never two.
           </p>
         </div>
+
+        {units.length > 0 && (
+          <label className={labelClass}>
+            <span>Unit (Floor / Zone / Block)</span>
+            <RoundedSelect
+              className="w-full"
+              value={selectedUnitId}
+              onChange={(event) => setSelectedUnitId(event.target.value)}
+              disabled={busy || blocked}
+            >
+              {!units.some((unit) => unit.id === selectedUnitId) && selectedUnitId && (
+                <option value={selectedUnitId}>{`Unit ${selectedUnitId.slice(0, 8)}`}</option>
+              )}
+              {units.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unitOptionLabel(unit, unitById)}
+                </option>
+              ))}
+            </RoundedSelect>
+          </label>
+        )}
 
         <fieldset className="space-y-2" disabled={busy}>
           <legend className="text-xs font-medium text-[var(--muted)]">Vehicle categories (1–{MAX_SLOT_CATEGORIES})</legend>

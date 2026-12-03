@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { useApp } from "../../context/AppContext"
+import { getSessionGeneration, subscribeAuthSession } from "../../lib/authApi"
 import { store } from "../../lib/store"
 import { uiToastEvent, type UiToastDetail } from "../../lib/uiToast"
 
@@ -11,16 +12,27 @@ export function AppToastHost() {
   const [queue, setQueue] = useState<Toast[]>([])
   const nextId = useRef(0)
   const knownIds = useRef(new Set<string>())
-  const active = queue[0]
+  const generation = useSyncExternalStore(subscribeAuthSession, getSessionGeneration)
+  const active = queue.find((item) => item.sessionGeneration == null || item.sessionGeneration === generation)
+
+  useEffect(() => {
+    setQueue((current) => current.filter((item) => item.sessionGeneration == null || item.sessionGeneration === generation))
+  }, [generation])
 
   const enqueue = useCallback((detail: UiToastDetail) => {
+    const generation = getSessionGeneration()
+    if (detail.sessionGeneration != null && detail.sessionGeneration !== generation) return
     const toast = { ...detail, id: ++nextId.current }
-    setQueue(current => {
+    setQueue(queue => {
+      const current = queue.filter((item) => item.sessionGeneration == null || item.sessionGeneration === generation)
       if (detail.title === "Signed out" || detail.title === "Session expired") {
         return [toast]
       }
       if (current.some(item => item.title === detail.title && item.message === detail.message)) return current
-      const kept = current.length < 4 ? current : [current[0], ...current.slice(-2)]
+      if (detail.sessionGeneration != null) return [...current, toast]
+      // Keep the playing toast and scoped notices in order while bounding unrelated queued messages.
+      const recent = current.filter((item, index) => index > 0 && item.sessionGeneration == null).slice(-2)
+      const kept = current.filter((item, index) => index === 0 || item.sessionGeneration != null || recent.includes(item))
       return [...kept, toast]
     })
   }, [])

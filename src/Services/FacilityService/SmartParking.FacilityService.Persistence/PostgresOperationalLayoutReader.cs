@@ -2,6 +2,8 @@ using System.Data;
 using System.Text.Json;
 using Npgsql;
 using SmartParking.FacilityService.Application;
+using SmartParking.FacilityService.Application.Availability;
+using SmartParking.FacilityService.Application.Common.Helpers;
 using SmartParking.FacilityService.Domain;
 
 namespace SmartParking.FacilityService.Persistence;
@@ -29,9 +31,10 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, ISt
         await using var db = await source.OpenConnectionAsync(ct);
         await using var tx = await db.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
 
-        Guid siteKey; Guid siteTenantId; string siteCode; string siteName;
+        Guid siteKey; Guid siteTenantId; string siteCode; string siteName; string siteStatus;
+        string? lotType; string? modelFileName; DateTimeOffset structuralObservedAt;
         await using (var cmd = Command(db, tx, """
-            SELECT s.id, s.tenant_id, s.site_code, s.name
+            SELECT s.id, s.tenant_id, s.site_code, s.name, s.status, s.lot_type, s.model_file_name, statement_timestamp()
             FROM parking_sites s
             JOIN tenants t ON t.id = s.tenant_id
             WHERE s.id = $1
@@ -49,6 +52,27 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, ISt
             siteTenantId = r.GetGuid(1);
             siteCode = r.GetString(2);
             siteName = r.GetString(3);
+            siteStatus = r.GetString(4);
+            lotType = r.IsDBNull(5) ? null : r.GetString(5);
+            modelFileName = r.IsDBNull(6) ? null : r.GetString(6);
+            structuralObservedAt = AsUtc(r.GetFieldValue<DateTimeOffset>(7).UtcDateTime);
+        }
+
+        Guid? configurationVersion = null;
+        await using (var cmd = Command(db, tx, "SELECT to_regclass('facility_discovery_publications') IS NOT NULL"))
+        {
+            var hasPublicationsTable = (bool)(await cmd.ExecuteScalarAsync(ct))!;
+            if (hasPublicationsTable)
+            {
+                await using var cfgCmd = Command(db, tx, """
+                    SELECT configuration_version
+                    FROM facility_discovery_publications
+                    WHERE site_id=$1 AND tenant_id=$2
+                    """, siteId, siteTenantId);
+                var scalar = await cfgCmd.ExecuteScalarAsync(ct);
+                if (scalar is Guid cfg)
+                    configurationVersion = cfg;
+            }
         }
 
         var units = new List<UnitRow>();
@@ -101,12 +125,101 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, ISt
             motorcycleCapacityRows = r.GetInt32(1);
         }
 
+        // Live maintenance windows for this site, read in the same RepeatableRead snapshot.
+        var windows = new List<MaintenanceWindow>();
+        await using (var cmd = Command(db, tx, """
+            SELECT id, tenant_id, site_id, unit_id, slot_id, lower(service_window), upper(service_window),
+                   reason, created_by, created_at, cancelled_at, enforcement_state, enforcement_ref, acknowledged_at
+            FROM structure_maintenance_windows
+            WHERE site_id=$1 AND tenant_id=$2 AND cancelled_at IS NULL
+            ORDER BY lower(service_window)
+            """, siteId, siteTenantId))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct))
+                windows.Add(new MaintenanceWindow(
+                    r.GetGuid(0), r.GetGuid(1), r.GetGuid(2),
+                    r.IsDBNull(3) ? null : r.GetGuid(3),
+                    r.IsDBNull(4) ? null : r.GetGuid(4),
+                    AsUtc(r.GetDateTime(5)).UtcDateTime,
+                    AsUtc(r.GetDateTime(6)).UtcDateTime,
+                    r.GetString(7),
+                    r.GetGuid(8),
+                    AsUtc(r.GetDateTime(9)).UtcDateTime,
+                    r.IsDBNull(10) ? null : AsUtc(r.GetDateTime(10)).UtcDateTime,
+                    r.GetString(11),
+                    r.IsDBNull(12) ? null : r.GetGuid(12),
+                    r.IsDBNull(13) ? null : AsUtc(r.GetDateTime(13)).UtcDateTime));
+
+        var compatibilitiesBySlot = new Dictionary<Guid, HashSet<string>>();
+        await using (var cmd = Command(db, tx, """
+            SELECT slot_id, vehicle_type
+            FROM slot_compatibilities
+            WHERE site_id=$1 AND tenant_id=$2
+            """, siteId, siteTenantId))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            while (await r.ReadAsync(ct))
+            {
+                var slotId = r.GetGuid(0);
+                var compatType = r.GetString(1);
+                if (!compatibilitiesBySlot.TryGetValue(slotId, out var set))
+                {
+                    set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    compatibilitiesBySlot[slotId] = set;
+                }
+                set.Add(compatType);
+            }
+        }
+
+        // Live emergency restrictions in the same RepeatableRead snapshot. They hide capacity
+        // immediately, regardless of whether Operations reconciliation has completed.
+        var restrictions = new List<EmergencyRestriction>();
+        await using (var cmd = Command(db, tx, """
+            SELECT id, tenant_id, site_id, mode, scope, unit_id, slot_id, affected_slot_ids,
+                   reason, effective_from, effective_until, created_by, created_at, released_at, released_by
+            FROM structure_emergency_restrictions
+            WHERE site_id=$1 AND tenant_id=$2 AND released_at IS NULL
+              AND (effective_until IS NULL OR effective_until > now())
+            ORDER BY created_at
+            """, siteId, siteTenantId))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct))
+                restrictions.Add(new EmergencyRestriction(
+                    r.GetGuid(0), r.GetGuid(1), r.GetGuid(2),
+                    r.GetString(3), r.GetString(4),
+                    r.IsDBNull(5) ? null : r.GetGuid(5),
+                    r.IsDBNull(6) ? null : r.GetGuid(6),
+                    JsonSerializer.Deserialize<List<Guid>>(r.GetString(7)) ?? [],
+                    r.GetString(8),
+                    AsUtc(r.GetDateTime(9)),
+                    r.IsDBNull(10) ? null : AsUtc(r.GetDateTime(10)),
+                    r.GetGuid(11),
+                    AsUtc(r.GetDateTime(12)),
+                    r.IsDBNull(13) ? null : AsUtc(r.GetDateTime(13)),
+                    r.IsDBNull(14) ? null : r.GetGuid(14)));
+
         await tx.CommitAsync(ct);
         await db.CloseAsync();
 
         var snapshot = await commitments.ReadSnapshotAsync(siteTenantId, siteId, ct);
         var occupiedSlots = snapshot.OccupiedSlots?.ToHashSet()
             ?? throw new StructureException("DEPENDENCY_UNAVAILABLE", "Operations occupation is unavailable.");
+
+        // Zero windows keeps ServiceAvailability null so the v1.2.0 wire shape is untouched.
+        var overlay = windows.Count == 0
+            ? null
+            : new OperationalMaintenanceOverlay(
+                windows,
+                siteStatus,
+                DateTime.UtcNow,
+                unitById.ToDictionary(pair => pair.Key, pair => pair.Value.ParentId));
+
+        var restrictionOverlay = restrictions.Count == 0
+            ? null
+            : new OperationalRestrictionOverlay(
+                restrictions,
+                DateTime.UtcNow,
+                unitById.ToDictionary(pair => pair.Key, pair => pair.Value.ParentId));
 
         var floors = units
             .Where(unit => unit.Type == UnitType.FLOOR)
@@ -116,7 +229,12 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, ISt
             .ToArray();
 
         var projected = rows
-            .Select(row => new ProjectedSlot(row.UnitId, Project(row, unitById, occupiedSlots.Contains(row.Id))))
+            .Select(row =>
+            {
+                var dto = Project(row, unitById, occupiedSlots.Contains(row.Id));
+                var maintained = overlay?.Apply(dto, row.UnitId) ?? dto;
+                return new ProjectedSlot(row.UnitId, restrictionOverlay?.Apply(maintained, row.UnitId) ?? maintained);
+            })
             .ToArray();
 
         // Post-mask counts are computed over the full unfiltered row set. The filtered slots[]
@@ -173,6 +291,22 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, ISt
             filtered = filtered.Where(slot => string.Equals(slot.FloorCode, floor, StringComparison.OrdinalIgnoreCase));
         }
 
+        var filteredSlots = filtered.ToArray();
+        var structuralSnapshot = BuildStructuralSnapshot(
+            siteTenantId,
+            siteKey,
+            configurationVersion,
+            modelFileName,
+            lotType,
+            structuralObservedAt,
+            siteStatus,
+            rows,
+            projected,
+            filteredSlots,
+            compatibilitiesBySlot,
+            overlay,
+            restrictionOverlay);
+
         return new OperationalLayoutReadResult(
             new OperationalLayoutProjectionDto(
                 siteKey,
@@ -194,9 +328,62 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, ISt
                         Math.Max(0, motorcycleMaxCapacity - motorcycleOccupied)),
                     zoneCapacities),
                 floors,
-                filtered.ToArray()),
+                filteredSlots,
+                ServiceAvailability: overlay?.ServiceAvailability,
+                StructuralSnapshot: structuralSnapshot),
             maskedReservedCount,
             maskedZoneReservedCounts);
+    }
+
+    private static OperationalLayoutStructuralSnapshot BuildStructuralSnapshot(
+        Guid tenantId,
+        Guid siteId,
+        Guid? configurationVersion,
+        string? modelFileName,
+        string? lotType,
+        DateTimeOffset structuralObservedAt,
+        string siteStatus,
+        IReadOnlyList<SlotRow> rawRows,
+        IReadOnlyList<ProjectedSlot> projected,
+        IReadOnlyList<SlotVisualStateDto> filteredSlots,
+        IReadOnlyDictionary<Guid, HashSet<string>> compatibilitiesBySlot,
+        OperationalMaintenanceOverlay? overlay,
+        OperationalRestrictionOverlay? restrictionOverlay)
+    {
+        var rowById = rawRows.ToDictionary(static row => row.Id);
+        var visibleSlotIds = filteredSlots.Select(static slot => slot.SlotId).ToHashSet();
+        var facts = new OperationalLayoutStructuralSlotFact[projected.Count];
+
+        for (var i = 0; i < projected.Count; i++)
+        {
+            var item = projected[i];
+            var slot = item.Dto;
+            var raw = rowById[slot.SlotId];
+            var isBlocked = (overlay?.IsBlocked(slot.SlotId, item.UnitId) ?? false) ||
+                (restrictionOverlay?.IsBlocked(slot.SlotId, item.UnitId) ?? false);
+            compatibilitiesBySlot.TryGetValue(slot.SlotId, out var compatibleTypes);
+
+            facts[i] = new OperationalLayoutStructuralSlotFact(
+                slot.SlotId,
+                slot.SlotCode,
+                raw.Coordinates3D,
+                raw.VehicleType,
+                slot.PhysicalState,
+                slot.ReservationState,
+                isBlocked,
+                visibleSlotIds.Contains(slot.SlotId),
+                compatibleTypes);
+        }
+
+        return OperationalLayoutStructuralSnapshotBuilder.Build(
+            tenantId,
+            siteId,
+            configurationVersion,
+            modelFileName,
+            lotType,
+            structuralObservedAt,
+            siteStatus,
+            facts);
     }
 
     private static SlotVisualStateDto Project(SlotRow row, IReadOnlyDictionary<Guid, UnitRow> units, bool occupied)

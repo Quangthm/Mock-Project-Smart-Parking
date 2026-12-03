@@ -42,6 +42,8 @@ import { BootstrapPassword } from "./roles/authentications/BootstrapPassword"
 import { PaymentResultPage } from "./roles/driver/payments/PaymentResultPage"
 
 import { DriverDashboard } from "./roles/driver/dashboard/DriverDashboard"
+import { FindParking } from "./roles/driver/parking/FindParking"
+import type { BookingEntryIntent, GuestBookingIntent } from "./roles/driver/booking/bookingEntry"
 
 import { OwnerDashboard } from "./roles/owner/dashboard/OwnerDashboard"
 
@@ -74,18 +76,39 @@ const ParkingDemo3D = lazy(() => import("./components/parking-demo/ParkingDemo3D
 function AppContent() {
   const { view, user, authReady, authError, accentColor, setView } = useApp()
   const [guestQuestion, setGuestQuestion] = useState<string>()
+  const [guestBooking, setGuestBooking] = useState<GuestBookingIntent>()
   useEffect(() => {
-    if (user && user.role !== "driver") setGuestQuestion(undefined)
-    if (user?.role === "driver") return () => setGuestQuestion(undefined)
+    if (user && user.role !== "driver") {
+      setGuestQuestion(undefined)
+      setGuestBooking(undefined)
+    }
+    if (user?.role === "driver") return () => {
+      setGuestQuestion(undefined)
+      setGuestBooking(undefined)
+    }
   }, [user?.id, user?.role])
   useEffect(() => {
-    if (view === "landing") setGuestQuestion(undefined)
+    if (view === "landing") {
+      setGuestQuestion(undefined)
+      setGuestBooking(undefined)
+    }
   }, [view])
 
   const location = useLocation()
 
   const navigate = useNavigate()
   const reduceMotion = useReducedMotion()
+  const isGuestMap = location.pathname === "/parking-map"
+
+  function bookFromPublicMap(intent: BookingEntryIntent) {
+    if (user && user.role !== "driver") return
+    setGuestBooking({
+      siteId: intent.siteId, vehicleType: "CAR", lotType: intent.lotType, startAt: intent.startAt, endAt: intent.endAt,
+      expiresAt: Date.now() + 15 * 60_000,
+    })
+    setView(user?.role === "driver" ? "driver" : "sign-in")
+    navigate("/")
+  }
 
   const sessionExpired = authError === "Your session has expired. Please sign in again."
   const accessRevoked = !user && view === "sign-in" && authError !== "" && !sessionExpired
@@ -136,7 +159,7 @@ function AppContent() {
     }
   }, [authReady, location.pathname, location.search, location.hash, navigate, user, view])
 
-  const isDashboard = !isEmailOtpPath && !isContractPath && (
+  const isDashboard = !isGuestMap && !isEmailOtpPath && !isContractPath && (
     (user && ["driver", "owner", "operator", "admin"].includes(view)) ||
     isOperatorPath
   )
@@ -161,7 +184,7 @@ function AppContent() {
       }}
     >
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      {!isContractPath && (usesDashboardNavbar ? <DashboardNavbar /> : <Navbar />)}
+      {!isGuestMap && !isContractPath && (usesDashboardNavbar ? <DashboardNavbar /> : <Navbar />)}
       <main id="main-content" tabIndex={-1} style={{ flex: 1 }}>
         {!authReady && (
           <div className="p-8 text-center text-sm text-[var(--muted)]">
@@ -175,7 +198,18 @@ function AppContent() {
             animate={{ opacity: 1, y: 0, transition: { duration: reduceMotion ? 0.08 : 0.2, ease: "easeOut" } }}
             exit={{ opacity: 0, y: reduceMotion ? 0 : -6, transition: { duration: reduceMotion ? 0.05 : 0.08, ease: "easeOut" } }}>
             <Routes>
-              <Route path="/" element={<LegacyView view={view} guestQuestion={guestQuestion} clearGuestQuestion={() => setGuestQuestion(undefined)} />} />
+              <Route path="/" element={<LegacyView view={view} guestQuestion={guestQuestion} clearGuestQuestion={() => setGuestQuestion(undefined)}
+                guestBooking={guestBooking} clearGuestBooking={() => setGuestBooking(undefined)} />} />
+              <Route path="/parking-map" element={
+                <div className="guest-parking-map dashboard-theme driver-theme">
+                  <FindParking guest onBook={bookFromPublicMap} bookingBusy={Boolean(user && user.role !== "driver")} />
+                  <button type="button" className="guest-parking-back btn-outline" onClick={() => {
+                    setView(user?.role ?? "landing")
+                    navigate("/")
+                  }}>Back to SmartParking</button>
+                  {user && user.role !== "driver" && <p className="guest-parking-account-note">Switch to a Driver account to book.</p>}
+                </div>
+              } />
               <Route path="/sign-in/email-otp" element={<SignIn flow="email-otp" />} />
               <Route path="/owner/contract/:applicationId" element={<OwnerContractPage />} />
               <Route path="/admin/applications/:applicationId/contract" element={<RoleRoute allowedRoles={["admin"]}><AdminContractPage /></RoleRoute>} />
@@ -209,23 +243,25 @@ function AppContent() {
         )}
         </AnimatePresence>
       </main>
-      {authReady && user && usesDashboardNavbar && view !== "driver" && (
+      {!isGuestMap && authReady && user && usesDashboardNavbar && view !== "driver" && (
         user.role === "admin" || user.role === "owner"
           ? <DriverChatbot key={`${user.id}:${user.role}`} />
           : <GuestChatbot key={user.id} role={user.role} />
       )}
-      {authReady && !user && view === "landing" && <GuestChatbot keepVisible onSignIn={question => {
+      {!isGuestMap && authReady && !user && view === "landing" && <GuestChatbot keepVisible onSignIn={question => {
         setGuestQuestion(question)
         setView("sign-in")
       }} />}
-      {!isDashboard && !isContractPath && <Footer />}
+      {!isDashboard && !isContractPath && !isGuestMap && <Footer />}
     </div>
   )
 }
 
-function LegacyView({ view, guestQuestion, clearGuestQuestion }: {
+function LegacyView({ view, guestQuestion, clearGuestQuestion, guestBooking, clearGuestBooking }: {
   view: ReturnType<typeof useApp>["view"]; guestQuestion?: string; clearGuestQuestion: () => void
+  guestBooking?: GuestBookingIntent; clearGuestBooking: () => void
 }) {
+  const { user } = useApp()
   return (
     <>
       {view === "landing" && <Landing />}
@@ -235,7 +271,8 @@ function LegacyView({ view, guestQuestion, clearGuestQuestion }: {
       {view === "sign-in" && <SignIn />}
       {view === "sign-up" && <SignUp />}
       {view === "parking-lot-setup" && <BusinessLotSetupPage />}
-      {view === "driver" && <DriverDashboard pendingQuestion={guestQuestion} onUseQuestion={clearGuestQuestion} />}
+      {view === "driver" && <DriverDashboard key={user?.id} pendingQuestion={guestQuestion} onUseQuestion={clearGuestQuestion}
+        guestBooking={guestBooking} onUseGuestBooking={clearGuestBooking} />}
       {view === "owner" && <OwnerDashboard />}
       {view === "operator" && <OperatorDashboard />}
       {view === "admin" && <AdminDashboard />}

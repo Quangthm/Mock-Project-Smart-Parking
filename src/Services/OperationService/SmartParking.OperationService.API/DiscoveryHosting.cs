@@ -10,22 +10,28 @@ namespace SmartParking.OperationService.API;
 
 public static class DiscoveryHosting
 {
-    private static Uri? Origin(string? value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
-        string.IsNullOrEmpty(uri.UserInfo) && uri.AbsolutePath == "/" && uri.Query.Length == 0 && uri.Fragment.Length == 0
-            ? uri : null;
+    private static Uri Origin(WebApplicationBuilder builder, string? value, string service, int hostPort)
+    {
+        if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 &&
+            uri.PathAndQuery == "/" && uri.Fragment.Length == 0 && (uri.Scheme == "https" ||
+            uri.Scheme == "http" && builder.Environment.IsDevelopment() &&
+            builder.Configuration.GetValue<bool>("ReservationIntegration:AllowHttp") &&
+            (uri.IsLoopback && uri.Port == hostPort || uri.Host == service && uri.Port == 8080))) return uri;
+        throw new InvalidOperationException($"Configure a trusted {service} origin.");
+    }
+
     public static void AddParkingSearch(this WebApplicationBuilder builder)
     {
         builder.Services.AddDataProtection();
         var settings = builder.Configuration.GetSection("Discovery");
-        var origins = new DiscoveryOrigins(Origin(settings["FacilityOrigin"]), Origin(settings["PaymentOrigin"]), settings["PaymentServiceKey"]);
-        var age = int.TryParse(settings["MaxAgeSeconds"], out var a) ? a : 0;
-        var skew = int.TryParse(settings["ClockSkewSeconds"], out var s) ? s : -1;
-        var enabled = bool.TryParse(settings["Enabled"], out var flag) && flag &&
-            origins.Facility is not null && origins.Payment is not null && origins.PaymentKey is { Length: >= 32 and <= 256 } key &&
-            key.All(c => c >= '!' && c <= '~') && age is > 0 and <= 3600 && skew is >= 0 and <= 60;
+        var origins = new DiscoveryOrigins(
+            Origin(builder, builder.Configuration["Services:Facility"] ?? builder.Configuration["Services:Parking"], "facility-service", 5045),
+            Origin(builder, builder.Configuration["Services:Payment"], "payment-service", 5065));
+        var age = settings.GetValue<int?>("MaxAgeSeconds") ?? (builder.Environment.IsDevelopment() ? 60 : 0);
+        var skew = settings.GetValue<int?>("ClockSkewSeconds") ?? (builder.Environment.IsDevelopment() ? 5 : -1);
+        if (age is <= 0 or > 3600 || skew is < 0 or > 60) throw new InvalidOperationException("Configure valid Discovery freshness settings.");
         builder.Services.AddSingleton(origins);
-        builder.Services.AddSingleton(new DiscoveryPolicy(enabled, TimeSpan.FromSeconds(age), TimeSpan.FromSeconds(skew)));
+        builder.Services.AddSingleton(new DiscoveryPolicy(TimeSpan.FromSeconds(age), TimeSpan.FromSeconds(skew)));
         builder.Services.AddSingleton<IDiscoveryCursors, DiscoveryCursors>();
         builder.Services.AddScoped<IDiscoveryOwners, DiscoveryOwners>();
         foreach (var name in new[] { "discovery-facility", "discovery-payment" })

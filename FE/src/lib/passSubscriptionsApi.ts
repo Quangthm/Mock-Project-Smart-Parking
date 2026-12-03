@@ -18,6 +18,7 @@ export interface PassSubscriptionSummary {
   activeAt: string | null
   expireAt: string | null
   paymentExpiresAt: string | null
+  paymentOrderId?: string | null
 }
 
 export interface PassSubscriptionStatus {

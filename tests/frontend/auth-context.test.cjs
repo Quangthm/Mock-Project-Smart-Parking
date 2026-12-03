@@ -19,8 +19,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 // Execute the real provider with deterministic hooks; these tests cover async state transitions, not DOM layout.
 function fixture() {
   const restore = deferred(), logout = deferred();
-  const slots = [], effects = [], listeners = new Map(), audit = [];
-  let cursor = 0, mounted = false, cleared = 0, logoutCalls = 0, currentId = null;
+  const slots = [], effects = [], pendingEffects = [], listeners = new Map(), audit = [];
+  let cursor = 0, mounted = false, cleared = 0, logoutCalls = 0, currentId = null, revokeHandler = null;
   const react = {
     createContext: () => ({ Provider: 'provider' }),
     useCallback: callback => callback,
@@ -33,7 +33,7 @@ function fixture() {
       const index = cursor++;
       return slots[index] ??= { current: initial };
     },
-    useEffect: effect => { if (!mounted) effects.push(effect); },
+    useEffect: effect => { if (mounted) pendingEffects.push(effect); else effects.push(effect); },
   };
   const api = {
     currentUser: () => restore.promise, logout: () => { logoutCalls++; return logout.promise; },
@@ -49,7 +49,7 @@ function fixture() {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }) };
       if (name === '../lib/authApi') return { authApi: api, authExpiredEvent: 'sp-auth-expired', getSessionGeneration: () => 0 };
-      if (name === '../lib/accessRealtime') return { watchAccessRevocation: () => () => {} };
+      if (name === '../lib/accessRealtime') return { watchAccessRevocation: handler => { revokeHandler = handler; return () => {}; } };
       if (name === '../lib/uiToast') return { showUiToast() {} };
       if (name === '../roles/authentications/Sign Up/DriverOtpForm') return { restoreDriverRegistration: () => null };
       if (name === '../lib/ownerRegistration') return { restoreOwnerRegistration: () => null };
@@ -74,6 +74,11 @@ function fixture() {
   mounted = true;
   effects.forEach(effect => effect());
   return { render, restore, logout, audit, expire: () => listeners.get('sp-auth-expired')(),
+    flush: () => { pendingEffects.splice(0).forEach(effect => effect()); },
+    revoke: reason => {
+      if (!revokeHandler) throw new Error('access revocation is not being watched');
+      revokeHandler(reason);
+    },
     get cleared() { return cleared; }, get logoutCalls() { return logoutCalls; }, get currentId() { return currentId; } };
 }
 
@@ -171,4 +176,20 @@ test('logout failure keeps the user visible and allows a retry', async () => {
   f.logout.promise = Promise.resolve();
   await f.render().signOut();
   assert.equal(f.render().user, null);
+});
+
+test('a USER_DISABLED revocation clears the session without calling the logout endpoint', async () => {
+  const f = fixture();
+  f.restore.resolve(account('disabled-user'));
+  await settle();
+  f.render();
+  f.flush();
+  f.revoke('USER_DISABLED');
+  const state = f.render();
+  assert.equal(state.user, null);
+  assert.equal(f.currentId, null);
+  assert.equal(state.view, 'sign-in');
+  assert.match(state.authError, /disabled by an administrator/);
+  assert.equal(f.cleared, 1);
+  assert.equal(f.logoutCalls, 0);
 });

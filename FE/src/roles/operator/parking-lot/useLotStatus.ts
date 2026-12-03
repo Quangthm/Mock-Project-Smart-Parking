@@ -5,15 +5,26 @@ import {
   type OperatorSlot,
   type ParkingSessionHistoryEntry,
 } from "../../../lib/operatorApi"
-import { parkingApi } from "../../../lib/parkingApi"
+import type { LayoutConnectionState, LayoutSyncOutcome } from "../../../lib/operatorLayoutLive"
+import {
+  invalidateOperatorGateResources,
+  invalidateOperatorParkingSessions,
+  reconcileOperatorLayout,
+  subscribeOperatorLayout,
+  subscribeOperatorParkingSessions,
+} from "../../../lib/operatorRealtimeResources"
 import type { LotType, SlotStatus } from "../../../lib/types"
 import {
+  formatSlotLabel,
   isLayoutStale,
   layoutAgeSeconds,
+  mapPrivateResourceToSlotAxes,
   mapSlotVisualState,
+  resolveLayoutAvailability,
   type OperationalLayoutProjection,
   type PhysicalState,
   type ReservationState,
+  type ResolvedLayoutAvailability,
   type SlotVisualState,
   type SlotVisualStateDto,
 } from "../../../lib/operationalLayout"
@@ -91,6 +102,10 @@ export interface UseLotStatusOptions {
    */
   refreshLayout?: () => Promise<OperationalLayoutProjection | null | void>
   refreshOnResume?: boolean
+  connectionState?: LayoutConnectionState
+  syncState?: LayoutSyncOutcome | "pending"
+  expectedModelAssetRevision?: string | null
+  expectedRegisteredMappingRevision?: string | null
 }
 
 export type SlotProjectionLookup = (
@@ -201,6 +216,81 @@ export function createStatusFilterPredicates(
   }
 }
 
+export function resolveOperatorSlotView(
+  slot: OperatorSlot,
+  projected?: SlotVisualStateDto,
+): SlotView {
+  const axes = resolveSlotAxes(slot, projected)
+  return { ...axes, visualState: slotVisualState(axes) }
+}
+
+export interface OperatorFreshnessEvaluation {
+  isStale: boolean
+  isSourceStale: boolean
+  isSyncFailed: boolean
+  isMalformedMetadata: boolean
+  isAgeStale: boolean
+  isHealthyIdleLive: boolean
+  staleAgeSeconds: number | null
+}
+
+export interface EvaluateOperatorFreshnessOptions {
+  connectionState?: LayoutConnectionState
+  syncState?: LayoutSyncOutcome | "pending"
+  refreshFailed?: boolean
+  now?: number
+}
+
+export function evaluateOperatorFreshness(
+  freshness: Pick<OperationalLayoutProjection, "generatedAt" | "isFresh" | "stalenessThresholdSeconds"> | null | undefined,
+  options: EvaluateOperatorFreshnessOptions = {},
+): OperatorFreshnessEvaluation {
+  const now = options.now ?? Date.now()
+  const isSyncFailed = Boolean(options.refreshFailed || options.syncState === "error" || options.syncState === "stale")
+
+  if (!freshness) {
+    return {
+      isStale: isSyncFailed,
+      isSourceStale: false,
+      isSyncFailed,
+      isMalformedMetadata: false,
+      isAgeStale: false,
+      isHealthyIdleLive: false,
+      staleAgeSeconds: null,
+    }
+  }
+
+  const threshold = freshness.stalenessThresholdSeconds
+  const isInvalidThreshold = typeof threshold !== "number" || !Number.isFinite(threshold) || threshold <= 0
+  const parsedGeneratedAt = Date.parse(freshness.generatedAt)
+  const isInvalidTimestamp = Number.isNaN(parsedGeneratedAt)
+  const isMalformedMetadata = isInvalidThreshold || isInvalidTimestamp
+
+  const isSourceStale = freshness.isFresh !== true
+  const staleAgeSeconds = isInvalidTimestamp ? null : Math.max(0, Math.round((now - parsedGeneratedAt) / 1000))
+  const isElapsedAge = !isMalformedMetadata && (now - parsedGeneratedAt > (threshold as number) * 1000)
+
+  const isHealthyIdleLive =
+    options.connectionState === "connected" &&
+    options.syncState === "synced" &&
+    freshness.isFresh === true &&
+    !isMalformedMetadata &&
+    !isSyncFailed
+
+  const isAgeStale = isElapsedAge || isMalformedMetadata
+  const isStale = isSyncFailed || isSourceStale || isMalformedMetadata || (isElapsedAge && !isHealthyIdleLive)
+
+  return {
+    isStale,
+    isSourceStale,
+    isSyncFailed,
+    isMalformedMetadata,
+    isAgeStale,
+    isHealthyIdleLive,
+    staleAgeSeconds,
+  }
+}
+
 export function useLotStatus(
   lot: OperatorSite | null,
   initialSlotCode = "",
@@ -219,7 +309,6 @@ export function useLotStatus(
   const [refreshing, setRefreshing] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [sessions, setSessions] = useState<ParkingSessionHistoryEntry[]>([])
-  const sessionRead = useRef(0)
   const scanning = useRef(false)
   const [isScanning, setIsScanning] = useState(false)
   const [scanError, setScanError] = useState("")
@@ -269,17 +358,37 @@ export function useLotStatus(
     setScanError("")
     lastLayoutRef.current = null
     setFetchedLayout(null)
+    setRefreshFailed(false)
+    // A floor/zone selection is site-scoped: never carry it across a site switch.
+    setSelectedFloor(1)
+    setSelectedZone("all")
   }, [site?.id])
 
-  // A new site object from the parent load already carries its slots and
-  // freshness triple captured together, so drop any older hook-level snapshot.
-  const previousLotRef = useRef(lot)
   useEffect(() => {
-    if (previousLotRef.current === lot) return
-    previousLotRef.current = lot
-    lastLayoutRef.current = null
-    setFetchedLayout(null)
-  }, [lot])
+    if (options.layout || !site?.id) return
+    let active = true
+    const unsubscribe = subscribeOperatorLayout(site.id, (snapshot) => {
+      if (!active) return
+      if (snapshot.lastOutcome === "error") {
+        setRefreshFailed(true)
+        setNow(Date.now())
+        return
+      }
+      const nextLayout = resolveLotLayout(snapshot.data)
+      if (nextLayout) {
+        setFetchedLayout(nextLayout)
+        lastLayoutRef.current = nextLayout
+        if (snapshot.lastOutcome === "synced") {
+          setRefreshFailed(false)
+        }
+        setNow(Date.now())
+      }
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [options.layout, site?.id])
 
   const refreshLayoutRef = useRef(options.refreshLayout)
   refreshLayoutRef.current = options.refreshLayout
@@ -298,9 +407,17 @@ export function useLotStatus(
           lastLayoutRef.current = next
         }
       } else if (site) {
-        const projection = await parkingApi.operationalLayout(site.id)
-        setFetchedLayout(projection)
-        lastLayoutRef.current = projection
+        const snapshot = await reconcileOperatorLayout(site.id, "mutation", { force: true })
+        if (snapshot.lastOutcome === "error") {
+          throw snapshot.lastError instanceof Error
+            ? snapshot.lastError
+            : new Error("Failed to refresh parking layout.")
+        }
+        const projection = resolveLotLayout(snapshot.data)
+        if (projection) {
+          setFetchedLayout(projection)
+          lastLayoutRef.current = projection
+        }
       }
       setRefreshFailed(false)
     } catch {
@@ -345,15 +462,29 @@ export function useLotStatus(
 
   const siteId = site?.id
   useEffect(() => {
-    const generation = ++sessionRead.current
     if (!siteId) return
-    void reservationApi.listParkingSessions(siteId).then(rows => {
-      if (sessionRead.current === generation) setSessions(rows)
-    }).catch(() => {
-      if (sessionRead.current === generation) setSessions([])
+    const unsubscribe = subscribeOperatorParkingSessions(siteId, (snapshot) => {
+      if (snapshot.lastOutcome === "synced" && snapshot.data) setSessions(snapshot.data)
     })
-    return () => { sessionRead.current++ }
-  }, [siteId, lot, activeLayout])
+    invalidateOperatorParkingSessions(siteId, "initial")
+    return unsubscribe
+  }, [siteId])
+
+  // Keep the floor filter valid for multi-floor sites: if the selected floor
+  // exceeds the current site's floor count, reset rather than showing 0 slots.
+  useEffect(() => {
+    if (isOutdoor || selectedFloor === "all" || !site) return
+    if (selectedFloor >= 1 && selectedFloor <= site.floors) return
+    setSelectedFloor(site.floors >= 1 ? 1 : "all")
+  }, [isOutdoor, selectedFloor, site])
+
+  // Keep the zone filter valid for the current site/floor: if the selected zone
+  // is no longer offered, fall back to "all" instead of showing zero slots.
+  useEffect(() => {
+    if (selectedZone === "all") return
+    if (availableZones.some((zone) => zone.id === selectedZone)) return
+    setSelectedZone("all")
+  }, [availableZones, selectedZone])
 
   const scanSlots = useCallback(async () => {
     if (!siteId || scanning.current) return
@@ -369,9 +500,9 @@ export function useLotStatus(
       if (!target) throw new Error("No unlocated car is waiting for Scan.")
       const committed = await reservationApi.scanParkingSession(siteId, target.id)
       if (previousSiteIdRef.current !== siteId) return
-      sessionRead.current++
       setSessions(rows.map(s => s.id === committed.id ? committed : s))
       setLastScanAt(Date.now())
+      invalidateOperatorGateResources(siteId, "mutation", { includeLayout: false })
       await refreshLayout()
     } catch (error) {
       if (previousSiteIdRef.current === siteId)
@@ -396,29 +527,87 @@ export function useLotStatus(
   const projectionSlots = useMemo(() => {
     const map = new Map<string, SlotVisualStateDto>()
     for (const slot of activeLayout?.slots ?? []) {
-      map.set(slot.slotCode, slot)
-      map.set(slot.slotId, slot)
+      // Strict registered SlotId join only — never join by display label, index, or GLB filename.
+      if (slot.slotId) map.set(slot.slotId, slot)
     }
     return map
   }, [activeLayout])
 
   const projectedFor = useCallback<SlotProjectionLookup>((slot) => {
-    const direct = slot as AxesAwareSlot
-    return (
-      projectionSlots.get(slot.id) ??
-      projectionSlots.get(slot.number) ??
-      (direct.slotCode ? projectionSlots.get(direct.slotCode) : undefined)
-    )
+    return projectionSlots.get(slot.id)
   }, [projectionSlots])
 
-  const slotView = useCallback((slot: OperatorSlot): SlotView => {
-    const axes = resolveSlotAxes(slot, projectedFor(slot))
-    return { ...axes, visualState: slotVisualState(axes) }
-  }, [projectedFor])
+  const availabilitySummary = useMemo<ResolvedLayoutAvailability | null>(
+    () =>
+      resolveLayoutAvailability(activeLayout, {
+        expectedModelAssetRevision:
+          options.expectedModelAssetRevision ?? site?.modelAssetRevision ?? null,
+        expectedRegisteredMappingRevision:
+          options.expectedRegisteredMappingRevision ?? site?.registeredMappingRevision ?? null,
+      }),
+    [
+      activeLayout,
+      options.expectedModelAssetRevision,
+      options.expectedRegisteredMappingRevision,
+      site?.modelAssetRevision,
+      site?.registeredMappingRevision,
+    ],
+  )
 
-  const STATUS_FILTER_PREDICATES = useMemo(
-    () => createStatusFilterPredicates(projectedFor),
-    [projectedFor],
+
+  const slotView = useCallback((slot: OperatorSlot): SlotView => {
+    const projected = projectedFor(slot)
+    if (slot.parkingSession) return resolveOperatorSlotView(slot, projected)
+    if (availabilitySummary) {
+      if (availabilitySummary.isNeutral) {
+        const structural = projected?.physicalState ?? slot.physicalState
+        if (structural === "MAINTENANCE") {
+          return {
+            physicalState: "MAINTENANCE",
+            reservationState: null,
+            visualState: "maintenance",
+          }
+        }
+        if (structural === "UNAVAILABLE") {
+          return {
+            physicalState: "UNAVAILABLE",
+            reservationState: null,
+            visualState: "unavailable",
+          }
+        }
+        return {
+          physicalState: "UNKNOWN",
+          reservationState: null,
+          visualState: "unknown",
+        }
+      }
+      const resource = availabilitySummary.resourcesBySlotId.get(slot.id)
+      const axes = mapPrivateResourceToSlotAxes(
+        resource,
+        projected?.physicalState ?? slot.physicalState,
+      )
+      return axes
+    }
+    return resolveOperatorSlotView(slot, projected)
+  }, [availabilitySummary, projectedFor])
+
+  const STATUS_FILTER_PREDICATES = useMemo<Record<Exclude<LotVisualFilter, "all">, (slot: OperatorSlot) => boolean>>(
+    () => {
+      if (!availabilitySummary) return createStatusFilterPredicates(projectedFor)
+      return {
+        available: (slot) => slotView(slot).visualState === "available",
+        occupied: (slot) => slotView(slot).physicalState === "OCCUPIED",
+        reserved: (slot) => {
+          const reservation = slotView(slot).reservationState
+          return reservation === "RESERVED" || reservation === "PROTECTED"
+        },
+        backup: (slot) => slotView(slot).reservationState === "BACKUP",
+        maintenance: (slot) => slotView(slot).physicalState === "MAINTENANCE",
+        unknown: (slot) => slotView(slot).visualState === "unknown",
+        unavailable: (slot) => slotView(slot).physicalState === "UNAVAILABLE",
+      }
+    },
+    [availabilitySummary, projectedFor, slotView],
   )
 
   const filteredSlots = useMemo(() => allSlots.filter((slot) => {
@@ -435,7 +624,12 @@ export function useLotStatus(
     if (vehicleTypeFilter === "car" && isMoto) return false
     if (vehicleTypeFilter === "motorcycle" && !isMoto) return false
     if (statusFilter !== "all" && !STATUS_FILTER_PREDICATES[statusFilter]?.(slot)) return false
-    if (searchQuery.trim() && !slot.number.toLowerCase().includes(searchQuery.trim().toLowerCase())) return false
+    if (searchQuery.trim()) {
+      const query = searchQuery.trim().toLowerCase()
+      const rawMatch = slot.number.toLowerCase().includes(query)
+      const labelMatch = formatSlotLabel(slot.number).toLowerCase().includes(query)
+      if (!rawMatch && !labelMatch) return false
+    }
     return true
   }), [allSlots, isOutdoor, selectedFloor, selectedZone, vehicleTypeFilter, statusFilter, searchQuery, site, STATUS_FILTER_PREDICATES])
 
@@ -471,14 +665,21 @@ export function useLotStatus(
   // path uses the legacy aggregate, which carries no freshness triple, so treat
   // that as unknown: never dim, never show the stale banner, never claim fresh.
   const freshness = activeLayout ?? site?.freshness ?? null
-  const isStale = refreshFailed || (freshness !== null && isLayoutStale(freshness, now))
-  const staleAgeSeconds = freshness !== null ? layoutAgeSeconds(freshness, now) : null
+  const freshnessEval = evaluateOperatorFreshness(freshness, {
+    connectionState: options.connectionState,
+    syncState: options.syncState,
+    refreshFailed,
+    now,
+  })
+  const { isStale, staleAgeSeconds } = freshnessEval
 
   return {
     viewMode, setViewMode, selectedFloor, setSelectedFloor, selectedZone, setSelectedZone,
     vehicleTypeFilter, setVehicleTypeFilter, statusFilter, setStatusFilter, searchQuery, setSearchQuery,
     inspectedSlot, setInspectedSlot, threeError, setThreeError, isOutdoor, availableZones,
     site, allSlots, filteredSlots, counts, slotView, layout: activeLayout,
+    availabilitySummary,
+    serviceAvailability: fetchedLayout?.serviceAvailability ?? site?.serviceAvailability ?? null,
     isStale, staleAgeSeconds, isRefreshing: refreshing, refreshFailed, refreshLayout,
     scanSlots, isScanning, lastScanAt, scanError,
   }

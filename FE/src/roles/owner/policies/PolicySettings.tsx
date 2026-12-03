@@ -5,6 +5,7 @@ import { RoundedSelect } from "../../../components/ui/RoundedSelect"
 import { useApp } from "../../../context/AppContext"
 import { parkingApi, type Site } from "../../../lib/parkingApi"
 import { OperationalPolicyEditor } from "./OperationalPolicyEditor"
+import { ParkingRates } from "./ParkingRates"
 import { PolicyDraftEditor, starterPolicyDraft, type PolicyDraft } from "./PolicyDraftEditor"
 
 type PlatformSection = "terms" | "privacy" | "payment-refund"
@@ -57,6 +58,8 @@ function OwnerPolicyWorkspace() {
         </div>
       } />}
     </section>
+
+    {site && <ParkingRates key={site.id} siteId={site.id} siteName={site.name} />}
 
     {site && <section className={panelClass} aria-labelledby="text-policy-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">

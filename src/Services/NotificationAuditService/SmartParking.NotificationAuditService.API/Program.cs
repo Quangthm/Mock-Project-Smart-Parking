@@ -6,7 +6,6 @@ using SmartParking.NotificationAuditService.API.Services;
 using SmartParking.NotificationAuditService.Application;
 using SmartParking.NotificationAuditService.Application.Common.Interfaces.Services;
 using SmartParking.NotificationAuditService.Infrastructure;
-using SmartParking.NotificationAuditService.Infrastructure.Security;
 using SmartParking.NotificationAuditService.Persistence;
 using SmartParking.NotificationAuditService.Persistence.Context;
 using SmartParking.NotificationAuditService.Persistence.Seed;
@@ -46,6 +45,20 @@ builder.Services.AddAuthorization(options =>
             context.User.Claims.Any(c =>
                 (c.Type == "role" || c.Type == System.Security.Claims.ClaimTypes.Role) &&
                 string.Equals(c.Value, "Admin", StringComparison.OrdinalIgnoreCase)));
+    });
+    options.AddPolicy("SupportStaff", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context =>
+            context.User.Claims.Any(c =>
+                (c.Type == "role" || c.Type == System.Security.Claims.ClaimTypes.Role) &&
+                c.Value is not null &&
+                (string.Equals(c.Value, "Admin", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "PLATFORM_ADMIN", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "Operator", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "SITE_OPERATOR", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "Owner", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(c.Value, "BUSINESS_OWNER", StringComparison.OrdinalIgnoreCase))));
     });
 });
 

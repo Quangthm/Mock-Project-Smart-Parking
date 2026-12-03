@@ -18,6 +18,7 @@ import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 
 import { authApi, AuthApiError, type DriverRegistration } from "../../../lib/authApi"
 import { TurnstileWidget, type TurnstileWidgetRef } from "../../../components/common/TurnstileWidget"
+import { showUiToast } from "../../../lib/uiToast"
 
 import {
   DriverOtpForm,
@@ -340,6 +341,7 @@ export function SignUp() {
   )
 
   const [error, setError] = useState("")
+  const [invalidField, setInvalidField] = useState("")
 
   const [showPassword, setShowPassword] = useState(false)
   const [showDriverConfirmPassword, setShowDriverConfirmPassword] = useState(false)
@@ -418,31 +420,54 @@ export function SignUp() {
   const [simulation, setSimulation] = useState<"driver_registration" | "owner_registration" | null>(null)
   const submitting = useRef(false)
 
-  async function submitDriver(e: React.FormEvent) {
+  function signupField(id: string, required = true) {
+    return {
+      id,
+      required,
+      "aria-invalid": invalidField === id || undefined,
+      "aria-describedby": invalidField === id ? "signup-field-error" : undefined,
+    }
+  }
+
+  function validateSignup(form: HTMLFormElement, passwordId: string, confirmPasswordId: string) {
+    setError("")
+    setInvalidField("")
+
+    function reject(field: HTMLInputElement | HTMLSelectElement, message: string) {
+      setInvalidField(field.id)
+      setError(message)
+      showUiToast("Check your details", message, "error")
+      field.focus()
+      return false
+    }
+
+    for (const field of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input[required], select[required]")) {
+      if (field.type === "checkbox" && "checked" in field) {
+        if (!field.checked) return reject(field, "Read and accept the Partner Terms & Conditions to continue.")
+        continue
+      }
+      if (!field.value.trim()) {
+        const label = field.labels?.[0]?.querySelector("span")?.textContent
+        return reject(field, label ? `Please complete the ${label} field.` : "Complete all required fields.")
+      }
+      if (field.validity.typeMismatch) return reject(field, "Enter a valid email address.")
+      if (field.id === passwordId) {
+        const [passwordError] = validatePassword(field.value)
+        if (passwordError) return reject(field, `Password issue: ${passwordError}.`)
+      }
+      if (field.id === confirmPasswordId && field.value !== (form.elements.namedItem(passwordId) as HTMLInputElement).value) {
+        return reject(field, "Passwords do not match.")
+      }
+    }
+    return true
+  }
+
+  function submitDriver(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
 
     if (submitting.current || simulation) return
 
-    setError("")
-
-    const pwErrors = driverForm.password
-      ? validatePassword(driverForm.password)
-      : []
-
-    if (pwErrors.length) {
-      setError(`Password issue: ${pwErrors[0]}`)
-      return
-    }
-
-    if (driverForm.password !== driverForm.confirmPassword) {
-      setError("Passwords do not match.")
-      return
-    }
-
-    if (!driverForm.email.trim() && !driverForm.phone.trim()) {
-      setError("Enter an email or phone number.")
-      return
-    }
+    if (!validateSignup(e.currentTarget, "driver-password", "driver-confirm-password")) return
 
     setSimulation("driver_registration")
   }
@@ -493,35 +518,16 @@ export function SignUp() {
     }
   }
 
-  async function submitOwner(e: React.FormEvent) {
+  function submitOwner(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
 
     if (submitting.current || simulation) return
 
-    setError("")
+    if (!validateSignup(e.currentTarget, "business-password", "business-confirm-password")) return
 
     try { ensureOwnerRegistrationStorage() }
     catch (error) {
       setError(error instanceof Error ? error.message : "Browser storage is unavailable.")
-      return
-    }
-
-    if (!ownerForm.agreedToPolicy) {
-      setError("You must read and agree to the Partner Agreement.")
-      return
-    }
-
-    const pwErrors = ownerForm.password
-      ? validatePassword(ownerForm.password)
-      : []
-
-    if (pwErrors.length) {
-      setError(`Password issue: ${pwErrors[0]}`)
-      return
-    }
-
-    if (ownerForm.password !== ownerForm.confirmPassword) {
-      setError("Passwords do not match.")
       return
     }
 
@@ -629,12 +635,12 @@ export function SignUp() {
               marginBottom: "1.5rem",
             }}
           >
-            <button style={tabStyle("driver")} onClick={() => { setError(""); setTab("driver") }}>
+            <button style={tabStyle("driver")} onClick={() => { setError(""); setInvalidField(""); setTab("driver") }}>
               <UntitledIcon name="car" size={16} /> Driver
             </button>
             <button
               style={tabStyle("business")}
-              onClick={() => { setError(""); setTab("business") }}
+              onClick={() => { setError(""); setInvalidField(""); setTab("business") }}
             >
               <UntitledIcon name="building" size={16} /> Business
             </button>
@@ -711,23 +717,25 @@ export function SignUp() {
         ) : tab === "driver" ? (
           <form
             onSubmit={submitDriver}
+            noValidate
             className="card auth-form-background auth-form-card"
             style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
           >
-            <Field label="Full Name">
+            <Field label="Full Name" htmlFor="driver-name">
               <input
+                {...signupField("driver-name")}
                 className="input"
                 value={driverForm.name}
                 onChange={(e) =>
                   setDriverForm((f) => ({ ...f, name: e.target.value }))
                 }
                 placeholder="Your full name"
-                required
                 style={{ fontSize: "1rem" }}
               />
             </Field>
-            <Field label="Email">
+            <Field label="Email" htmlFor="driver-email">
               <input
+                {...signupField("driver-email")}
                 className="input"
                 type="email"
                 value={driverForm.email}
@@ -738,8 +746,10 @@ export function SignUp() {
                 style={{ fontSize: "1rem" }}
               />
             </Field>
-            <Field label="Phone Number">
+            <Field label="Phone Number (optional)" htmlFor="driver-phone" required={false}>
               <input
+                id="driver-phone"
+                type="tel"
                 className="input"
                 value={driverForm.phone}
                 onChange={(e) =>
@@ -749,16 +759,17 @@ export function SignUp() {
                 style={{ fontSize: "1rem" }}
               />
             </Field>
-            <Field label="Password (optional; leave blank to use OTP sign-in)">
+            <Field label="Password" htmlFor="driver-password">
               <div style={{ position: "relative" }}>
                 <input
+                  {...signupField("driver-password")}
                   className="input"
                   type={showPassword ? "text" : "password"}
                   value={driverForm.password}
                   onChange={(e) =>
                     setDriverForm((f) => ({ ...f, password: e.target.value }))
                   }
-                  placeholder="Optional, 8–15 characters"
+                  placeholder="8–15 characters"
                   style={{ paddingRight: "2.5rem", fontSize: "1rem" }}
                 />
                 <button
@@ -786,9 +797,10 @@ export function SignUp() {
               </div>
               <PasswordStrength pw={driverForm.password} />
             </Field>
-            <Field label="Confirm Password">
+            <Field label="Confirm Password" htmlFor="driver-confirm-password">
               <div style={{ position: "relative" }}>
                 <input
+                  {...signupField("driver-confirm-password")}
                   className="input"
                   type={showDriverConfirmPassword ? "text" : "password"}
                   value={driverForm.confirmPassword}
@@ -799,7 +811,6 @@ export function SignUp() {
                     }))
                   }
                   placeholder="Repeat your password"
-                  required={!!driverForm.password}
                   style={{ fontSize: "1rem", paddingRight: "3.25rem" }}
                 />
                 <PasswordVisibilityButton visible={showDriverConfirmPassword} onToggle={() => setShowDriverConfirmPassword((value) => !value)} />
@@ -853,6 +864,7 @@ export function SignUp() {
         ) : (
           <form
             onSubmit={submitOwner}
+            noValidate
             className="card auth-form-background auth-form-card"
             style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
           >
@@ -873,32 +885,33 @@ export function SignUp() {
               Create your Business account, set up your parking lot, then verify
               your email. Admin review comes after these steps.
             </div>
-            <Field label="Contact Person Name">
+            <Field label="Contact Person Name" htmlFor="business-contact">
               <input
+                {...signupField("business-contact")}
                 className="input"
                 value={ownerForm.name}
                 onChange={(e) =>
                   setOwnerForm((f) => ({ ...f, name: e.target.value }))
                 }
                 placeholder="Your full name"
-                required
                 style={{ fontSize: "1rem" }}
               />
             </Field>
-            <Field label="Business Name">
+            <Field label="Business Name" htmlFor="business-name">
               <input
+                {...signupField("business-name")}
                 className="input"
                 value={ownerForm.businessName}
                 onChange={(e) =>
                   setOwnerForm((f) => ({ ...f, businessName: e.target.value }))
                 }
                 placeholder="Company or lot name"
-                required
                 style={{ fontSize: "1rem" }}
               />
             </Field>
-            <Field label="Business Email">
+            <Field label="Business Email" htmlFor="business-email">
               <input
+                {...signupField("business-email")}
                 className="input"
                 type="email"
                 value={ownerForm.email}
@@ -906,12 +919,13 @@ export function SignUp() {
                   setOwnerForm((f) => ({ ...f, email: e.target.value }))
                 }
                 placeholder="business@company.com"
-                required
                 style={{ fontSize: "1rem" }}
               />
             </Field>
-            <Field label="Business Phone">
+            <Field label="Business Phone" htmlFor="business-phone">
               <input
+                {...signupField("business-phone")}
+                type="tel"
                 className="input"
                 value={ownerForm.phone}
                 onChange={(e) =>
@@ -921,8 +935,9 @@ export function SignUp() {
                 style={{ fontSize: "1rem" }}
               />
             </Field>
-            <Field label="Parking Lot Type">
+            <Field label="Parking Lot Type" htmlFor="business-lot-type">
               <RoundedSelect
+                {...signupField("business-lot-type")}
                 className="input"
                 value={ownerForm.lotType}
                 onChange={(e) =>
@@ -938,16 +953,17 @@ export function SignUp() {
                 <option value="multi-storey">Multi-Storey Parking</option>
               </RoundedSelect>
             </Field>
-            <Field label="Password (optional; leave blank to use OTP sign-in)">
+            <Field label="Password" htmlFor="business-password">
               <div style={{ position: "relative" }}>
                 <input
+                  {...signupField("business-password")}
                   className="input"
                   type={showPassword ? "text" : "password"}
                   value={ownerForm.password}
                   onChange={(e) =>
                     setOwnerForm((f) => ({ ...f, password: e.target.value }))
                   }
-                  placeholder="Optional, 8–15 characters"
+                  placeholder="8–15 characters"
                   style={{ paddingRight: "2.5rem", fontSize: "1rem" }}
                 />
                 <button
@@ -975,9 +991,10 @@ export function SignUp() {
               </div>
               <PasswordStrength pw={ownerForm.password} />
             </Field>
-            <Field label="Confirm Password">
+            <Field label="Confirm Password" htmlFor="business-confirm-password">
               <div style={{ position: "relative" }}>
                 <input
+                  {...signupField("business-confirm-password")}
                   className="input"
                   type={showOwnerConfirmPassword ? "text" : "password"}
                   value={ownerForm.confirmPassword}
@@ -988,7 +1005,6 @@ export function SignUp() {
                     }))
                   }
                   placeholder="Repeat password"
-                  required={!!ownerForm.password}
                   style={{ fontSize: "1rem", paddingRight: "3.25rem" }}
                 />
                 <PasswordVisibilityButton visible={showOwnerConfirmPassword} onToggle={() => setShowOwnerConfirmPassword((value) => !value)} />
@@ -1004,8 +1020,8 @@ export function SignUp() {
               }}
             >
               <input
+                {...signupField("tnc")}
                 type="checkbox"
-                id="tnc"
                 checked={ownerForm.agreedToPolicy}
                 onChange={() => !ownerForm.agreedToPolicy && setShowTnC(true)}
                 style={{
@@ -1042,6 +1058,7 @@ export function SignUp() {
                 >
                   Partner Terms & Conditions
                 </button>
+                {" "}<span className="required-mark" aria-hidden="true">*</span>
                 {ownerForm.agreedToPolicy && (
                   <span
                     style={{
@@ -1124,15 +1141,20 @@ export function SignUp() {
 
 function Field({
   label,
+  htmlFor,
+  required = true,
   children,
 }: {
   label: string
+  htmlFor: string
+  required?: boolean
   children: React.ReactNode
 }) {
   return (
     <div>
-      <label className="label" style={{ fontSize: "0.925rem" }}>
-        {label}
+      <label className="label" htmlFor={htmlFor} style={{ fontSize: "0.925rem" }}>
+        <span>{label}</span>
+        {required && <> <span className="required-mark" aria-hidden="true">*</span></>}
       </label>
       {children}
     </div>
@@ -1142,6 +1164,7 @@ function Field({
 function Err({ children }: { children: React.ReactNode }) {
   return (
     <div
+      id="signup-field-error"
       style={{
         background: "#fee2e2",
         border: "1px solid #fca5a5",

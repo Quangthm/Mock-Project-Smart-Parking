@@ -35,18 +35,18 @@ public sealed class IdentityMessagingTests
         await fixture.SeedTenantsAsync(tenant);
         var owner=new User {Id=Guid.NewGuid(),Email="owner-live@example.com",EmailVerifiedAt=DateTimeOffset.UtcNow,
             FullName="Live Owner",Status=UserStatus.Active,PasswordHash=new BcryptPasswordService().Hash("Password@123")};
-        var account=new Account {Id=Guid.NewGuid(),User=owner,UserId=owner.Id.Value,TenantId=tenant,Status="ACTIVE",Permissions=["OPERATOR_MANAGE"]};
+        var account=new Account {Id=Guid.NewGuid(),User=owner,UserId=owner.Id.Value,TenantId=tenant,Status="ACTIVE"};
         account.RoleCode = "BUSINESS_OWNER";owner.Accounts.Add(account);
         await using(var db=fixture.Open()){db.Users.Add(owner);await db.SaveChangesAsync();}
         await using var app=await fixture.StartHostAsync(configureConfiguration:builder=>
         {
             builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?>
             {
-                ["Messaging:Enabled"]="true", ["Messaging:OutboxDeliveryEnabled"]="true",
+                ["Messaging:Enabled"]="true",
                 ["SMARTPARK_RABBITMQ_HOST"]="127.0.0.1",["SMARTPARK_RABBITMQ_PORT"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBIT_TEST_PORT"),
                 ["SMARTPARK_RABBITMQ_VHOST"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_VHOST") ?? "smartpark",
-                ["SMARTPARK_RABBITMQ_USER"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_USER") ?? "smartpark",
-                ["SMARTPARK_RABBITMQ_PASSWORD"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_PASSWORD")
+                ["ReservationAdmission:BrokerUser"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_USER") ?? "smartpark",
+                ["ReservationAdmission:BrokerPassword"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_PASSWORD")
                     ?? throw new InvalidOperationException("Configure the isolated broker password privately.")
             });
         });
@@ -76,7 +76,7 @@ public sealed class IdentityMessagingTests
         await using(var db=fixture.Open())
         {
             Assert.True(await db.Set<InboxState>().AnyAsync(state => state.MessageId == message.EventId, timeout.Token));
-            await db.Accounts.Where(a=>a.UserId==owner.Id).ExecuteUpdateAsync(s=>s.SetProperty(a=>a.Permissions,Array.Empty<string>()),timeout.Token);
+            await db.Accounts.Where(a=>a.UserId==owner.Id).ExecuteUpdateAsync(s=>s.SetProperty(a=>a.Status,"INACTIVE"),timeout.Token);
         }
         using(var scope=app.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<IAccessChangeNotifier>().NotifyAsync(message,timeout.Token);

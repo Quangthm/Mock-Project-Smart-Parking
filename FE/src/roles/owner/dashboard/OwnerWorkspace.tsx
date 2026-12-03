@@ -684,7 +684,12 @@ export function OwnerWorkspace() {
                     )
                     .join(", ")}
                 </p>
-                <p>{operator.permissions.join(", ")}</p>
+                <p>
+                  Role: Site Operator ·{" "}
+                  {operator.siteIds.length === 1
+                    ? "1 assigned lot"
+                    : `${operator.siteIds.length} assigned lots`}
+                </p>
                 <p>Onboarding email: {operator.deliveryStatus}</p>
                 {operator.deliveryId &&
                   operator.deliveryStatus === "failed" && (

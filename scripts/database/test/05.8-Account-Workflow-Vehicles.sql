@@ -1,15 +1,12 @@
 -- UserService only. Apply after the service alignment overlay. Idempotent.
 BEGIN;
-ALTER TABLE accounts ADD COLUMN IF NOT EXISTS permissions TEXT[];
+ALTER TABLE accounts DROP COLUMN IF EXISTS permissions;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMPTZ;
--- Add the baseline-confirmed explicit operational override grant to the existing allowlist.
-ALTER TABLE operator_grants DROP CONSTRAINT IF EXISTS operator_grants_permissions_check;
-ALTER TABLE operator_grants DROP CONSTRAINT IF EXISTS operator_grants_permissions_check1;
-ALTER TABLE operator_grants DROP CONSTRAINT IF EXISTS operator_grants_permissions_check2;
-ALTER TABLE operator_grants ADD CONSTRAINT operator_grants_permissions_check CHECK(cardinality(permissions) BETWEEN 1 AND 5);
-ALTER TABLE operator_grants ADD CONSTRAINT operator_grants_permissions_check1 CHECK(array_position(permissions,NULL) IS NULL);
-ALTER TABLE operator_grants ADD CONSTRAINT operator_grants_permissions_check2 CHECK(permissions <@ ARRAY['DEVICE_MANAGE','DEVICE_STATUS_VIEW','CASH_COLLECT','APPEAL_REVIEW','SLOT_OVERRIDE']::text[]);
+-- SPARK-237 retires the granular permission arrays: authority comes from the fixed
+-- SITE_OPERATOR/BUSINESS_OWNER role plus an active site assignment. Replaying this
+-- compatibility script cleans legacy test schemas instead of re-creating the column.
+ALTER TABLE operator_grants DROP COLUMN IF EXISTS permissions;
 -- Existing uniqueness constraints abort the entire migration on conflicting contacts.
 -- Never silently merge accounts or infer verification for historical data.
 UPDATE users SET email=lower(btrim(email)),phone=CASE

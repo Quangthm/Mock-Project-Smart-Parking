@@ -14,7 +14,7 @@ export function Users() {
 
   return (
     <section className="w-full space-y-5" aria-label="User Management">
-      <PageHeader title="User Management" badge={<Badge tone="primary" className="border-0">{model.totalItems} accounts</Badge>} description="Search accounts, view user details, and lock or unlock sign-in access." />
+      <PageHeader title="User Management" badge={<Badge tone="primary" className="border-0">{model.totalItems} accounts</Badge>} description="Search users, inspect role accounts and sessions, and manage User and Account access." />
       <UsersToolbar model={model} />
       {model.error && (
         <div role="alert" className="flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-600">

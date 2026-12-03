@@ -17,6 +17,7 @@ public static class ApiCurrentActorExtensions
     {
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentActor, HttpCurrentActor>();
+        services.AddScoped<ICorrelationIdAccessor, HttpCorrelationIdAccessor>();
         return services;
     }
 }

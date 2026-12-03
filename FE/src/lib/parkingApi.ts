@@ -34,6 +34,9 @@ export interface Site {
   status: string
   isActive: boolean
   totalPhysicalCapacity: number
+  lotType?: string | null
+  modelFileName?: string | null
+  maxFloors?: number | null
 }
 
 export type StructureVehicleType = "CAR" | "MOTORCYCLE" | "OVERSIZED"
@@ -85,6 +88,7 @@ export type ServiceStateName =
 
 export interface MaintenanceWindow {
   id: string
+  scope?: "SITE" | "UNIT" | "SLOT" | string | null
   start: string
   end: string
   /** `pending` until an external acknowledgement exists; never "in force" by default. */
@@ -258,10 +262,61 @@ async function call<T>(
 export const parkingApi = {
   list: () => call<Site[]>(""),
 
-  create: (body: { code: string; name: string; address: string; latitude?: number; longitude?: number }) =>
+  create: (body: {
+    code: string
+    name: string
+    address: string
+    latitude?: number
+    longitude?: number
+    lotType?: string | null
+    modelFileName?: string | null
+    maxFloors?: number | null
+  }) =>
     call<Site>("", "POST", body),
 
   structure: (id: string) => call<Structure>(`/${id}/structure`),
+
+  async publishToMap(id: string): Promise<void> {
+    const { site, slots } = await parkingApi.structure(id)
+    if (site.id !== id || !site.isActive) {
+      throw new Error("Only an active parking lot can be published to the map.")
+    }
+    const { name, address, latitude, longitude } = site
+    if (!name.trim() || !address.trim()) {
+      throw new Error("Save the parking lot name and address before publishing.")
+    }
+    if (latitude == null || longitude == null || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) {
+      throw new Error("Open Edit, set the entrance pin, and save it before publishing.")
+    }
+    const registeredTypes = new Set(slots.flatMap(slot => slot.vehicleTypes?.length
+      ? slot.vehicleTypes
+      : [slot.primaryVehicleType ?? slot.vehicleType]))
+    const supportedVehicleTypes = (["CAR", "MOTORCYCLE"] as const).filter(type => registeredTypes.has(type))
+    if (!supportedVehicleTypes.length) {
+      throw new Error("Register at least one car or motorcycle slot before publishing.")
+    }
+
+    let approval: { siteId: string; tenantId: string; lotType: string }
+    try {
+      approval = await request<typeof approval>(
+        "/owner-scope/publication-evidence", "POST", { siteId: id },
+      )
+    } catch (error) {
+      if (error instanceof AuthApiError && error.status === 404) {
+        throw new Error("No publication approval exists for this parking lot. Contact your administrator if this is an additional site.")
+      }
+      throw error
+    }
+    if (approval?.siteId !== id || approval.tenantId !== site.tenantId ||
+        !["outdoor", "basement", "multi_storey"].includes(approval.lotType)) {
+      throw new Error("The publication approval does not match this parking lot.")
+    }
+
+    await request<null>(`/${encodeURIComponent(id)}/publication`, "PUT", {
+      name, address, latitude, longitude, lotType: approval.lotType, supportedVehicleTypes,
+    }, "/api/parking-lots", server)
+  },
 
   operatorLayout: (id: string) =>
     call<Structure>(`/${encodeURIComponent(id)}/operator-layout`),
@@ -462,7 +517,6 @@ export interface Operator {
   email: string
   status: string
   siteIds: string[]
-  permissions: string[]
   deliveryId?: string
   deliveryStatus: string
 }
@@ -470,7 +524,6 @@ export interface Operator {
 export interface OperatorAssignment {
   siteId: string
   tenantId: string
-  permissions: string[]
 }
 
 export const operatorsApi = {
@@ -487,8 +540,7 @@ export const operatorsApi = {
       )
     ).data
     if (!Array.isArray(assignments) || assignments.some((assignment) =>
-      !assignment || typeof assignment.siteId !== "string" || typeof assignment.tenantId !== "string" ||
-      !Array.isArray(assignment.permissions))) {
+      !assignment || typeof assignment.siteId !== "string" || typeof assignment.tenantId !== "string")) {
       throw new Error("The assignment service returned an invalid site list. Please try again.")
     }
     return assignments
@@ -509,7 +561,6 @@ export const operatorsApi = {
     fullName: string
     email: string
     siteIds: string[]
-    permissions: string[]
   }) {
     const result = await request<Response<Operator>>(
       "",

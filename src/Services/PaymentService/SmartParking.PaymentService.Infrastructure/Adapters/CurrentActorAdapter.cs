@@ -111,7 +111,8 @@ public sealed class CurrentActorAdapter : ICurrentActor
     {
         get
         {
-            if (Context?.Request.Headers.TryGetValue("X-Actor-SiteId", out var customSite) == true &&
+            if (AllowDevHeaderFallback &&
+                Context?.Request.Headers.TryGetValue("X-Actor-SiteId", out var customSite) == true &&
                 Guid.TryParse(customSite, out var parsedCustomSite))
             {
                 return parsedCustomSite;

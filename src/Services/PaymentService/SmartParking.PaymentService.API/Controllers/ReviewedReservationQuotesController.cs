@@ -9,13 +9,11 @@ namespace SmartParking.PaymentService.API.Controllers;
 [ApiController]
 [Authorize(Policy = OperationsServiceAuthentication.QuotePolicy)]
 [Route("internal/reservation-quotes/v1")]
-public sealed class ReviewedReservationQuotesController(IMediator mediator, IConfiguration config) : ControllerBase
+public sealed class ReviewedReservationQuotesController(IMediator mediator) : ControllerBase
 {
     [HttpPost]
     public async Task<IActionResult> Issue(ReviewedQuoteBinding binding, CancellationToken ct) =>
-        config.GetValue<bool>("ReservationIntegration:ReviewedSettlementEnabled")
-            ? Ok(new { success = true, data = await mediator.Send(new IssueReviewedQuote(binding), ct) })
-            : StatusCode(StatusCodes.Status503ServiceUnavailable);
+        Ok(new { success = true, data = await mediator.Send(new IssueReviewedQuote(binding), ct) });
 
     [HttpGet("{quoteId:guid}")]
     public async Task<IActionResult> Read(Guid quoteId, [FromQuery] Guid accountId, CancellationToken ct) =>

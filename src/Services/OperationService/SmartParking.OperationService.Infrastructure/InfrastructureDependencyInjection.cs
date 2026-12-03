@@ -34,6 +34,18 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IOperatorIdentityClient>(provider =>
             provider.GetRequiredService<OperatorIdentityClient>());
 
+        services.AddHttpClient("RealtimeUserAuthority", client =>
+        {
+            client.BaseAddress = new(configuration["Services:User"] ?? "http://localhost:5035/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+        services.AddHttpClient("RealtimeFacilityAuthority", client =>
+        {
+            client.BaseAddress = new(configuration["Services:Facility"] ?? configuration["Services:Parking"] ?? "http://localhost:5045/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+        services.AddScoped<IRealtimeRoleSubscriptionAuthorizer, RealtimeRoleSubscriptionAuthorizer>();
+
         services.AddHttpClient<OwnerIdentityClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:User"] ?? "http://localhost:5035/");
@@ -56,8 +68,7 @@ public static class InfrastructureDependencyInjection
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         services.AddScoped<IReservationCommercialOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
-        if (configuration.GetValue<bool>("ReservationIntegration:ReviewedSettlementEnabled"))
-            services.AddScoped<IReservationQuoteOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
+        services.AddScoped<IReservationQuoteOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
         services.AddHttpClient<IPassFinancialTermsOwner, PassFinancialTermsClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
@@ -89,6 +100,14 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<ICheckoutPaymentClient>(provider =>
             provider.GetRequiredService<CheckoutPaymentClient>());
 
+        services.AddHttpClient<FacilitySlotStatusReader>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Facility"] ?? configuration["Services:Parking"] ?? "http://localhost:5045/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<ISiteSlotStatusReader>(provider =>
+            provider.GetRequiredService<FacilitySlotStatusReader>());
+
         services.AddScoped<Application.Policies.Ports.ISiteOwnershipValidator, Policies.SiteOwnershipValidator>();
 
         services.Configure<PassPlanDefaultsOptions>(configuration.GetSection(PassPlanDefaultsOptions.SectionName));
@@ -108,29 +127,26 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IPaymentPassTermsPort>(provider =>
             provider.GetRequiredService<PaymentPassTermsHttpAdapter>());
 
-        AddOutboxPublisher(services, configuration);
+        services.AddHttpClient<AppealPaymentHttpAdapter>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<IAppealPaymentClient>(provider =>
+            provider.GetRequiredService<AppealPaymentHttpAdapter>());
+
+        services.AddHttpClient<SiteAppealAuthorizer>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:User"] ?? "http://localhost:5035/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+        services.AddScoped<ISiteAppealAuthorizer>(provider =>
+            provider.GetRequiredService<SiteAppealAuthorizer>());
+
+        services.AddScoped<IAppealNotificationPublisher, Messaging.AppealNotificationPublisher>();
+
+        services.AddHostedService<OccupancyOutboxWorker>();
 
         return services;
-    }
-
-    private static void AddOutboxPublisher(IServiceCollection services, IConfiguration configuration)
-    {
-        var connectionString = configuration["RabbitMq:ConnectionString"]
-            ?? configuration.GetConnectionString("RabbitMq");
-        var exchange = configuration["RabbitMq:OccupancyExchange"] ?? "smartpark.occupancy";
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            services.AddSingleton<IOutboxEventPublisher, DisabledOutboxEventPublisher>();
-            return;
-        }
-
-        services.Configure<RabbitMqOutboxOptions>(options =>
-        {
-            options.ConnectionString = connectionString;
-            options.Exchange = exchange;
-        });
-        services.AddSingleton<IOutboxEventPublisher, RabbitMqOutboxPublisher>();
-        services.AddHostedService<OccupancyOutboxWorker>();
     }
 }

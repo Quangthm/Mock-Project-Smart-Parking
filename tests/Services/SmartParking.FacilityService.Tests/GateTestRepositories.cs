@@ -19,6 +19,9 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     IOperationsAuditPublisher, IOperatorIdentityClient, IOperationsConcurrency, OperationsUnitOfWork, OperationsUnitOfWorkTransaction,
     IDiscoveryOwners, IDiscoveryCapacityBatchReader, IOccupancyOutboxStore
 {
+    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] ids, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public Guid Site { get; } = Guid.NewGuid();
     public Guid Tenant { get; } = Guid.NewGuid();
     public List<string> Calls { get; } = [];
@@ -105,7 +108,7 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
         string category, DateTimeOffset? at, ReservationInterval? stay, CancellationToken ct) => throw new NotSupportedException();
     public Task<CandidateBatch> Candidates(DiscoverySite[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
     public Task<FacilityPage> Sites(SearchFilter filter, string? cursor, CancellationToken ct) => throw new NotSupportedException();
-    public Task<PriceBatch> Prices(Guid[] ids, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
+    public Task<PriceBatch> Prices(PricingSiteScope[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
 
     public Task LockAccountAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> HasUnclassifiedCancellationAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();
@@ -115,6 +118,10 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     public IParkingSessionRepository ParkingSessions => this;
     public ISlotAllocationRepository SlotAllocations => this;
     Task<ReservationRow?> IReservationRepository.FindForUpdateAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult(ScopedReservation(tenant, site, id));
+    Task<ParkingSessionRow?> IParkingSessionRepository.FindByIdAsync(Guid sessionId, CancellationToken ct) =>
+        Task.FromResult(Session?.Id == sessionId ? Session : null);
+    Task<IReadOnlyList<ParkingSessionRow>> IParkingSessionRepository.ListByAccountAsync(Guid accountId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ParkingSessionRow>>(Session is not null && Session.AccountId == accountId ? [Session] : []);
     Task<ParkingSessionRow?> IParkingSessionRepository.FindForUpdateAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) =>
         Task.FromResult(Session?.Id == id ? Session : null);
     public Task<bool> HasActivePlateAsync(Guid tenant, Guid site, string plate, CancellationToken ct) { Calls.Add("active-read"); return Task.FromResult(AlreadyInside); }

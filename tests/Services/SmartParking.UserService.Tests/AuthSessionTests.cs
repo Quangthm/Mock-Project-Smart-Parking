@@ -22,7 +22,7 @@ public sealed class AuthSessionTests
         Assert.Equal("owner", result.Session!.User!.Role);
         Assert.DoesNotContain("onboardingComplete", System.Text.Json.JsonSerializer.Serialize(result.Session,
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
-        var current = await new GetCurrentUserQueryHandler(fixture).Handle(new(fixture.User.Id!.Value), default);
+        var current = await new GetCurrentUserQueryHandler(fixture, fixture.Clock).Handle(new(fixture.User.Id!.Value), default);
         Assert.Equal("owner", current!.Role);
         Assert.DoesNotContain("onboardingComplete", System.Text.Json.JsonSerializer.Serialize(current,
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));

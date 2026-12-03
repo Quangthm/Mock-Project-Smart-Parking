@@ -73,6 +73,12 @@ export const ALLOWED_MODEL_FILE_NAMES = [
 
 export type AllowedModelFileName = typeof ALLOWED_MODEL_FILE_NAMES[number]
 
+export const PARKING_MODEL_ASSET_REVISIONS: Record<Parking3DModelDef["fileName"], string> = {
+  "outdoor_parking_lot.glb": "glb:sha256:d27feb6e58ac5c04dc69da01456c304aad7e41ecf91206c0eae6f9e6165324b7",
+  "indoor_parking_lot.glb": "glb:sha256:e89c27dc60979d6d9a6d955418e6d067391f53f3104d86de57eb53d5cc95e265",
+  "underground_parking_lot.glb": "glb:sha256:d460eecd2ca5dab1e0556064f0cd8a2c051a6c43fceffb15bfce7259e1926af8",
+}
+
 export interface ModelFloorMetadata {
   floorKey: string
   displayName: string

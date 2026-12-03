@@ -5,6 +5,14 @@ namespace SmartParking.UserService.Tests;
 
 internal sealed class SearchTestCapacity(SearchTestClock clock, string mode) : IDiscoveryCapacityBatchReader
 {
+    public List<Guid[]> TenantBatches { get; } = [];
+    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] ids, CancellationToken ct)
+    {
+        TenantBatches.Add(ids);
+        return Task.FromResult(mode == "missingTenant" ? new Dictionary<Guid, Guid>() : ids.ToDictionary(id => id, _ => TestTenant));
+    }
+    public Guid TestTenant { get; set; } = Guid.NewGuid();
+
     public Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct) =>
         throw new NotSupportedException("This fixture exercises discovery reads only.");
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

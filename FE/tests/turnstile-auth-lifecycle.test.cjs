@@ -587,6 +587,7 @@ function setupSignUpFixture(options = {}) {
     '../../../components/icon/UntitledIcon': { UntitledIcon: 'untitled-icon' },
     '../../../lib/authApi': { authApi: mockAuthApi, AuthApiError },
     '../../../lib/ownerApi': { ownerApi: mockOwnerApi },
+    '../../../lib/uiToast': { showUiToast() {} },
     '../../../components/common/TurnstileWidget': {
       TurnstileWidget: 'TurnstileWidget',
     },
@@ -609,6 +610,25 @@ function setupSignUpFixture(options = {}) {
 
   const getNodes = () => findNodes(render());
 
+  function submit() {
+    const nodes = getNodes();
+    const fields = nodes.filter((node) => node.props?.required).map(({ props }) => ({
+      id: props.id,
+      type: props.type,
+      value: props.value ?? '',
+      checked: props.checked,
+      validity: { typeMismatch: false },
+      focus() {},
+    }));
+    return nodes.find((node) => node.type === 'form').props.onSubmit({
+      preventDefault() {},
+      currentTarget: {
+        querySelectorAll: () => fields,
+        elements: { namedItem: (id) => fields.find((field) => field.id === id) },
+      },
+    });
+  }
+
   const setDriverToken = (tok) => {
     driverToken = tok;
     const widget = getNodes().find((n) => n.type === 'TurnstileWidget' && n.props?.action === 'driver_register');
@@ -626,6 +646,7 @@ function setupSignUpFixture(options = {}) {
     getNodes,
     setDriverToken,
     setOwnerToken,
+    submit,
     getDriverCalls: () => driverCalls,
     getOwnerCalls: () => ownerCalls,
     getDriverResetCalls: () => driverResetCalls,
@@ -651,10 +672,7 @@ test('Scenario 20 & 21: SignUp Driver attaches turnstileToken, preserves on clie
   const f = setupSignUpFixture('driver');
   f.setDriverToken('token-driver-valid');
 
-  // Driver submit with mismatched password fails client validation
-  const driverFormNode = f.getNodes().find((n) => n.type === 'form');
-  // Trigger submit while fields are empty
-  await driverFormNode.props.onSubmit({ preventDefault: () => {} });
+  await f.submit();
 
   assert.equal(f.getDriverCalls().length, 0, 'Pre-submit client validation prevents API submission');
   assert.equal(f.getDriverResetCalls(), 0, 'WIDGET MUST NOT BE RESET on pre-submit client validation error');
@@ -671,15 +689,14 @@ test('Scenario 22: SignUp Driver retains token on HTTP 429 Rate Limit', async ()
   if (nameInput) nameInput.props.onChange({ target: { value: 'Driver Name' } });
   const emailInput = f.getNodes().find((n) => n.props?.placeholder === 'you@example.com');
   if (emailInput) emailInput.props.onChange({ target: { value: 'driver@test.com' } });
-  const pwInput = f.getNodes().find((n) => n.props?.placeholder === 'Optional, 8–15 characters');
+  const pwInput = f.getNodes().find((n) => n.props?.id === 'driver-password');
   if (pwInput) pwInput.props.onChange({ target: { value: 'Password@123' } });
   const cpwInput = f.getNodes().find((n) => n.props?.placeholder === 'Repeat your password');
   if (cpwInput) cpwInput.props.onChange({ target: { value: 'Password@123' } });
 
   f.setDriverToken('driver-token-waiting-cooldown');
 
-  const form = f.getNodes().find((n) => n.type === 'form');
-  await form.props.onSubmit({ preventDefault: () => {} });
+  await f.submit();
 
   assert.equal(f.getDriverCalls().length, 0, 'Registration cannot send OTP before simulation');
   const demo = f.getNodes().find(n => n.type === 'vneid-simulation');
@@ -700,15 +717,14 @@ test('Scenario 23 & 25: SignUp Driver resets widget on 400 VALIDATION_FAILED or 
   if (nameInput) nameInput.props.onChange({ target: { value: 'Driver Name' } });
   const emailInput = f.getNodes().find((n) => n.props?.placeholder === 'you@example.com');
   if (emailInput) emailInput.props.onChange({ target: { value: 'driver@test.com' } });
-  const pwInput = f.getNodes().find((n) => n.props?.placeholder === 'Optional, 8–15 characters');
+  const pwInput = f.getNodes().find((n) => n.props?.id === 'driver-password');
   if (pwInput) pwInput.props.onChange({ target: { value: 'Password@123' } });
   const cpwInput = f.getNodes().find((n) => n.props?.placeholder === 'Repeat your password');
   if (cpwInput) cpwInput.props.onChange({ target: { value: 'Password@123' } });
 
   f.setDriverToken('bad-driver-token');
 
-  const form = f.getNodes().find((n) => n.type === 'form');
-  await form.props.onSubmit({ preventDefault: () => {} });
+  await f.submit();
 
   assert.equal(f.getDriverCalls().length, 0, 'Registration cannot send OTP before simulation');
   const demo = f.getNodes().find(n => n.type === 'vneid-simulation');
@@ -721,18 +737,22 @@ test('Scenario 23 & 25: SignUp Driver resets widget on 400 VALIDATION_FAILED or 
 
 test('Owner registration waits for the demo and preserves the form on cancel', async () => {
   const f = setupSignUpFixture('business');
-  for (const [placeholder, value] of [
-    ['Your full name', 'Demo Owner'],
-    ['Company or lot name', 'Demo Parking'],
-    ['business@company.com', 'owner@example.com'],
-    ['0901-xxx-xxx', '0901234567'],
+  for (const [id, value] of [
+    ['business-contact', 'Demo Owner'],
+    ['business-name', 'Demo Parking'],
+    ['business-email', 'owner@example.com'],
+    ['business-phone', '0901234567'],
+    ['business-password', 'Password@123'],
+    ['business-confirm-password', 'Password@123'],
   ]) {
-    f.getNodes().find(node => node.props?.placeholder === placeholder).props.onChange({ target: { value } });
+    f.getNodes().find(node => node.props?.id === id).props.onChange({ target: { value } });
   }
-  f.getNodes().find(node => node.type === 'button' && node.props?.children === 'Partner Terms & Conditions').props.onClick();
+  await f.submit();
+  assert.equal(f.getNodes().find(node => node.props?.id === 'tnc').props['aria-invalid'], true);
+  f.getNodes().find(node => node.props?.id === 'tnc').props.onChange();
   f.getNodes().find(node => typeof node.props?.onAccept === 'function').props.onAccept();
 
-  const submit = () => f.getNodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  const submit = f.submit;
   const demo = () => f.getNodes().find(node => node.type === 'vneid-simulation');
   await submit();
   assert.equal(f.getOwnerCalls().length, 0);

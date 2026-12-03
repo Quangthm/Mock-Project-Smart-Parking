@@ -1,5 +1,7 @@
 # Session Review — 2026-11-08
 
+**3 December 2026 · SPARK-272 configuration cutover.** Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
+
 ## 1. Session Information
 - **Session ID:** TASK-SPARK-273-SESSION-20261108
 - **Date:** 8–9 November 2026 (Asia/Saigon)

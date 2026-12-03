@@ -866,17 +866,13 @@ Initializer local đã cấu hình User TLS + public CA + User read. Sau chạy 
 
 ### 6.2. Tìm bãi qua Docker
 
-Khi User TLS, Assistant keyring/corpus và DB nền đã xong:
+Người phụ trách chatbot xác minh origin Operations HTTPS từ container Assistant trước khi thử Search và Operations reads. Listener `https://operation-service:8443` thuộc overlay đã xóa. TLS của User vẫn dành riêng cho User. Khi đã xác nhận hostname và CA, phối hợp với Technical Lead để cập nhật origin cho từng read đang bật, rồi chạy app theo LOCAL-SETUP:
 
 ```powershell
-./scripts/initialize-discovery-docker.ps1
-./scripts/initialize-discovery-docker.ps1 -CheckOnly
-./scripts/run-discovery-docker.ps1
+.\scripts\run-app-service.ps1 -Service All
 ```
 
-Initializer tạo CA/PFX riêng cho Facility/Operations/Payment và credential discovery có hạn 90 ngày trong thư mục được `.env` tham chiếu, không rotate JWT/User/keyring. Runner build app, probe schema, kiểm API HTTPS thật rồi mới mở Search. DB mới nhận migration discovery từ Compose; **volume cũ không tự chạy lại init SQL**. Nếu probe thiếu schema, backup và nhờ DB owner review/áp `scripts/database/migrations/20261106_facility_discovery_publication.sql`; không reset volume. `-ReplaceLegacyContainers` chỉ dùng khi có container parking/reservation cũ cần đổi tên, theo LOCAL-SETUP.
-
-Search trong Docker dùng `https://operation-service:8443`; Facility/Payment dùng HTTPS 8443 nội bộ. Không dùng localhost làm owner origin. Với host hoặc ingress khác, dùng origin/trust do người quản lý cung cấp. `Assistant__Reads__Search__MaxAgeSeconds=60` và `...ClockSkewSeconds=5` là cấu hình dev của initializer, không là SLA production.
+Kiểm tra schema với DB owner nếu thiếu dữ liệu publication. Trên volume cũ, kiểm tra lịch sử migration trước khi xử lý. Đối chiếu các route, biến cấu hình, tiêu chí TLS và hành trình Driver trong [bàn giao DC-R1](../../ai/tasks/active/chatbot-development-progress.md).
 
 **Tạo kết quả dương:** site phải đi qua onboarding Owner + Admin approve, có provision evidence hoàn tất và thuộc tenant của Owner. Seed DEMO-HQ không tự có chứng cứ này. Sau đó dùng API client local với phiên Owner hợp lệ, gửi `PUT /api/parking-lots/{siteId}/publication` tới Facility (mặc định `http://localhost:5045`), JSON theo site đã duyệt:
 
@@ -894,22 +890,22 @@ Search trong Docker dùng `https://operation-service:8443`; Facility/Payment dù
 
 `lotType` phải khớp hồ sơ được duyệt (`outdoor`, `basement`, `multi_storey`), không chọn tùy ý để vượt validation. Kỳ vọng 204; 403/404/409 phải xử lý quyền/onboarding, không sửa DB để né kiểm tra. Kiểm catalogue bằng `GET /api/public/parking-sites?lat=10.7769&lon=106.7009&radiusKm=5&vehicleType=CAR`. JWT không ghi trong lệnh shell/history hay bằng chứng.
 
-Nếu cần giá, Payment owner cấu hình tariff có hiệu lực và thêm đúng dòng `DiscoveryPricing__SiteTenants__<site-uuid>=<tenant-uuid>` vào `pricing-bindings.env` trong `SMARTPARK_DISCOVERY_DOCKER_DIRECTORY`, rồi recreate Payment bằng runner. Không lấy tên bãi để suy tenant. `items=[]` là đường đọc thành công nhưng chưa có dữ liệu phù hợp, không phải positive card PASS.
+Nếu cần giá, Payment owner cấu hình tariff có hiệu lực cho site/tenant. Operations lấy tenant từ CAR candidate hoặc trạng thái cấu trúc đang hoạt động. Thiếu tenant trả lỗi dependency. `items=[]` là đường đọc thành công nhưng chưa có dữ liệu phù hợp, không phải positive card PASS.
 
-**Giới hạn source hiện tại:** Operations dùng nguồn capacity chưa hỗ trợ (`UnsupportedDiscoveryCapacity`), nên chỗ trống có thể unknown dù site có 48 slot. Không nghiệm thu “còn N chỗ” hoặc filter available=true có kết quả dương cho đến khi có nguồn authoritative.
+**Đối chiếu chất lượng kết quả:** Operations trả chất lượng theo bằng chứng cho từng site. Kiểm tra cả exact, lowerBound và unknown với dữ liệu đã được xác nhận. Adapter chatbot hiện dựa vào `availableCount`; ca chỉ có cận dưới cần kiểm tra tương thích riêng. Khi thiếu giá, giữ lý do nguồn. Lỗi dependency hoặc lỗi parse phải hiện là lỗi đọc dữ liệu.
 
 ### 6.3. Lịch đặt Driver
 
-Chỉ bật `Assistant__Reads__Operations__Enabled=true` và origin HTTPS khi Operations owner đã chuẩn bị `/api/me/reservations` + detail, JWT trust tương ứng, schema và fixture A/B. Các route booking hiện bị gate bởi `ReservationAdmission:Enabled`; chỉ bật Assistant read không mở được owner API. Làm đầy đủ [reservation admission](../../LOCAL-SETUP.md#56-reservation-admission-và-gate-audit-spark-273) theo môi trường được giao, không bật write admission chỉ để che lỗi đọc.
+Các route lịch thuộc app stack chính. Người phụ trách chatbot phối hợp với Operations và Technical Lead để xác minh origin HTTPS, JWT trust, schema và fixture Driver A/B trước khi kiểm tra `Assistant__Reads__Operations__Enabled` trên môi trường được giao.
 
-Sau đổi root `.env`, chạy `setup.ps1 -AssistantCheck` và recreate Assistant. Kiểm capabilities rồi gọi từng ca thực; `readMyReservations=true` là điều kiện cấu hình ở Assistant, chưa chứng minh owner trả 200. Nếu owner trả `RESERVATION_ADMISSION_DISABLED`, ghi BLOCKED positive reads, không đổi thành empty PASS.
+Sau khi Technical Lead cập nhật `.env`, dùng `setup.ps1 -AssistantCheck` và recreate Assistant theo LOCAL-SETUP. `readMyReservations=true` cho biết cấu hình cho phép đọc. Kiểm tra kết quả thực tế bằng hai phiên Driver; ghi lỗi xác thực, phân quyền hoặc dependency riêng với danh sách rỗng hợp lệ.
 
 | Bên phụ trách | Đầu vào để chạy với dữ liệu thật |
 | --- | --- |
-| Operations + DevOps | Reservation admission đã sẵn sàng, HTTPS tin cậy cho `/api/me/reservations`, `/api/me/reservations/{id}` và `/api/parking-search`. Own reads hiện dùng consumer JWT authentication của booking admission với issuer/audience/JWKS và TLS tương ứng; `OwnReservationReads` legacy không phải scheme của route hiện hành. Cần bật `Discovery`, cấu hình HTTPS đến Facility và Payment, ngưỡng freshness và chuẩn bị lịch cho hai Account A/B. |
+| Operations + DevOps | Chuẩn bị lịch của hai Account A/B, issuer/audience/JWKS và HTTPS tin cậy cho Assistant đến Operations. Kiểm tra nguồn Facility/Payment và freshness của core search trong cấu hình ứng dụng chính. |
 | UserService + QA | Hai tài khoản Driver và phiên đăng nhập thật, cùng quyền truy cập môi trường test. Giữ token trong phiên đăng nhập hoặc công cụ test riêng. |
 | Facility | Bãi đang hoạt động đã công bố, tọa độ và loại xe hỗ trợ. Cung cấp tọa độ của một vùng chắc chắn không có bãi để test rỗng. |
-| Payment + Operations | Cấu hình khóa dịch vụ discovery và ràng buộc site–tenant để Operations gọi Payment khi tìm bãi. |
+| Payment + Operations | Kiểm tra JWT Operations dành cho Payment với quyền `discovery:prices:read`, cặp site/tenant có bằng chứng và tariff hiệu lực cho ca kiểm tra giá. |
 
 | ID / mức | Điều kiện riêng | Thao tác | Kết quả mong đợi |
 | --- | --- | --- | --- |
@@ -1024,7 +1020,7 @@ Luồng thực tế: FE → IoT Assistant API → kiểm JWT/role + lưu hội t
 | `compose.app.yml`, `scripts/run-app-service.ps1` | User, Facility, Operation, Payment, Notification, FE; ghép Assistant khi bật |
 | `compose.assistant.yml`, `scripts/setup-assistant-docker.ps1` | Assistant, public JWT trust, keyring và corpus mount |
 | `compose.user-tls.yml`, `compose.assistant-trust.yml` | HTTPS từ Assistant tới User để đọc xe |
-| `compose.discovery.yml`, `compose.assistant-discovery-trust.yml` | HTTPS giữa các service phục vụ tìm bãi |
+| `compose.app.yml` | Core search uses the normal app runner. Enabled Assistant reads require trusted HTTPS owner origins. |
 | `src/Services/IoTService/SmartParking.IoTService.*` | API/Application/Infrastructure/Persistence của chatbot |
 | `FE/src/components/chat`, `FE/src/roles/admin/setting/AssistantSettings.tsx` | Widget và quản trị provider |
 | `tests/Services/SmartParking.IoTService.Tests`, `tests/frontend`, `scripts/test-*` | Regression và harness cách ly |

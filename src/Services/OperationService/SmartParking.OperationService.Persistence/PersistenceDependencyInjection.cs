@@ -26,6 +26,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<ISlotAllocationRepository, SlotAllocationRepository>();
         services.TryAddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<Application.Reservations.IReservationRequestRepository, ReservationRequestRepository>();
+        services.AddScoped<Application.Reservations.IReservationCancellationRequestRepository, ReservationCancellationRequestRepository>();
         services.AddScoped<Application.Reservations.IReservationWorkflowConcurrency, ReservationWorkflowConcurrency>();
         services.AddScoped<Application.Reservations.IReservationPolicyRepository, ReservationPolicyRepository>();
         services.AddScoped<Application.Reservations.IReservationAvailabilityRepository, ReservationAvailabilityRepository>();
@@ -39,6 +40,14 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IOccupancyOutboxStore, OccupancyOutboxStore>();
         services.AddScoped<Application.Policies.Ports.ILotPolicyRepository, LotPolicyRepository>();
         services.AddScoped<Application.PassPlans.Ports.IPassPlanRepository, PassPlanRepository>();
+        services.AddScoped<ISessionFineRepository, SessionFineRepository>();
+        services.AddScoped<ISessionCheckoutPreparationRepository, SessionCheckoutPreparationRepository>();
+        services.AddScoped<IFinancialAppealRepository, FinancialAppealRepository>();
+        services.AddScoped<IOperationalIncidentRepository, OperationalIncidentRepository>();
+        services.AddScoped<IViolationFindingRepository, ViolationFindingRepository>();
+        services.AddScoped<ISlotOverrideAuditRepository, SlotOverrideAuditRepository>();
+        services.AddScoped<IConflictRecoveryRepository, ConflictRecoveryRepository>();
+        services.AddScoped<IConflictLookupRepository, ConflictLookupRepository>();
         services.AddScoped<Application.Passes.IPassSubscriptionRequestRepository, PassSubscriptionRequestRepository>();
         return services;
     }

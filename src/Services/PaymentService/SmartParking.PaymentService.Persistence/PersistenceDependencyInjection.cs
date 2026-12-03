@@ -66,6 +66,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<ISubscriptionFinancialTermRepository, SubscriptionFinancialTermRepository>();
         services.AddScoped<ISubscriptionClosureCompensationRepository, SubscriptionClosureCompensationRepository>();
         services.AddScoped<IPassRevenueRepository, PassRevenueRepository>();
+        services.AddScoped<IParkingRevenueRepository, ParkingRevenueRepository>();
         services.AddScoped<IEventPublisher, OutboxEventPublisher>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IPaymentIntegrationHistoryRepository, PaymentIntegrationHistoryRepository>();

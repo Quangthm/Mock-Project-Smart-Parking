@@ -110,9 +110,12 @@ public sealed class ReservationQuartzDurabilityTests : ICurrentActor
         builder.Configuration["SMARTPARK_RABBITMQ_VHOST"] = Environment.GetEnvironmentVariable("SMARTPARK_SAGA_TEST_VHOST");
         builder.Configuration["ReservationAdmission:BrokerUser"] = Environment.GetEnvironmentVariable("SMARTPARK_SAGA_TEST_USER");
         builder.Configuration["ReservationAdmission:BrokerPassword"] = Environment.GetEnvironmentVariable("SMARTPARK_SAGA_TEST_PASSWORD");
-        builder.Configuration["ReservationAdmission:Enabled"] = "true";
-        builder.Configuration["ReservationAdmission:SagaConsumersEnabled"] = "true";
-        builder.Configuration["Messaging:OutboxDeliveryEnabled"] = "true";
+        using var serviceKey = System.Security.Cryptography.RSA.Create(2048);
+        builder.Configuration["ReservationIntegration:OperationsPrivateKeyPem"] = serviceKey.ExportPkcs8PrivateKeyPem();
+        builder.Configuration["Services:Parking"] = "https://facility.invalid";
+        builder.Configuration["Services:Payment"] = "https://payment.invalid";
+        builder.Configuration["Discovery:MaxAgeSeconds"] = "60";
+        builder.Configuration["Discovery:ClockSkewSeconds"] = "5";
         builder.Configuration["Services:Key"] = "test-only-placeholder-key-for-isolated-host";
         builder.Configuration["JwtValidation:Issuer"] = "urn:test";
         builder.Configuration["JwtValidation:Audience"] = "urn:test";

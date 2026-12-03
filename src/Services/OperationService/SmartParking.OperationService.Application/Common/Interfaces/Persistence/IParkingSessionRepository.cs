@@ -8,6 +8,9 @@ public interface IParkingSessionRepository : IRepository<ParkingSessionRow>
 {
     Task<bool> HasUncertainScanEvidenceAsync(Guid tenantId, Guid siteId, DateTimeOffset at, CancellationToken ct);
     Task<bool> HasLiveSlotAsync(Guid slotId, CancellationToken ct);
+
+    Task<ParkingSessionRow?> FindByIdAsync(Guid sessionId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ParkingSessionRow>> ListByAccountAsync(Guid accountId, CancellationToken cancellationToken = default);
     Task<ParkingSessionRow?> FindForUpdateAsync(Guid tenantId, Guid siteId, Guid sessionId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsAsync(Guid tenantId, Guid siteId, CancellationToken ct);
     Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenantId, Guid siteId, string plate, CancellationToken ct);

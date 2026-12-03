@@ -119,6 +119,10 @@ public sealed class DevAuthenticationHandler : AuthenticationHandler<Authenticat
         {
             claims.Add(new(ClaimTypes.Role, "ADMIN"));
         }
+        else if (token.Contains("owner", StringComparison.OrdinalIgnoreCase))
+        {
+            claims.Add(new(ClaimTypes.Role, "OWNER"));
+        }
         else if (token.Contains("operator", StringComparison.OrdinalIgnoreCase))
         {
             claims.Add(new(ClaimTypes.Role, "OPERATOR"));

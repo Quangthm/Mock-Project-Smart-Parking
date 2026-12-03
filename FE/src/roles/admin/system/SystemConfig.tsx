@@ -1,6 +1,7 @@
 import { useState } from "react"
 
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
+import { Badge } from "../../../components/ui/Badge"
 import { PageHeader } from "../../../components/ui/PageHeader"
 import { AdminPolicyConsole } from "./AdminPolicyConsole"
 import { EffectivePolicyView } from "./EffectivePolicyView"
@@ -16,26 +17,22 @@ const TABS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: "parameters", label: "Platform Parameters", icon: "sliders" },
 ]
 
+const UNAVAILABLE_SETTINGS = {
+  devices: {
+    title: "Device Connectivity",
+    description: "Live device status and controls are unavailable in Admin.",
+    items: ["AI cameras", "Barrier gates", "Occupancy sensors"],
+  },
+  parameters: {
+    title: "Platform Parameters",
+    description: "Platform-wide controls are unavailable in Admin. Reservation rules are managed under Operational Policies.",
+    items: ["Platform fee", "System-wide maintenance"],
+  },
+}
+
 export function SystemConfig() {
-  const [config, setConfig] = useState({
-    cameraAI: true,
-    barrier: true,
-    sensorNetwork: true,
-
-    lotCapacity: 500,
-    maintenanceMode: false,
-
-    defaultGracePeriod: 15,
-    platformFee: 15,
-  })
-
-  const [saved, setSaved] = useState(false)
   const [tab, setTab] = useState<TabId>("policies")
-
-  function save() {
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
-  }
+  const unavailable = tab === "devices" || tab === "parameters" ? UNAVAILABLE_SETTINGS[tab] : null
 
   function onTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return
@@ -50,7 +47,7 @@ export function SystemConfig() {
       <PageHeader
         title="System Configuration"
         variant="compact"
-        description="Operational policies, integrations, device connectivity, and platform defaults."
+        description="Manage operational policies and view integration availability."
       />
 
       <div
@@ -101,213 +98,19 @@ export function SystemConfig() {
 
         {tab === "integrations" && <IntegrationSettingsView />}
 
-        {tab === "devices" && (
-          <div className="system-config-grid">
-            <section className="card system-config-card">
-              <h3
-                style={{
-                  fontFamily: "Be Vietnam Pro",
-                  fontWeight: 600,
-                  fontSize: "0.95rem",
-                  marginBottom: "1rem",
-                  color: "var(--fg)",
-                }}
-              >
-                <UntitledIcon name="link" size={18} /> Device Connectivity
-              </h3>
-              {[
-                {
-                  key: "cameraAI",
-                  label: "AI Camera System",
-                  desc: "License plate recognition for all lots",
-                },
-
-                {
-                  key: "barrier",
-                  label: "Barrier Gates",
-                  desc: "Automated entry/exit control",
-                },
-
-                {
-                  key: "sensorNetwork",
-                  label: "Sensor Network",
-                  desc: "Real-time occupancy sensors",
-                },
-              ].map((d) => (
-                <div
-                  key={d.key}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "0.625rem 0",
-                    borderBottom: "1px solid var(--border)",
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontWeight: 500,
-                        fontSize: "0.875rem",
-                        color: "var(--fg)",
-                      }}
-                    >
-                      {d.label}
-                    </div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-                      {d.desc}
-                    </div>
-                  </div>
-                  <label
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      cursor: "pointer",
-                      gap: "0.5rem",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={config[d.key as "cameraAI" | "barrier" | "sensorNetwork"]}
-                      onChange={(e) =>
-                        setConfig((c) => ({ ...c, [d.key]: e.target.checked }))
-                      }
-                    />
-                    <span
-                      style={{
-                        fontSize: "0.8rem",
-                        color: config[d.key as "cameraAI" | "barrier" | "sensorNetwork"] ? "var(--badge-success-fg)" : "var(--badge-danger-strong)",
-                        fontWeight: 600,
-                      }}
-                    >
-                      {config[d.key as "cameraAI" | "barrier" | "sensorNetwork"] ? "Online" : "Offline"}
-                    </span>
-                  </label>
-                </div>
+        {unavailable && (
+          <section className="card system-config-card max-w-2xl" aria-labelledby="unavailable-settings-heading">
+            <h3 id="unavailable-settings-heading" className="font-semibold">{unavailable.title}</h3>
+            <p className="mt-2 text-sm text-[var(--muted)]">{unavailable.description}</p>
+            <ul className="mt-4 divide-y divide-[var(--border)]">
+              {unavailable.items.map(item => (
+                <li key={item} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                  <span>{item}</span>
+                  <Badge tone="muted">Unavailable</Badge>
+                </li>
               ))}
-            </section>
-          </div>
-        )}
-
-        {tab === "parameters" && (
-          <div className="system-config-grid">
-            <section className="card system-config-card">
-              <h3
-                style={{
-                  fontFamily: "Be Vietnam Pro",
-                  fontWeight: 600,
-                  fontSize: "0.95rem",
-                  marginBottom: "1rem",
-                  color: "var(--fg)",
-                }}
-              >
-                <UntitledIcon name="sliders" size={18} /> Platform Parameters
-              </h3>
-              <div
-                className="system-config-parameters"
-                style={{
-                  display: "grid",
-                  gap: "0.875rem",
-                }}
-              >
-                <div>
-                  <label className="label" htmlFor="system-platform-fee">Platform Fee (%)</label>
-                  <input
-                    id="system-platform-fee"
-                    className="input"
-                    type="number"
-                    min={0}
-                    max={50}
-                    value={config.platformFee}
-                    onChange={(e) =>
-                      setConfig((c) => ({ ...c, platformFee: +e.target.value }))
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="system-grace-period">Default Grace Period (min)</label>
-                  <input
-                    id="system-grace-period"
-                    className="input"
-                    type="number"
-                    min={0}
-                    max={60}
-                    value={config.defaultGracePeriod}
-                    onChange={(e) =>
-                      setConfig((c) => ({
-                        ...c,
-                        defaultGracePeriod: +e.target.value,
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-              <div
-                style={{
-                  marginTop: "0.875rem",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.75rem",
-                }}
-              >
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    cursor: "pointer",
-                    fontSize: "0.875rem",
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={config.maintenanceMode}
-                    onChange={(e) =>
-                      setConfig((c) => ({
-                        ...c,
-                        maintenanceMode: e.target.checked,
-                      }))
-                    }
-                  />
-                  <span
-                    style={{
-                      color: config.maintenanceMode ? "#ef4444" : "var(--fg)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    Maintenance Mode
-                  </span>
-                </label>
-                {config.maintenanceMode && (
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      fontSize: "0.75rem",
-                      color: "#ef4444",
-                    }}
-                  >
-                    <UntitledIcon name="alert" size={14} /> Platform is in
-                    maintenance
-                  </span>
-                )}
-              </div>
-            </section>
-            <button
-              className="btn-primary"
-              style={{ alignSelf: "flex-start" }}
-              onClick={save}
-            >
-              {saved ? (
-                <>
-                  <UntitledIcon name="check" size={16} /> Saved
-                </>
-              ) : (
-                "Save Preview"
-              )}
-            </button>
-          </div>
+            </ul>
+          </section>
         )}
       </div>
     </div>

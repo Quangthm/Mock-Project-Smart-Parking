@@ -70,15 +70,19 @@ public sealed class DiscoveryOwners(IHttpClientFactory clients, DiscoveryOrigins
         using var request = CandidateRequest();
         request.Content = JsonContent.Create(new { sites = sites.Select(s => new { s.SiteId, s.ConfigurationVersion }),
             filter.VehicleType, at, startAt = filter.StartAt?.ToUniversalTime(), endAt = filter.EndAt?.ToUniversalTime() });
-        return await Read<CandidateBatch>("discovery-facility", request, ct);
+        return await Read<CandidateBatch>("discovery-facility", request, ct, ScanJson);
     }
 
-    public async Task<PriceBatch> Prices(Guid[] ids, SearchFilter filter, DateTimeOffset at, CancellationToken ct)
+    public async Task<PriceBatch> Prices(PricingSiteScope[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct)
     {
-        if (origins.Payment is null || string.IsNullOrWhiteSpace(origins.PaymentKey)) throw DiscoveryFailure.Unavailable();
+        if (origins.Payment is null) throw DiscoveryFailure.Unavailable();
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(origins.Payment, "/internal/discovery/prices:read"));
-        request.Headers.Add("X-Discovery-Service-Key", origins.PaymentKey);
-        request.Content = JsonContent.Create(new { siteIds = ids, filter.VehicleType, at, filter.StartAt, filter.EndAt });
+        try
+        {
+            request.Headers.Authorization = new("Bearer", Reservations.PaymentServiceToken.Create(configuration, "discovery:prices:read"));
+        }
+        catch (Application.Common.Models.Exceptions.ReservationGateException) { throw DiscoveryFailure.Unavailable(); }
+        request.Content = JsonContent.Create(new { sites, filter.VehicleType, at, filter.StartAt, filter.EndAt });
         return await Read<PriceBatch>("discovery-payment", request, ct);
     }
 

@@ -1,3 +1,4 @@
+using MassTransit;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -34,7 +35,7 @@ public sealed class ProfileOutboxBrokerTests
         var message = ProfileOutboxTests.NewEvent(userId);
 
         // Independent provisioning occurs before the producer starts; there is no Audit consumer.
-        var brokerSettings = ProfileOutboxTests.Configuration(brokerPort, deliver: true);
+        var brokerSettings = ProfileOutboxTests.Configuration(brokerPort);
         var factory = new ConnectionFactory
         {
             HostName = "127.0.0.1", Port = brokerPort,
@@ -55,12 +56,13 @@ public sealed class ProfileOutboxBrokerTests
             // This gate closes only the producer's connection. The real broker stays running,
             // and the persisted DestinationAddress stays unchanged throughout recovery.
             await using var gate = new BrokerConnectionGate(brokerPort);
-            var configuration = ProfileOutboxTests.Configuration(gate.Port, deliver: true);
+            var configuration = ProfileOutboxTests.Configuration(gate.Port);
             using var host = Host.CreateDefaultBuilder().ConfigureLogging(log => log.ClearProviders())
                 .ConfigureServices(services =>
                 {
                     services.AddDbContext<AppDbContext>(options => options.UseNpgsql(fixture.ConnectionString));
-                    services.AddProfileMessaging(configuration, registration => registration.AddProfileOutbox(configuration));
+                    services.AddProfileMessaging(configuration, ProfileOutboxRegistration.AddProfileOutbox,
+                    (endpoint, context) => endpoint.UseEntityFrameworkOutbox<AppDbContext>(context));
                 }).Build();
             await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
             try

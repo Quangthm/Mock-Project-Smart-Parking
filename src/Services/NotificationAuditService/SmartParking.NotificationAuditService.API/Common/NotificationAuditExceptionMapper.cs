@@ -71,6 +71,10 @@ public sealed class NotificationAuditExceptionMapper
                 StatusCodes.Status400BadRequest,
                 "DOMAIN_ERROR",
                 exception.Message)),
+            [typeof(NotificationConflictException)] = exception => new(NotificationErrorResponse.Error(
+                StatusCodes.Status409Conflict,
+                ((NotificationConflictException)exception).Code,
+                exception.Message)),
             [typeof(NotificationForbiddenException)] = _ => new(NotificationErrorResponse.Error(
                 StatusCodes.Status403Forbidden,
                 "FORBIDDEN",

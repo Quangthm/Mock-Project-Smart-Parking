@@ -130,6 +130,111 @@
       "key": "passServiceFreezeToken",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "operatorEmail",
+      "value": "operator@smartpark.local",
+      "type": "string"
+    },
+    {
+      "key": "operatorPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "operatorToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "operatorSiteId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "incidentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "incidentIdempotencyKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "incidentObservedAt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "incidentReceivedAt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "violationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "violationIdempotencyKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "overrideIdempotencyKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "observedSlotId",
+      "value": "b1000000-0000-4000-8000-000000000012",
+      "type": "string"
+    },
+    {
+      "key": "expectedSlotId",
+      "value": "b1000000-0000-4000-8000-000000000008",
+      "type": "string"
+    },
+    {
+      "key": "conflictReservationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "candidateAlternativeSlotId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "recoveryIdempotencyKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "driverToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cancelReservationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cancelRequestId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cancelIdempotencyKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cancelReasonMode",
+      "value": "VOLUNTARY",
+      "type": "string"
     }
   ],
   "auth": {
@@ -2522,6 +2627,1239 @@
             }
           },
           "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 - Operator Incidents, Violations & Conflicts (SPARK-334)",
+      "description": "Bộ kiểm thử SPARK-334 / SPARK-350 ([US-O05]) cho OperationService: Incidents (REPORTED -> IN_REVIEW -> RESOLVED -> CLOSED), Suspected-Violation Review (SUSPECTED -> IN_REVIEW -> CONFIRMED/DISMISSED), Manual Slot Overrides & Reservation-Conflict Recovery.",
+      "item": [
+        {
+          "name": "3.0 Login as Operator (Auto Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b?.data?.accessToken) { pm.collectionVariables.set(\"operatorToken\", b.data.accessToken); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{userBaseUrl}}/api/auth/login",
+              "host": [
+                "{{userBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập bằng tài khoản Operator để lấy Bearer token cho SPARK-334.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{operatorEmail}}\",\n  \"password\": \"{{operatorPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.1 Report Incident (POST /incidents -> 201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const uuid = pm.variables.replaceIn(\"{{$guid}}\");",
+                  "pm.collectionVariables.set(\"incidentIdempotencyKey\", uuid);",
+                  "const now = new Date();",
+                  "pm.collectionVariables.set(\"incidentReceivedAt\", now.toISOString());",
+                  "pm.collectionVariables.set(\"incidentObservedAt\", new Date(now.getTime() - 60000).toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Status is REPORTED\", () => pm.expect(b.data.status).to.eql(\"REPORTED\"));",
+                  "if (b?.data?.id) { pm.collectionVariables.set(\"incidentId\", b.data.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{incidentIdempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/incidents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "incidents"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"incidentType\": \"WRONG_SLOT\",\n  \"slotId\": \"{{observedSlotId}}\",\n  \"observationTime\": \"{{incidentObservedAt}}\",\n  \"receiptTime\": \"{{incidentReceivedAt}}\",\n  \"evidenceAvailable\": false,\n  \"isOfflineOutageReport\": false,\n  \"description\": \"Operator observed vehicle parked on bay A-12 instead of assigned bay.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.2 Replay Report Incident (Same Idempotency-Key -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK on replay\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Idempotency-Replayed header present\", () => pm.expect(pm.response.headers.get(\"Idempotency-Replayed\")).to.eql(\"true\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{incidentIdempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/incidents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "incidents"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"incidentType\": \"WRONG_SLOT\",\n  \"slotId\": \"{{observedSlotId}}\",\n  \"observationTime\": \"{{incidentObservedAt}}\",\n  \"receiptTime\": \"{{incidentReceivedAt}}\",\n  \"evidenceAvailable\": false,\n  \"isOfflineOutageReport\": false,\n  \"description\": \"Operator observed vehicle parked on bay A-12 instead of assigned bay.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.3 List Incidents (GET /incidents -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/incidents?status=REPORTED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "incidents"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "REPORTED"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "3.4 Get Incident Detail & Immutable History (GET /incidents/:id -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"History has initial entry\", () => pm.expect(pm.response.json().data.history.length).to.be.at.least(1));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/incidents/{{incidentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "incidents",
+                "{{incidentId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "3.5 Transition Incident REPORTED -> IN_REVIEW (PATCH /incidents/:id/transition -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Transitioned to IN_REVIEW\", () => pm.expect(pm.response.json().data.status).to.eql(\"IN_REVIEW\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/incidents/{{incidentId}}/transition",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "incidents",
+                "{{incidentId}}",
+                "transition"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetStatus\": \"IN_REVIEW\",\n  \"expectedVersion\": 1,\n  \"reason\": \"Inspecting allocation log and slot occupancy.\",\n  \"evidenceAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.6 Report Suspected Violation (POST /violations -> 201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"violationIdempotencyKey\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Status is SUSPECTED\", () => pm.expect(b.data.status).to.eql(\"SUSPECTED\"));",
+                  "if (b?.data?.id) { pm.collectionVariables.set(\"violationId\", b.data.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{violationIdempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/violations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "violations"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"incidentId\": \"{{incidentId}}\",\n  \"observedSlotId\": \"{{observedSlotId}}\",\n  \"expectedSlotId\": \"{{expectedSlotId}}\",\n  \"violationCategory\": \"WRONG_SLOT_PARKING\",\n  \"evidenceAvailable\": false,\n  \"lprConfidence\": 0.94,\n  \"notes\": \"Initial observation recorded without photo evidence yet.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.7 Review Violation SUSPECTED -> IN_REVIEW (PATCH /violations/:id/review -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Status is IN_REVIEW\", () => pm.expect(pm.response.json().data.status).to.eql(\"IN_REVIEW\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/violations/{{violationId}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "violations",
+                "{{violationId}}",
+                "review"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetStatus\": \"IN_REVIEW\",\n  \"expectedVersion\": 1,\n  \"reason\": \"Reviewing evidence.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.8 Negative: Confirm Violation Without Evidence (Expect 422 EVIDENCE_REQUIRED_FOR_CONFIRMATION)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Code is EVIDENCE_REQUIRED_FOR_CONFIRMATION\", () => pm.expect(pm.response.json().code).to.eql(\"EVIDENCE_REQUIRED_FOR_CONFIRMATION\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/violations/{{violationId}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "violations",
+                "{{violationId}}",
+                "review"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetStatus\": \"CONFIRMED\",\n  \"expectedVersion\": 2,\n  \"reason\": \"Attempting confirmation from LPR confidence only\",\n  \"permittedConsequence\": \"DOCUMENTED_CORRECTION\",\n  \"evidenceAvailable\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.9 Manual Slot Override UNKNOWN_SLOT_RECOVERY (POST /slot-overrides -> 200)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"overrideIdempotencyKey\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 or 409/404 depending on live slot\", () => pm.expect([200, 404, 409]).to.include(pm.response.code));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{overrideIdempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/slot-overrides",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "slot-overrides"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slotId\": \"{{observedSlotId}}\",\n  \"approvedCondition\": \"UNKNOWN_SLOT_RECOVERY\",\n  \"reason\": \"Manual inspection confirmed physical bay state.\",\n  \"incidentId\": \"{{incidentId}}\",\n  \"targetPhysicalVerifiedState\": \"AVAILABLE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.10 List Reservation Conflicts (GET /reservation-conflicts -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data;",
+                  "pm.test(\"Returns array\", () => pm.expect(items).to.be.an(\"array\"));",
+                  "if (items.length > 0) {",
+                  "  pm.collectionVariables.set(\"conflictReservationId\", items[0].reservationId);",
+                  "  if (items[0].compatibleAlternatives && items[0].compatibleAlternatives.length > 0) {",
+                  "    pm.collectionVariables.set(\"candidateAlternativeSlotId\", items[0].compatibleAlternatives[0].slotId);",
+                  "  }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/reservation-conflicts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "reservation-conflicts"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "3.11 Recover Reservation Conflict (POST /reservations/:id/conflict-recovery)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"recoveryIdempotencyKey\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 or 404 when no conflict exists\", () => pm.expect([200, 404]).to.include(pm.response.code));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{recoveryIdempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/reservations/{{conflictReservationId}}/conflict-recovery",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "reservations",
+                "{{conflictReservationId}}",
+                "conflict-recovery"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"ASSIGN_ALTERNATIVE\",\n  \"candidateSlotId\": \"{{candidateAlternativeSlotId}}\",\n  \"incidentId\": \"{{incidentId}}\",\n  \"reason\": \"Original bay occupied; moved claim to compatible free bay.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.12 Negative: Non-Operator Role Denied (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Owner token rejected with 403 Forbidden\", () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{operatorSiteId}}/incidents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{operatorSiteId}}",
+                "incidents"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 - Driver Reservation Cancellation & REQUEST Saga (SPARK-336)",
+      "item": [
+        {
+          "name": "01 - Check Cancellation Eligibility (200 OK)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "var body = pm.response.json();",
+                  "pm.test('Envelope success=true with eligibility fields', function () {",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.data).to.have.property('eligible');",
+                  "    pm.expect(body.data).to.have.property('refundEligible');",
+                  "    pm.expect(body.data).to.have.property('refundTermsSummary');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/reservations/{{cancelReservationId}}/cancellation-eligibility",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "reservations",
+                "{{cancelReservationId}}",
+                "cancellation-eligibility"
+              ]
+            }
+          }
+        },
+        {
+          "name": "02 - Submit Cancellation REQUEST (202 Accepted)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var uuid = pm.variables.replaceIn('{{$guid}}');",
+                  "pm.collectionVariables.set('cancelIdempotencyKey', uuid);",
+                  "if (!pm.collectionVariables.get('cancelReasonMode')) {",
+                  "    pm.collectionVariables.set('cancelReasonMode', 'VOLUNTARY');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202 Accepted', function () { pm.response.to.have.status(202); });",
+                  "var body = pm.response.json();",
+                  "pm.test('Receipt persisted with CHECKING state', function () {",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.data.cancellationRequestId).to.be.a('string');",
+                  "    pm.collectionVariables.set('cancelRequestId', body.data.cancellationRequestId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{cancelIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reasonMode\": \"{{cancelReasonMode}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/me/reservations/{{cancelReservationId}}/cancel-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "reservations",
+                "{{cancelReservationId}}",
+                "cancel-requests"
+              ]
+            }
+          }
+        },
+        {
+          "name": "03 - Replay Cancellation REQUEST (Same Idempotency-Key -> 202)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202 Accepted on idempotent replay', function () { pm.response.to.have.status(202); });",
+                  "var body = pm.response.json();",
+                  "pm.test('Same cancellationRequestId returned', function () {",
+                  "    pm.expect(body.data.cancellationRequestId).to.eql(pm.collectionVariables.get('cancelRequestId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{cancelIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reasonMode\": \"{{cancelReasonMode}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/me/reservations/{{cancelReservationId}}/cancel-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "reservations",
+                "{{cancelReservationId}}",
+                "cancel-requests"
+              ]
+            }
+          }
+        },
+        {
+          "name": "04 - Read Cancellation Request Status (200 OK)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "var body = pm.response.json();",
+                  "pm.test('Valid Saga state', function () {",
+                  "    pm.expect(['CHECKING', 'FINALIZING', 'CANCELLED', 'REJECTED', 'DENIED', 'FAILED_DEPENDENCY']).to.include(body.data.state);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cancellation-requests/{{cancelRequestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cancellation-requests",
+                "{{cancelRequestId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "05 - Read Own Reservation Detail (Cancellation & Physical State Separation)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "var body = pm.response.json();",
+                  "pm.test('Booking detail includes separated cancellation fields', function () {",
+                  "    pm.expect(body.data).to.have.property('facilityFailureEligible');",
+                  "    pm.expect(body.data).to.have.property('cancellationReason');",
+                  "    pm.expect(body.data).to.have.property('physicalSessionState');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/reservations/{{cancelReservationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "reservations",
+                "{{cancelReservationId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "06 - Negative: Missing Idempotency-Key (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 Bad Request', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reasonMode\": \"VOLUNTARY\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/me/reservations/{{cancelReservationId}}/cancel-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "reservations",
+                "{{cancelReservationId}}",
+                "cancel-requests"
+              ]
+            }
+          }
+        },
+        {
+          "name": "07 - Negative: Unauthenticated Eligibility Check (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/reservations/{{cancelReservationId}}/cancellation-eligibility",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "reservations",
+                "{{cancelReservationId}}",
+                "cancellation-eligibility"
+              ]
+            }
+          }
+        },
+        {
+          "name": "08 - Negative: Operator Token Forbidden on Driver Cancellation (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 Forbidden', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/reservations/{{cancelReservationId}}/cancellation-eligibility",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "reservations",
+                "{{cancelReservationId}}",
+                "cancellation-eligibility"
+              ]
+            }
+          }
         }
       ]
     }

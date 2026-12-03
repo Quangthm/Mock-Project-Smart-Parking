@@ -1,0 +1,1343 @@
+{
+  "info": {
+    "name": "SPARK-237 - Admin Access and Role Auth",
+    "description": "Manual/API verification for SPARK-237 (Admin user & account access changes, retired Operator permission arrays, scoped session revocation and audit projection).\n\nSafety: this collection contains NO real credentials, tokens or secrets. Every value is a placeholder supplied by `SPARK-237-Local.postman_environment.example.json` (or your own local environment). Requests are destructive by design - run them only against a disposable local UserDb/FacilityDb pair.\n\nPrerequisites: read `SPARK-237-manual-uat-guide.md`. The reviewed manual migration must be applied and the read-only verifier must report PASS before folder 04 can succeed.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "adminAccessToken", "value": "" },
+    { "key": "adminRefreshToken", "value": "" },
+    { "key": "ownerAccessToken", "value": "" },
+    { "key": "operatorAccessToken", "value": "" },
+    { "key": "driverAAccessToken", "value": "" },
+    { "key": "driverARefreshToken", "value": "" },
+    { "key": "driverBAccessToken", "value": "" },
+    { "key": "driverBRefreshToken", "value": "" },
+    { "key": "driverBRefreshTokenUsed", "value": "" },
+    { "key": "multiAccountAccessToken", "value": "" },
+    { "key": "adminUserId", "value": "" },
+    { "key": "driverAUserId", "value": "" },
+    { "key": "targetUserId", "value": "" },
+    { "key": "targetAccountId", "value": "" },
+    { "key": "createdOperatorUserId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 - Auth & Baseline Logins",
+      "description": "Establish one session per actor so later folders can prove per-user and per-account scoping. No request in this folder mutates data.",
+      "item": [
+        {
+          "name": "Login - seeded Admin",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success envelope', () => pm.expect(body.success).to.eql(true));",
+                  "pm.test('access token issued', () => pm.expect(body.data.accessToken).to.be.a('string'));",
+                  "pm.collectionVariables.set('adminAccessToken', body.data.accessToken);",
+                  "pm.collectionVariables.set('adminRefreshToken', body.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Owner",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('access token issued', () => pm.expect(body.data.accessToken).to.be.a('string'));",
+                  "pm.collectionVariables.set('ownerAccessToken', body.data.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Operator",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{operatorEmail}}\",\n  \"password\": \"{{operatorPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('access token issued', () => pm.expect(body.data.accessToken).to.be.a('string'));",
+                  "pm.collectionVariables.set('operatorAccessToken', body.data.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Driver A",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{driverAEmail}}\",\n  \"password\": \"{{driverAPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('access token issued', () => pm.expect(body.data.accessToken).to.be.a('string'));",
+                  "pm.collectionVariables.set('driverAAccessToken', body.data.accessToken);",
+                  "pm.collectionVariables.set('driverARefreshToken', body.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Driver B",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{driverBEmail}}\",\n  \"password\": \"{{driverBPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('access token issued', () => pm.expect(body.data.accessToken).to.be.a('string'));",
+                  "pm.collectionVariables.set('driverBAccessToken', body.data.accessToken);",
+                  "pm.collectionVariables.set('driverBRefreshToken', body.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Current session - Admin",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/auth/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "const payload = body.data || {};",
+                  "const candidate = payload.user || payload;",
+                  "const adminId = candidate && (candidate.userId || candidate.id);",
+                  "if (adminId) { pm.collectionVariables.set('adminUserId', adminId); }",
+                  "pm.test('identity returned', () => pm.expect(candidate).to.be.an('object'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Admin Directory & Expanded Account View",
+      "description": "Directory filters, the `disabled` status filter and the expanded ManagedUser contract (accounts[], isAdminLocked, isAdminDisabled, isProtectedAdmin, loginActivity[].accountId).",
+      "item": [
+        {
+          "name": "Directory - first page",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users?page=1&pageSize=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('paged envelope', () => {",
+                  "  pm.expect(body.success).to.eql(true);",
+                  "  pm.expect(body.data.items).to.be.an('array');",
+                  "  pm.expect(body.data.page).to.eql(1);",
+                  "  pm.expect(body.data.pageSize).to.eql(20);",
+                  "});",
+                  "pm.test('no credentials leaked', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|tokenHash|refreshToken/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Directory - status=disabled filter",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users?status=disabled&page=1&pageSize=50"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data.items || [];",
+                  "pm.test('every row reports disabled', () => {",
+                  "  items.forEach((item) => pm.expect(item.status).to.eql('disabled'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Directory - search and role filter",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users?search={{targetUserSearch}}&role=driver&page=1&pageSize=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data.items || [];",
+                  "pm.test('role filter respected', () => {",
+                  "  items.forEach((item) => pm.expect(item.roles).to.include('driver'));",
+                  "});",
+                  "if (items.length > 0) { pm.collectionVariables.set('targetUserId', items[0].id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail - expanded account view",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('user and loginActivity present', () => {",
+                  "  pm.expect(data.user).to.be.an('object');",
+                  "  pm.expect(data.loginActivity).to.be.an('array');",
+                  "});",
+                  "pm.test('expanded account fields', () => {",
+                  "  pm.expect(data.user.accounts).to.be.an('array');",
+                  "  pm.expect(data.user).to.have.property('isAdminLocked');",
+                  "  pm.expect(data.user).to.have.property('isAdminDisabled');",
+                  "  pm.expect(data.user).to.have.property('isProtectedAdmin');",
+                  "});",
+                  "pm.test('loginActivity carries accountId', () => {",
+                  "  data.loginActivity.forEach((row) => pm.expect(row).to.have.property('accountId'));",
+                  "});",
+                  "if (data.user.accounts.length > 0) { pm.collectionVariables.set('targetAccountId', data.user.accounts[0].id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail - unknown user returns USER_NOT_FOUND",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users/{{missingUserId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test('USER_NOT_FOUND code', () => pm.expect(body.code).to.eql('USER_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Input Validation & Sole Admin Protection",
+      "description": "The retired `{ \"status\": \"locked\" }` shape, missing/blank reason, unknown actions, idempotency mismatch and the sole seeded Admin guard.",
+      "item": [
+        {
+          "name": "Legacy status body rejected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"locked\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('legacy status shape is not accepted', () => pm.expect(pm.response.text()).to.not.match(/\"success\":true/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Missing reason rejected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"LOCK_USER\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('400 Bad Request', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Blank reason rejected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"LOCK_USER\",\n  \"reason\": \"   \"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('VALIDATION_FAILED code', () => pm.expect(body.code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown action rejected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"SUSPEND_USER\",\n  \"reason\": \"Not a supported action\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('400 Bad Request', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Idempotency header/body mismatch rejected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"LOCK_USER\",\n  \"reason\": \"Mismatch probe\",\n  \"idempotencyKey\": \"{{$guid}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('no access change applied', () => pm.expect(pm.response.text()).to.not.match(/\"success\":true/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Self change rejected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"LOCK_USER\",\n  \"reason\": \"Attempt to lock own Admin identity\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{adminUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "const body = pm.response.json();",
+                  "pm.test('ADMIN_ACCOUNT_PROTECTED code', () => pm.expect(body.code).to.eql('ADMIN_ACCOUNT_PROTECTED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sole seeded Admin protected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"DISABLE_USER\",\n  \"reason\": \"Attempt to disable the sole seeded Admin\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{seededAdminUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "const body = pm.response.json();",
+                  "pm.test('ADMIN_ACCOUNT_PROTECTED code', () => pm.expect(body.code).to.eql('ADMIN_ACCOUNT_PROTECTED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Non-Admin actor forbidden",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{driverAAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users?page=1&pageSize=5"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('403 Forbidden', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - 6 Explicit Actions, Independence & Idempotency",
+      "description": "The six explicit actions, restriction independence (lock vs disable vs account disable) and idempotency replay/conflict behaviour.",
+      "item": [
+        {
+          "name": "LOCK_USER",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"LOCK_USER\",\n  \"reason\": \"UAT - administrative lock\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('user reported locked', () => {",
+                  "  pm.expect(body.success).to.eql(true);",
+                  "  pm.expect(body.data.status).to.eql('locked');",
+                  "  pm.expect(body.data.isAdminLocked).to.eql(true);",
+                  "  pm.expect(body.data.isAdminDisabled).to.eql(false);",
+                  "});",
+                  "pm.test('lock reason recorded', () => pm.expect(body.data.adminLockedReason).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "LOCK_USER - repeat rejected",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"LOCK_USER\",\n  \"reason\": \"UAT - repeat lock\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "const body = pm.response.json();",
+                  "pm.test('INVALID_STATUS_TRANSITION code', () => pm.expect(body.code).to.eql('INVALID_STATUS_TRANSITION'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Idempotent replay - same key and reason",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"UNLOCK_USER\",\n  \"reason\": \"UAT - idempotent unlock\",\n  \"idempotencyKey\": \"{{idempotencyKey}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = pm.variables.replaceIn('{{$guid}}');",
+                  "pm.collectionVariables.set('idempotencyKey', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('unlocked', () => pm.expect(body.data.status).to.eql('active'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Idempotent replay - replay same request",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"UNLOCK_USER\",\n  \"reason\": \"UAT - idempotent unlock\",\n  \"idempotencyKey\": \"{{idempotencyKey}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('same result, no second transition', () => pm.expect(body.data.status).to.eql('active'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Idempotent replay - different reason conflicts",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"UNLOCK_USER\",\n  \"reason\": \"UAT - different reason for the same key\",\n  \"idempotencyKey\": \"{{idempotencyKey}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "const body = pm.response.json();",
+                  "pm.test('IDEMPOTENCY_CONFLICT code', () => pm.expect(body.code).to.eql('IDEMPOTENCY_CONFLICT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DISABLE_USER",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"DISABLE_USER\",\n  \"reason\": \"UAT - administrative disable\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('user reported disabled', () => {",
+                  "  pm.expect(body.data.status).to.eql('disabled');",
+                  "  pm.expect(body.data.isAdminDisabled).to.eql(true);",
+                  "  pm.expect(body.data.isAdminLocked).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Independence - disable does not lock",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const user = pm.response.json().data.user;",
+                  "pm.test('lock and disable stay independent', () => {",
+                  "  pm.expect(user.isAdminDisabled).to.eql(true);",
+                  "  pm.expect(user.isAdminLocked).to.eql(false);",
+                  "});",
+                  "pm.test('accounts untouched by user disable', () => {",
+                  "  user.accounts.forEach((account) => pm.expect(account.isAdminDisabled).to.eql(false));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RE_ENABLE_USER",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"RE_ENABLE_USER\",\n  \"reason\": \"UAT - explicit re-enable\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('user re-enabled', () => {",
+                  "  pm.expect(body.data.status).to.eql('active');",
+                  "  pm.expect(body.data.isAdminDisabled).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DISABLE_ACCOUNT",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"DISABLE_ACCOUNT\",\n  \"reason\": \"UAT - disable one account\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/accounts/{{targetAccountId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "const account = (data.accounts || []).find((row) => row.id === pm.collectionVariables.get('targetAccountId'));",
+                  "pm.test('target account disabled only', () => {",
+                  "  pm.expect(account.status).to.eql('active');",
+                  "  pm.expect(account.isAdminDisabled).to.eql(true);",
+                  "  pm.expect(account.adminDisabledReason).to.eql('UAT - disable one account');",
+                  "});",
+                  "pm.test('user itself still active', () => pm.expect(data.status).to.eql('active'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RE_ENABLE_ACCOUNT",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"RE_ENABLE_ACCOUNT\",\n  \"reason\": \"UAT - re-enable the same account\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}/accounts/{{targetAccountId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "const account = (data.accounts || []).find((row) => row.id === pm.collectionVariables.get('targetAccountId'));",
+                  "pm.test('account re-enabled', () => {",
+                  "  pm.expect(account.status).to.eql('active');",
+                  "  pm.expect(account.isAdminDisabled).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Scoped Session Revocation & Refresh Serialization",
+      "description": "Proves revocation is scoped (one account does not evict a sibling account) and that refresh rotation is serialized. The browser SignalR half of this folder is manual - see the UAT guide.",
+      "item": [
+        {
+          "name": "Login - Driver A (fresh session)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{driverAEmail}}\",\n  \"password\": \"{{driverAPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('access token issued', () => pm.expect(body.data.accessToken).to.be.a('string'));",
+                  "pm.collectionVariables.set('driverAAccessToken', body.data.accessToken);",
+                  "pm.collectionVariables.set('driverARefreshToken', body.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Driver A refresh - baseline rotation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{driverARefreshToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/refresh"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('rotated tokens issued', () => {",
+                  "  pm.expect(data.accessToken).to.be.a('string');",
+                  "  pm.expect(data.refreshToken).to.be.a('string');",
+                  "  pm.expect(data.refreshToken).to.not.eql(pm.collectionVariables.get('driverARefreshToken'));",
+                  "});",
+                  "pm.collectionVariables.set('driverAAccessToken', data.accessToken);",
+                  "pm.collectionVariables.set('driverARefreshToken', data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin locks Driver A",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"LOCK_USER\",\n  \"reason\": \"UAT - forced revocation probe\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{driverAUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('locked', () => pm.expect(pm.response.json().data.status).to.eql('locked'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Driver A protected request rejected",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{driverAAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/auth/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Driver A refresh rejected",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{driverARefreshToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/refresh"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Driver A login rejected while locked",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{driverAEmail}}\",\n  \"password\": \"{{driverAPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('login refused', () => pm.expect(pm.response.code).to.be.oneOf([401, 403]));",
+                  "pm.test('no access token issued', () => pm.expect(pm.response.text()).to.not.match(/\"accessToken\"/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sibling account unaffected by account disable",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{multiAccountAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/auth/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK - sibling session survives', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh serialization - first rotation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{driverBRefreshToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/refresh"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('driverBRefreshTokenUsed', pm.collectionVariables.get('driverBRefreshToken'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.collectionVariables.set('driverBAccessToken', data.accessToken);",
+                  "pm.collectionVariables.set('driverBRefreshToken', data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh serialization - old token replay rejected",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{driverBRefreshTokenUsed}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/auth/refresh"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('reuse does not mint tokens', () => pm.expect(pm.response.text()).to.not.match(/\"accessToken\"/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin unlocks Driver A (cleanup)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"UNLOCK_USER\",\n  \"reason\": \"UAT - restore Driver A after Folder 05\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users/{{driverAUserId}}/status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('driver A unlocked', () => {",
+                  "  pm.expect(data.status).to.eql('active');",
+                  "  pm.expect(data.isAdminLocked).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 - Retired Permission Arrays & Huong 1A Verification",
+      "description": "Confirms `permissions` is no longer a wire field or a persisted column, and that Operator scope now comes from the assigned Account plus site scope (Huong 1A).",
+      "item": [
+        {
+          "name": "Create Operator - permissions field rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{ownerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"UAT Retired Field\",\n  \"email\": \"{{retiredFieldOperatorEmail}}\",\n  \"siteIds\": [\"{{siteId}}\"],\n  \"permissions\": [\"DEVICE_MANAGE\", \"SLOT_OVERRIDE\"]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('no Operator created', () => pm.expect(pm.response.text()).to.not.match(/\"success\":true/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Operator - canonical fields accepted",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{ownerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"UAT Canonical Operator\",\n  \"email\": \"{{newOperatorEmail}}\",\n  \"siteIds\": [\"{{siteId}}\"]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{userBaseUrl}}/api/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('response carries no permissions array', () => {",
+                  "  pm.expect(data).to.not.have.property('permissions');",
+                  "});",
+                  "pm.test('site assignments returned', () => pm.expect(data.siteIds).to.be.an('array'));",
+                  "if (data.id) { pm.collectionVariables.set('createdOperatorUserId', data.id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Operator site-scope - Huong 1A",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{operatorAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/operators/site-scope?siteId={{siteId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('unwrapped IdentityScope', () => {",
+                  "  pm.expect(body).to.not.have.property('success');",
+                  "  pm.expect(body.userId).to.be.a('string');",
+                  "  pm.expect(body.tenantIds).to.be.an('array');",
+                  "});",
+                  "pm.test('no permission array in scope payload', () => pm.expect(JSON.stringify(body)).to.not.match(/permissions/i));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Operator slot-scope - Huong 1A",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{operatorAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/operators/slot-scope?siteId={{siteId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('scope resolved from assignment', () => {",
+                  "  pm.expect(body.userId).to.be.a('string');",
+                  "  pm.expect(body.tenantIds).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Operator marks backup with reason",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{operatorAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"UAT - operational backup designation\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{facilityBaseUrl}}/api/parking-lots/{{lotId}}/slots/{{slotId}}/backup"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('backup accepted', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Operator backup without reason rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{operatorAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{facilityBaseUrl}}/api/parking-lots/{{lotId}}/slots/{{slotId}}/backup"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('400 Bad Request', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No permissions key anywhere in ManagedUser",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+            "url": "{{userBaseUrl}}/api/users/{{targetUserId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('retired permissions field is absent', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/\"permissions\"/);",
+                  "});",
+                  "pm.test('role is exposed as a fixed assignment', () => {",
+                  "  const user = pm.response.json().data.user;",
+                  "  user.accounts.forEach((account) => pm.expect(account.roleCode).to.be.a('string'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

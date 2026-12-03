@@ -63,8 +63,6 @@ services:
       Jwt__PrivateKeyPemBase64: ${SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64:-}
       Workflow__KeyDirectory: /app/.cache/workflow-keys
       Messaging__Enabled: ${SMARTPARK_MESSAGING_ENABLED:-false}
-      ReservationAdmission__Enabled: ${SMARTPARK_RESERVATION_ADMISSION_ENABLED:-false}
-      ReservationAdmission__SagaConsumersEnabled: ${SMARTPARK_RESERVATION_SAGA_ENABLED:-false}
       ReservationAdmission__BrokerUser: ${SMARTPARK_RESERVATION_USER_BROKER_USER:-}
       ReservationAdmission__BrokerPassword: ${SMARTPARK_RESERVATION_USER_BROKER_PASSWORD:-}
       SMARTPARK_RABBITMQ_HOST: rabbitmq
@@ -72,7 +70,6 @@ services:
       SMARTPARK_RABBITMQ_USER: ${SMARTPARK_RABBITMQ_USER:-smartpark}
       SMARTPARK_RABBITMQ_PASSWORD: ${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
-      Messaging__OutboxDeliveryEnabled: "${Messaging__OutboxDeliveryEnabled:-false}"
       Cors__AllowedOrigins: ${SMARTPARK_USER_CORS_ORIGINS:-http://localhost:5173;http://127.0.0.1:5173;http://localhost:8443;http://127.0.0.1:8443}
       # Cloudflare Turnstile Bot Protection (SPARK-257)
       Turnstile__Enabled: ${SMARTPARK_TURNSTILE_ENABLED:-true}
@@ -90,6 +87,8 @@ services:
     restart: "no"
 
   facility-service:
+    volumes:
+      - discovery-facility-keys:/root/.aspnet/DataProtection-Keys
     build:
       context: .
       dockerfile: docker/Dockerfile.backend
@@ -98,15 +97,16 @@ services:
     image: smartpark/facility-service:local
     environment:
       <<: [*backend-env, *jwt-validation]
-      ReservationIntegration__Enabled: ${SMARTPARK_RESERVATION_FACILITY_ENABLED:-false}
+      ReservationIntegration__AllowHttp: ${SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP:-false}
       ReservationIntegration__OperationsPublicKeyPem: ${SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PEM:-}
-      ReservationAdmission__SagaConsumersEnabled: ${SMARTPARK_RESERVATION_SAGA_ENABLED:-false}
       ReservationAdmission__BrokerUser: ${SMARTPARK_RESERVATION_FACILITY_BROKER_USER:-}
       ReservationAdmission__BrokerPassword: ${SMARTPARK_RESERVATION_FACILITY_BROKER_PASSWORD:-}
       SMARTPARK_RABBITMQ_HOST: rabbitmq
       SMARTPARK_RABBITMQ_PORT: "5672"
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
       ConnectionStrings__Parking: "Host=facility-db;Port=5432;Database=smartpark_facility;Username=smartpark_facility;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
+      Messaging__LayoutOutboxEnabled: ${SMARTPARK_FACILITY_LAYOUT_OUTBOX_ENABLED:-false}
+      Messaging__OutboxDeliveryEnabled: ${SMARTPARK_FACILITY_OUTBOX_DELIVERY_ENABLED:-true}
     ports:
       - "127.0.0.1:5045:8080"
     networks:
@@ -117,6 +117,8 @@ services:
     restart: "no"
 
   operation-service:
+    volumes:
+      - discovery-operation-keys:/root/.aspnet/DataProtection-Keys
     build:
       context: .
       dockerfile: docker/Dockerfile.backend
@@ -126,21 +128,18 @@ services:
     environment:
       <<: [*backend-env, *jwt-validation]
       Services__Payment: http://payment-service:8080/
+      Discovery__MaxAgeSeconds: ${Discovery__MaxAgeSeconds:-60}
+      Discovery__ClockSkewSeconds: ${Discovery__ClockSkewSeconds:-5}
       Services__Facility: http://facility-service:8080/
-      ReservationIntegration__Enabled: ${SMARTPARK_RESERVATION_FACILITY_ENABLED:-false}
-      ReservationIntegration__ReviewedSettlementEnabled: ${SMARTPARK_RESERVATION_REVIEWED_SETTLEMENT_ENABLED:-false}
       ReservationIntegration__AllowHttp: ${SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP:-false}
       ReservationIntegration__OperationsPrivateKeyPem: ${SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PEM:-}
       Cors__AllowedOrigins: ${SMARTPARK_OPERATION_CORS_ORIGINS:-}
-      Messaging__AuditEnabled: ${SMARTPARK_OPERATION_AUDIT_ENABLED:-false}
       JwtValidation__AllowInsecureTransport: ${SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS:-true}
-      ReservationAdmission__Enabled: ${SMARTPARK_RESERVATION_ADMISSION_ENABLED:-false}
       ReservationAdmission__OverallTimeoutSeconds: ${SMARTPARK_RESERVATION_ADMISSION_TIMEOUT_SECONDS:-}
-      ReservationAdmission__SagaConsumersEnabled: ${SMARTPARK_RESERVATION_SAGA_ENABLED:-false}
       ReservationAdmission__BrokerUser: ${SMARTPARK_RESERVATION_OPERATION_BROKER_USER:-}
       ReservationAdmission__BrokerPassword: ${SMARTPARK_RESERVATION_OPERATION_BROKER_PASSWORD:-}
-      Messaging__OutboxDeliveryEnabled: "${Messaging__OutboxDeliveryEnabled:-false}"
-      Messaging__Enabled: ${SMARTPARK_MESSAGING_ENABLED:-true}
+      Messaging__LayoutRelayEnabled: ${SMARTPARK_OPERATION_LAYOUT_RELAY_ENABLED:-false}
+      Realtime__SharedMultiSiteHubEnabled: ${SMARTPARK_REALTIME_SHARED_HUB_ENABLED:-false}
       SMARTPARK_RABBITMQ_HOST: rabbitmq
       SMARTPARK_RABBITMQ_PORT: "5672"
       SMARTPARK_RABBITMQ_USER: ${SMARTPARK_RABBITMQ_USER:-smartpark}
@@ -148,7 +147,6 @@ services:
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
       ConnectionStrings__Reservation: "Host=operations-db;Port=5432;Database=smartpark_operations;Username=smartpark_operations;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
       # SPARK-244 realtime: outbox publisher + layout broadcaster (unset -> publisher disabled).
-      RabbitMq__ConnectionString: "amqp://${SMARTPARK_RABBITMQ_USER:-smartpark}:${SMARTPARK_RABBITMQ_PASSWORD_URI_ENCODED:-${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}}@rabbitmq:5672/${SMARTPARK_RABBITMQ_VHOST:-smartpark}"
       # SPARK-244 realtime: SignalR backplane; empty keeps the in-memory hub (single instance).
       Redis__ConnectionString: ${SMARTPARK_REDIS_CONNECTION:-}
     ports:
@@ -173,8 +171,7 @@ services:
       JwtValidation__AllowInsecureTransport: ${SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS:-false}
       ConnectionStrings__Payment: "Host=payment-db;Port=5432;Database=smartpark_payment;Username=smartpark_payment;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
       Services__OperationService__BaseUrl: http://operation-service:8080/
-      ReservationIntegration__Enabled: ${SMARTPARK_RESERVATION_FACILITY_ENABLED:-false}
-      ReservationIntegration__ReviewedSettlementEnabled: ${SMARTPARK_RESERVATION_REVIEWED_SETTLEMENT_ENABLED:-false}
+      ReservationIntegration__AllowHttp: ${SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP:-false}
       ReservationIntegration__OperationsPublicKeyPem: ${SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PEM:-}
       RabbitMQ__Host: rabbitmq
       RabbitMQ__Port: "5672"
@@ -254,6 +251,8 @@ networks:
     external: true
 
 volumes:
+  discovery-facility-keys:
+  discovery-operation-keys:
   workflow-keys:
   fe-node-modules:
   payment-data-protection-keys:

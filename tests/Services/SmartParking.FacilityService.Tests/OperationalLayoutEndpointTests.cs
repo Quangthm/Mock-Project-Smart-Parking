@@ -278,8 +278,6 @@ public sealed class OperationalLayoutEndpointTests
         Assert.Equal(1, resolver.CallCount);
         Assert.Equal(1, reader.CallCount);
         Assert.Equal(0, commitments.ReadSnapshotCalls);
-        Assert.Equal(0, commitments.AcquireCalls);
-        Assert.Equal(0, commitments.ReleaseCalls);
     }
 
     private static void AssertOperationalLayoutHeaders(HttpResponseMessage response)
@@ -381,12 +379,6 @@ public sealed class OperationalLayoutEndpointTests
 
                 services.RemoveAll<IStructureCommitments>();
                 services.AddSingleton(commitments);
-
-                // The background recovery worker would open the gate pool after 10s.
-                // Removing it keeps startup and the whole test free of database I/O.
-                var worker = services.FirstOrDefault(
-                    descriptor => descriptor.ImplementationType == typeof(StructureSynchronizationWorker));
-                if (worker is not null) services.Remove(worker);
             });
         }
     }
@@ -439,9 +431,6 @@ public sealed class OperationalLayoutEndpointTests
     private sealed class RecordingCommitments : IStructureCommitments
     {
         public int ReadSnapshotCalls { get; private set; }
-        public int AcquireCalls { get; private set; }
-        public int ReleaseCalls { get; private set; }
-        public int ForceReleaseCalls { get; private set; }
 
         public Task<CommitmentSnapshot> ReadSnapshotAsync(
             Guid tenantId, Guid siteId, CancellationToken cancellationToken)
@@ -449,31 +438,6 @@ public sealed class OperationalLayoutEndpointTests
             ReadSnapshotCalls++;
             throw new InvalidOperationException(
                 "The operational-layout read path must not read a structure commitment snapshot.");
-        }
-
-        public Task<CommitmentSnapshot> AcquireAsync(
-            Guid tenantId, Guid siteId, Guid token, CancellationToken cancellationToken)
-        {
-            AcquireCalls++;
-            throw new InvalidOperationException(
-                "The operational-layout read path must not acquire a structure commitment hold.");
-        }
-
-        public Task ReleaseAsync(
-            Guid tenantId, Guid siteId, Guid token, StructureOutcome? outcome,
-            CancellationToken cancellationToken)
-        {
-            ReleaseCalls++;
-            throw new InvalidOperationException(
-                "The operational-layout read path must not release a structure commitment hold.");
-        }
-
-        public Task ForceReleaseAsync(
-            Guid tenantId, Guid siteId, CancellationToken cancellationToken)
-        {
-            ForceReleaseCalls++;
-            throw new InvalidOperationException(
-                "The operational-layout read path must not force-release a structure commitment hold.");
         }
     }
 }

@@ -20,25 +20,23 @@ public static class OperationsServiceAuthentication
     public const string MonthlyPassLatePaymentReconciliationPermission = "pass:orders:reconcile-late-payment";
     public const string PassClosuresCompensatePolicy = "PassClosuresCompensate";
     public const string PassClosuresCompensatePermission = "pass:closures:compensate";
+    public const string AppealRefundsPolicy = "AppealRefunds";
+    public const string AppealRefundsPermission = "appeal:refunds";
 
     public static void AddOperationsServiceAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
         var pem = configuration["ReservationIntegration:OperationsPublicKeyPem"];
-        var enabled = configuration.GetValue<bool>("ReservationIntegration:Enabled");
-        if (enabled && configuration["ReservationIntegration:OperationsPublicKeyPath"] is { Length: > 0 } publicPath)
+        if (configuration["ReservationIntegration:OperationsPublicKeyPath"] is { Length: > 0 } publicPath)
             pem = File.ReadAllText(publicPath);
 
         RsaSecurityKey? key = null;
-        if (enabled)
-        {
-            if (string.IsNullOrWhiteSpace(pem))
-                throw new InvalidOperationException("Configure the Operations service public key.");
-            using var rsa = RSA.Create();
-            rsa.ImportFromPem(pem);
-            if (rsa.KeySize < 2048)
-                throw new InvalidOperationException("Operations RSA key must be at least 2048 bits.");
-            key = new RsaSecurityKey(rsa.ExportParameters(false));
-        }
+        if (string.IsNullOrWhiteSpace(pem))
+            throw new InvalidOperationException("Configure the Operations service public key.");
+        using var rsa = RSA.Create();
+        rsa.ImportFromPem(pem);
+        if (rsa.KeySize < 2048)
+            throw new InvalidOperationException("Operations RSA key must be at least 2048 bits.");
+        key = new RsaSecurityKey(rsa.ExportParameters(false));
 
         services.AddAuthentication().AddJwtBearer(Scheme, options =>
         {
@@ -46,11 +44,6 @@ public static class OperationsServiceAuthentication
             options.IncludeErrorDetails = false;
             options.Events = new JwtBearerEvents
             {
-                OnTokenValidated = context =>
-                {
-                    if (!enabled) context.Fail("Reservation integration is disabled.");
-                    return Task.CompletedTask;
-                },
                 OnChallenge = async context =>
                 {
                     context.HandleResponse();
@@ -92,6 +85,7 @@ public static class OperationsServiceAuthentication
                     .RequireClaim("sub", "SmartParking.OperationService")
                     .RequireClaim("sender", "SmartParking.OperationService")
                     .RequireClaim("permission", permission));
+            Add("DiscoveryPrices", "discovery:prices:read");
             Add(Policy, Permission);
             Add(QuotePolicy, "reservation:quote");
             Add(PassFinancialTermsReadPolicy, PassFinancialTermsReadPermission);
@@ -99,6 +93,7 @@ public static class OperationsServiceAuthentication
             Add(MonthlyPassOrderCreationPolicy, MonthlyPassOrderCreationPermission);
             Add(MonthlyPassLatePaymentReconciliationPolicy, MonthlyPassLatePaymentReconciliationPermission);
             Add(PassClosuresCompensatePolicy, PassClosuresCompensatePermission);
+            Add(AppealRefundsPolicy, AppealRefundsPermission);
         });
     }
 }

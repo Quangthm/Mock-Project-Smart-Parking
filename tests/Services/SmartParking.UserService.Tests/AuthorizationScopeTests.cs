@@ -28,7 +28,7 @@ public sealed class AuthorizationScopeTests
     {
         var f = await ScopeFixture.CreateAsync(role);
         f.AddAccount("BUSINESS_OWNER", Guid.NewGuid());
-        await Forbidden(() => f.Authorization.OwnerScopeAsync(OwnerScopeAction.ParkingManage, default));
+        await Forbidden(() => f.Authorization.OwnerScopeAsync(default));
         Assert.Equal(0, f.Store.Reads);
     }
 
@@ -38,51 +38,50 @@ public sealed class AuthorizationScopeTests
         var f = await ScopeFixture.CreateAsync("BUSINESS_OWNER");
         f.AddAccount("BUSINESS_OWNER", Guid.NewGuid());
         f.Bound.Status = "LOCKED";
-        await Forbidden(() => f.Authorization.OwnerScopeAsync(OwnerScopeAction.ParkingManage, default));
+        await Forbidden(() => f.Authorization.OwnerScopeAsync(default));
         Assert.Equal(0, f.Store.Reads);
     }
 
     [Fact]
-    public async Task OwnerScopeEvaluatesPermissionsOnEachMembershipAndNeverReturnsAnotherUsersTenant()
+    public async Task OwnerScopeReturnsOnlyActiveSiteLessOwnerMembershipsOfTheCurrentUser()
     {
         var f = await ScopeFixture.CreateAsync("BUSINESS_OWNER");
         var allowed = f.Bound.TenantId!.Value;
-        var denied = f.AddAccount("BUSINESS_OWNER", Guid.NewGuid());
-        denied.Permissions = [];
-        var backupOnly = f.AddAccount("BUSINESS_OWNER", Guid.NewGuid());
-        backupOnly.Permissions = ["BACKUP_MARK"];
+        var second = f.AddAccount("BUSINESS_OWNER", Guid.NewGuid());
+        f.AddAccount("BUSINESS_OWNER", Guid.NewGuid(), Guid.NewGuid());
         f.AddAccount("DRIVER", Guid.NewGuid());
         f.Store.ExtraAccounts.Add(new Account { Id = Guid.NewGuid(), UserId = Guid.NewGuid(),
             RoleCode = "BUSINESS_OWNER", TenantId = Guid.NewGuid() });
 
-        Assert.Equal(new[] { allowed }, (await f.Authorization.OwnerScopeAsync(OwnerScopeAction.ParkingManage, default)).TenantIds);
-        Assert.Equal(new[] { backupOnly.TenantId!.Value }, (await f.Authorization.OwnerScopeAsync(OwnerScopeAction.BackupMark, default)).TenantIds);
-        f.Bound.Permissions = [];
-        await Forbidden(() => f.Authorization.OwnerScopeAsync(OwnerScopeAction.ParkingManage, default));
+        Assert.Equal(new[] { allowed, second.TenantId!.Value },
+            (await f.Authorization.OwnerScopeAsync(default)).TenantIds);
+        second.Status = "INACTIVE";
+        Assert.Equal(new[] { allowed }, (await f.Authorization.OwnerScopeAsync(default)).TenantIds);
+        f.Bound.Status = "LOCKED";
+        await Forbidden(() => f.Authorization.OwnerScopeAsync(default));
     }
 
     [Fact]
     public async Task OperatorRetainsMultipleAssignedLotsButCannotBorrowAnothersGrant()
     {
         var f = await ScopeFixture.CreateAsync("SITE_OPERATOR");
-        f.Grant(f.Bound, "SLOT_OVERRIDE");
+        f.Grant(f.Bound);
         var second = f.AddAccount("SITE_OPERATOR", f.Bound.TenantId, Guid.NewGuid());
-        f.Grant(second, "DEVICE_STATUS_VIEW");
+        f.Grant(second);
         var strangerSite = Guid.NewGuid();
         var stranger = new Account { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), RoleCode = "SITE_OPERATOR",
             TenantId = f.Bound.TenantId, SiteId = strangerSite };
         f.Store.ExtraAccounts.Add(stranger);
-        f.Grant(stranger, "SLOT_OVERRIDE");
+        f.Grant(stranger);
 
         Assert.Equal(2, (await f.Authorization.OperatorAssignmentsAsync(f.UserId, default)).Count);
         Assert.Equal(f.Bound.TenantId, Assert.Single((await f.Authorization.OperatorScopeAsync(second.SiteId!.Value,
-            OperatorScopeAction.AssignedSite, default)).TenantIds));
-        await Forbidden(() => f.Authorization.OperatorScopeAsync(second.SiteId!.Value, OperatorScopeAction.SlotOverride, default));
-        await Forbidden(() => f.Authorization.OperatorScopeAsync(strangerSite, OperatorScopeAction.AssignedSite, default));
-        await Forbidden(() => f.Authorization.OperatorScopeAsync(Guid.NewGuid(), OperatorScopeAction.AssignedSite, default));
+            default)).TenantIds));
+        await Forbidden(() => f.Authorization.OperatorScopeAsync(strangerSite, default));
+        await Forbidden(() => f.Authorization.OperatorScopeAsync(Guid.NewGuid(), default));
 
         f.Store.Grants.Remove(f.Bound.Id!.Value);
-        await Forbidden(() => f.Authorization.OperatorScopeAsync(f.Bound.SiteId!.Value, OperatorScopeAction.SlotOverride, default));
+        await Forbidden(() => f.Authorization.OperatorScopeAsync(f.Bound.SiteId!.Value, default));
         f.Parking.InactiveSites.Add(second.SiteId.Value);
         Assert.Empty(await f.Authorization.OperatorAssignmentsAsync(f.UserId, default));
     }
@@ -94,26 +93,23 @@ public sealed class AuthorizationScopeTests
     {
         var f = await ScopeFixture.CreateAsync(alias);
         if (runtimeRole == "BUSINESS_OWNER")
-            await Forbidden(() => f.Authorization.OwnerScopeAsync(OwnerScopeAction.ParkingManage, default));
+            await Forbidden(() => f.Authorization.OwnerScopeAsync(default));
         else
         {
-            f.Grant(f.Bound, "SLOT_OVERRIDE");
+            f.Grant(f.Bound);
             Assert.Empty(await f.Authorization.OperatorAssignmentsAsync(f.UserId, default));
         }
     }
 
     [Fact]
-    public async Task AdminKeepsRoleOnlyUserManagementWhileOwnerReviewRetainsItsPermissionGate()
+    public async Task AdminKeepsRoleOnlyUserManagementWhileOwnerReviewUsesTheFixedAdminRole()
     {
         var f = await ScopeFixture.CreateAsync("ADMIN");
-        f.Bound.Permissions = [];
         Assert.Equal("admin", (await f.Authorization.RequireAdminAsync(f.UserId, false, default)).Role);
-        await Forbidden(() => f.Authorization.RequireOwnerReviewAsync(f.UserId, false, default));
-        f.Bound.Permissions = ["ACCOUNT_ADMIN", "SLOT_OVERRIDE", "PARKING_MANAGE"];
         Assert.Equal("admin", (await f.Authorization.RequireOwnerReviewAsync(f.UserId, false, default)).Role);
         f.AddAccount("BUSINESS_OWNER", Guid.NewGuid());
-        await Forbidden(() => f.Authorization.OwnerScopeAsync(OwnerScopeAction.ParkingManage, default));
-        await Forbidden(() => f.Authorization.OperatorScopeAsync(Guid.NewGuid(), OperatorScopeAction.SlotOverride, default));
+        await Forbidden(() => f.Authorization.OwnerScopeAsync(default));
+        await Forbidden(() => f.Authorization.OperatorScopeAsync(Guid.NewGuid(), default));
         await Forbidden(() => f.Authorization.DriverAccountsAsync(f.UserId, default));
     }
 
@@ -136,7 +132,7 @@ public sealed class AuthorizationScopeTests
     {
         var f = await ScopeFixture.CreateAsync("DRIVER");
         var adapter = new UnexpectedUsers();
-        var handler = new UserManagementRequestHandler(adapter, f.Current, f.Authorization);
+        var handler = new ListUsersQueryHandler(adapter, f.Current, f.Authorization);
         await Forbidden(() => handler.Handle(new ListUsersQuery(new()), default));
     }
 
@@ -211,9 +207,9 @@ public sealed class AuthorizationScopeTests
             auth.User.Accounts.Add(account);
             return account;
         }
-        public void Grant(Account account, params string[] permissions)
+        public void Grant(Account account)
         {
-            Store.Grants[account.Id!.Value] = permissions;
+            Store.Grants.Add(account.Id!.Value);
             if (account.SiteId is { } site && account.TenantId is { } tenant) Parking.Sites[site] = tenant;
         }
     }
@@ -221,7 +217,7 @@ public sealed class AuthorizationScopeTests
     private sealed class MemoryScopes(User user) : IAuthorizationScopeStore
     {
         public List<Account> ExtraAccounts { get; } = [];
-        public Dictionary<Guid, string[]> Grants { get; } = [];
+        public HashSet<Guid> Grants { get; } = [];
         public int Reads { get; private set; }
         public bool LastLockRows { get; private set; }
         public Task<IReadOnlyList<AccountMembership>> LoadAsync(Guid userId, bool lockRows, CancellationToken ct)
@@ -230,7 +226,7 @@ public sealed class AuthorizationScopeTests
             LastLockRows = lockRows;
             return Task.FromResult<IReadOnlyList<AccountMembership>>(user.Accounts.Concat(ExtraAccounts).Select(a =>
                 new AccountMembership(a.Id!.Value, a.UserId, a.RoleCode, a.Status, a.DeletedOn,
-                    a.TenantId, a.SiteId, a.Permissions, Grants.GetValueOrDefault(a.Id.Value))).ToArray());
+                    a.TenantId, a.SiteId, Grants.Contains(a.Id.Value), a.AdminDisabledAt)).ToArray());
         }
     }
 
@@ -238,6 +234,7 @@ public sealed class AuthorizationScopeTests
     {
         public Task<ManagedUsersPage> ListAsync(Guid adminId, UserSearchDto query, CancellationToken ct) => throw new InvalidOperationException("Unauthorized adapter call.");
         public Task<ManagedUserDetail> GetAsync(Guid adminId, Guid id, CancellationToken ct) => throw new NotSupportedException();
-        public Task<ManagedUserDto> SetStatusAsync(Guid adminId, Guid id, UserStatusDto body, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ManagedUserDto> SetStatusAsync(Guid adminId, Guid id, UserStatusActionRequest body, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ManagedUserDto> SetAccountStatusAsync(Guid adminId, Guid id, Guid accountId, AccountStatusActionRequest body, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
     }
 }

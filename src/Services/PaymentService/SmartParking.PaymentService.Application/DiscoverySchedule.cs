@@ -4,14 +4,17 @@ using SmartParking.PaymentService.Domain.Pricing;
 
 namespace SmartParking.PaymentService.Application;
 
-public sealed record DiscoverySchedule(string TimeZone, List<TimeBlockRule> Blocks, int? DiscoveryGraceMinutes)
+public sealed record DiscoverySchedule(string TimeZone, MonetaryRoundingMode Rounding, List<TimeBlockRule> Blocks, int? DiscoveryGraceMinutes)
 {
     public static DiscoverySchedule Read(string policyJson)
     {
         using var doc = JsonDocument.Parse(policyJson);
         var root = doc.RootElement;
-        if (root.GetProperty("timeZoneId").GetString() != "Asia/Ho_Chi_Minh" ||
-            root.GetProperty("roundingMode").GetString() != "HALF_UP_THOUSAND") throw Invalid();
+        var timeZone = root.GetProperty("timeZoneId").GetString() ?? throw Invalid();
+        ParkingPricingCalculator.ValidateTimeZone(timeZone);
+        var mode = root.GetProperty("roundingMode").GetString();
+        if (string.IsNullOrWhiteSpace(mode) || !Enum.GetNames<MonetaryRoundingMode>().Contains(mode)) throw Invalid();
+        var rounding = Usecase.Tariffs.SiteTariffRuleCodec.ParseRoundingModeOrThrow(mode);
         var rules = root.GetProperty("timeBlocks");
         if (rules.GetArrayLength() is < 1 or > 1440) throw Invalid();
         var blocks = new List<TimeBlockRule>();
@@ -31,7 +34,12 @@ public sealed record DiscoverySchedule(string TimeZone, List<TimeBlockRule> Bloc
             // A nonzero minimum requires a different estimate policy.
             if (minimum == 0) grace = minutes;
         }
-        return new("Asia/Ho_Chi_Minh", blocks, grace);
+        else if (root.TryGetProperty("freeParkingGraceMinutes", out var ownerGrace))
+        {
+            if (!ownerGrace.TryGetInt32(out var minutes) || minutes < 0) throw Invalid();
+            grace = minutes;
+        }
+        return new(timeZone, rounding, blocks, grace);
     }
 
     public long RateAt(DateTimeOffset at)

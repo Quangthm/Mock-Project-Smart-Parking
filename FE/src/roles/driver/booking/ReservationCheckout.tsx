@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { getSessionGeneration } from "../../../lib/authApi"
 import { formatStatus } from "../../../lib/formatStatus"
+import { announceReservationConfirmation } from "../../../lib/reservationConfirmationToast"
 import {
   reservationsApi,
   type ReservationProgress,
@@ -285,6 +286,10 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
     terminal.has(snapshot?.admissionState ?? receipt?.state ?? "") || terminal.has(snapshot?.reservationState ?? ""),
   )
   const confirmed = !failed && snapshot?.reservationState === "CONFIRMED"
+  const confirmedReservationId = confirmed ? snapshot?.reservationId : null
+  useEffect(() => {
+    if (confirmedReservationId) void announceReservationConfirmation(confirmedReservationId)
+  }, [confirmedReservationId])
 
   const activeDeadline = attempt ? snapshot?.holdExpiresAt : reviewed?.quote.validUntil
   useEffect(() => {

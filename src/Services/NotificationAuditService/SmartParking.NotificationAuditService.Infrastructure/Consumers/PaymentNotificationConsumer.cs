@@ -45,11 +45,13 @@ public class PaymentNotificationConsumer : IConsumer<PaymentSucceededV1>
             ReferenceId = message.ReferenceId,
             PlateNumber = message.PlateNumber,
             AccountId = message.AccountId,
+            UserId = message.UserId,
             Amount = message.Amount,
             ParkingFee = message.ParkingFee,
             PenaltyFee = message.PenaltyFee,
             PenaltyReason = message.PenaltyReason,
-            Currency = message.Currency
+            Currency = message.Currency,
+            SettlementClassification = message.SettlementClassification
         };
 
         var result = await _mediator.Send(command, context.CancellationToken);
