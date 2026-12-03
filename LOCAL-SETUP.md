@@ -345,6 +345,7 @@ Checklist sau khi setup và chạy app:
   ```
 
   Script tạo tenant `DEMO-OWNER`, site `DEMO-HQ`, 1 floor, 1 zone, 8 slot (6 `CAR` + 2 `MOTORCYCLE`), operator grant và capacity pools. Chạy lại an toàn (idempotent). Nếu báo thiếu owner/operator, chạy `.\scripts\run-schema-service.ps1 -Service User` một lần rồi seed lại. Script không in password.
+- **Pass demo:** chạy `.\scripts\seed-demo-pass-offers.ps1` sau khi đã seed site. Script chỉ ghi gói MONTHLY cùng giá CAR `500.000 VND` và MOTORCYCLE `300.000 VND` vào OperationsDb/PaymentDb; không mở gói YEARLY.
 - [ ] **SonarQube** mở được tại http://localhost:9000 (xem [mục 5.3](#53-sonarqube)).
 
 ## 5. Optional Features

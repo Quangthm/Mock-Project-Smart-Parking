@@ -1,5 +1,36 @@
 # SPARK-244 / SPARK-272 — Facility and 3D architecture alignment handoff
 
+## Facility handoff · 1 December 2026
+
+**407-A2 evidence request · 2 December 2026.** Supply genuine registered site-scoped CAR identities, completeness and structural eligibility. The 29 November PR #105 review below remains dated evidence. PR #122 at `27053eab8b7db52fb0e6e2ee36e18d5c34f8bf8a` is the exact-only/v2 demo baseline.
+
+### 407-A2 · Structural evidence for public search
+
+Operations calls Facility for public structural candidates. Verify exclusive category, tenant/site, publication, membership completeness, nullable eligibility and fixed backup. Distinguish a trustworthy subset from a truncated or contradictory batch. Preserve original half-open stay eligibility and shared 404A selected-slot predicate parity. For a stay [09:00,11:00), a restriction beginning at 11:00 does not overlap; Operations applies any accepted commercial buffer exactly once. D19 withdraws per-resource validity certificates and retains public freshness, provenance and cursor semantics. The producer remains gated under 407-A2 and AV-E2c.2b. See [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) §§12–14 and the [public parking-search specification](../../03-design/api/SPARK-272-parking-search.md).
+
+### SPARK-403 / D08 / SPARK-409 · From infrastructure changes to view refresh
+
+1. Facility authorizes the change and commits it, its audit record and a durable fact in one local transaction. Publish the fact after commit through the existing broker/outbox, including future-effective schedules. Identify the change, tenant/site, revision/order, IDs actually affected (including removed or moved members), effective times, corrections and cancellations. The Facility operation completes at local commit without waiting for an Operations ACK.
+2. Operations handles duplicate facts by the same identity, reconciles entitlements and obligations under its guard, and commits the result or records a successfully processed business no-op. It then recalculates **current** availability once for each whole affected, supported site/category, using the canonical reader and sufficiently fresh structural evidence. Perform necessary owner reads outside write locks and transactions. Adding a bay triggers this step even when there are no reservations.
+3. Operations sends a scoped refresh hint through the supported SignalR path. For example, W was 40 and a new restriction blocks five empty ordinary bays. The browser may still receive 40. With all other evidence unchanged, canonical evaluation after reconciliation yields W=35, then the authorized view reads again. Do not subtract the event delta to derive 35. Preserve actual parking sessions. Neither physical clearance nor Payment completion is a prerequisite.
+4. If advisory evaluation fails, preserve the reconciliation commit, record the degradation and emit a hint where possible. Never repeat cancellation, revocation or refund effects. The mandatory fact is independent of the optional UI hint. Under F-D08 Option A, retain the existing Facility hint path for actual callers. Replace the round-trip relay for Operations-origin changes only after demonstrating equivalent behavior. D08/AV-30.1 requires a separate plan for commit/ack, duplicate processing and delivery. Do not introduce a worker, polling, distributed lock, precomputed results store or full-result push.
+
+### AV-22 · Operator view and 3D model
+
+Facility calls the implemented, default-disabled [private resource availability specification](../../03-design/api/SPARK-272-resource-availability.md) once per explicit authorized selection. D18 requires structural input-age checking only. Match genuine SlotId to immutable model/mapping revisions and keep visible membership independent of registered stock. Preserve neutral/unknown presentation on mismatch or dependency failure. Actual signer, assigned-site authorization, composition, rendering and activation remain separate gates.
+
+### Scope and response to the Technical Lead
+
+Review 407-A2, reconcile 404A and prepare input/output examples now. Under F-D01–F-D10, revalidate the baseline of each package. Isolate independent fixes 394/395 and take 399 only if evidence supports it. Keep 403 (fact), 406 (time boundaries), 405 (owner-local commit), 407-A1/A3 (authorization/model), 404B (legacy occupancy retirement), 407-B/C and 409 at their assigned checkpoints. Package 408/motorcycle, future-point W, AV-24 and Payment have separate owners or gates. Implement a package only under its own Lead authorization.
+
+**Please return** the SHA and branch, file paths and symbols, and a JSON example for each case: complete membership (including empty), one unknown bay, a proven subset, incorrect scope and overflow. Identify the sources for CAR exclusivity, completeness and backup, how both validity boundaries are derived, and the selected-slot result at the maintenance boundary. Include the measured maximum response size or mark it unmeasured. For 403/409, identify the publisher/outbox, fact scope, commit/ack, consumer, broadcaster, authorized group and actual FE callback. Identify missing paths, planned checks, executed results and work awaiting Lead approval. Cross-service acceptance requires results from the real producer and Operations consumer.
+
+---
+
+## Review record · 29 November 2026
+
+The original PR #105 findings and proposed acceptance steps are historical. The current Facility-local commit and D18–D20 directions above govern where earlier coordination proposals differ.
+
 **Date:** 29 November 2026  
 **From:** SmartParking technical lead — Operations / reservation / allocation / availability owner  
 **To:** FacilityService and 3D operational projection owner  

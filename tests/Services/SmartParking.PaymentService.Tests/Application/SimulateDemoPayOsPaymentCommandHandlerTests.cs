@@ -38,8 +38,9 @@ public class SimulateDemoPayOsPaymentCommandHandlerTests
             ApiKey = "demo-api-key",
             ChecksumKey = checksumKey
         });
-        var payOsAdapter = new PayOsAdapter(new HttpClient(), payOsOptions, NullLogger<PayOsAdapter>.Instance);
-        var simulator = new PayOsWebhookSimulatorAdapter(payOsOptions);
+        var bindings = CheckoutBindingFixture.Create();
+        var payOsAdapter = new PayOsAdapter(new HttpClient(), payOsOptions, NullLogger<PayOsAdapter>.Instance, checkoutBindings: bindings);
+        var simulator = new PayOsWebhookSimulatorAdapter(payOsOptions, checkoutBindings: bindings);
 
         var webhookHandler = new ProcessPayOsWebhookCommandHandler(
             payOsAdapter,

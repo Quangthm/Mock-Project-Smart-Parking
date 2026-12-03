@@ -40,6 +40,23 @@ public sealed class AccountCurrentWorkflowTests
         Assert.Equal(2, replay.AttemptNumber);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MonthlyPassDecisionUsesCurrentDriverAuthority(bool allowed)
+    {
+        var clock = new Clock { Now = Start.AddSeconds(1) };
+        var data = new Data { Allowed = allowed };
+        var request = Request() with { Operation = "SUBSCRIBE_MONTHLY_PASS" };
+        await new EvaluateAccountCurrentHandler(data, data, data, data, clock)
+            .Handle(new(request), CancellationToken.None);
+        var reply = Assert.Single(data.Replies);
+        Assert.Equal("SUBSCRIBE_MONTHLY_PASS", reply.Operation);
+        Assert.Equal(allowed, reply.Allowed);
+        Assert.Equal(1, data.Reads);
+        Assert.Equal(1, data.Adds);
+    }
+
     [Fact]
     public async Task ChangedActorUnderSameWorkflowIsRejectedWithoutEvaluation()
     {

@@ -18,6 +18,8 @@ import { PageHeader } from "../../../components/ui/PageHeader"
 
 import { PaymentMethodLogo } from "../../../components/payment/PaymentMethodLogo"
 import { distanceKm, validCoordinates, type LatLng } from "../../../lib/parkingCoordinates"
+import { getSessionGeneration } from "../../../lib/authApi"
+import { passSubscriptionsApi, type PassSubscriptionSummary } from "../../../lib/passSubscriptionsApi"
 
 import { PassOffersDialog } from "./PassOffers"
 
@@ -47,6 +49,10 @@ export function Subscriptions() {
   const [location, setLocation] = useState<LatLng | null>(null)
   const [locationError, setLocationError] = useState("")
   const [locationRetry, setLocationRetry] = useState(0)
+  const [passes, setPasses] = useState<PassSubscriptionSummary[]>([])
+  const [passLoading, setPassLoading] = useState(false)
+  const [passError, setPassError] = useState("")
+  const [passRetry, setPassRetry] = useState(0)
 
   const [selectedLotForDetail, setSelectedLotForDetail] =
     useState<ParkingLot | null>(null)
@@ -58,10 +64,6 @@ export function Subscriptions() {
     [],
   )
 
-  const passes = useMemo(
-    () => (user ? store.getPassesByDriver(user.id) : []),
-    [user],
-  )
   const passPageCount = Math.max(1, Math.ceil(passes.length / passesPerPage))
   const currentPassPage = Math.min(passPage, passPageCount)
   const visiblePasses = passes.slice((currentPassPage - 1) * passesPerPage, currentPassPage * passesPerPage)
@@ -70,6 +72,32 @@ export function Subscriptions() {
     () => (user ? store.getPackageOrdersByDriver(user.id) : []),
     [user],
   )
+
+  useEffect(() => {
+    if (tabMode !== "my-passes") return
+    if (!user) {
+      setPasses([])
+      setPassLoading(false)
+      return
+    }
+
+    let active = true
+    const generation = getSessionGeneration()
+    const current = () => active && generation === getSessionGeneration()
+    setPassLoading(true)
+    setPassError("")
+    void passSubscriptionsApi.mine()
+      .then(items => {
+        if (!current()) return
+        setPasses(items.filter(item => item.state === "ACTIVE"))
+        setPassPage(1)
+      })
+      .catch(failure => {
+        if (current()) setPassError(failure instanceof Error ? failure.message : "Could not load your passes.")
+      })
+      .finally(() => { if (current()) setPassLoading(false) })
+    return () => { active = false }
+  }, [tabMode, user?.id, passRetry])
 
   useEffect(() => {
     if (tabMode !== "store" || filterTag !== "near") return
@@ -359,15 +387,20 @@ export function Subscriptions() {
       {/* TAB 2: MY PASSES */}
       {tabMode === "my-passes" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          {passes.length > 0 ? (
+          {passLoading ? <p role="status">Loading your passes…</p>
+          : passError ? <div className="card grid gap-3 p-6 text-center">
+            <p role="alert">{passError}</p>
+            <button type="button" className="btn-outline justify-self-center" onClick={() => setPassRetry(value => value + 1)}>Retry</button>
+          </div>
+          : passes.length > 0 ? (
             <>
             <div className="driver-passes-grid">
               {visiblePasses.map((pass) => {
-                const isExpired = new Date(pass.expiresAt) <= new Date()
+                const isExpired = !pass.expireAt || Date.parse(pass.expireAt) <= Date.now()
 
                 return (
                   <div
-                    key={pass.id}
+                    key={pass.requestId}
                     className="card driver-pass-reveal"
                     style={{
                       padding: "1.25rem",
@@ -397,9 +430,9 @@ export function Subscriptions() {
                             borderRadius: "999px",
                           }}
                         >
-                          {pass.plan === "monthly"
+                          {pass.productType === "MONTHLY"
                             ? "Monthly Pass"
-                            : "Annual Pass"}
+                            : pass.productType === "YEARLY" ? "Annual Pass" : "Parking Pass"}
                         </span>
                         <h4
                           style={{
@@ -410,9 +443,9 @@ export function Subscriptions() {
                             color: "var(--fg)",
                           }}
                         >
-                          {pass.lotName}
+                          Site ID: {pass.siteId}
                         </h4>
-                        {pass.vehiclePlate && <p className="mt-1 text-sm text-[var(--muted)]">{pass.vehiclePlate}</p>}
+                        {pass.licensePlate && <p className="mt-1 text-sm text-[var(--muted)]">{pass.licensePlate}</p>}
                       </div>
                       <span
                         style={{
@@ -448,9 +481,7 @@ export function Subscriptions() {
                       <div>
                         Purchased:{" "}
                         <strong style={{ color: "var(--fg)" }}>
-                          {new Date(pass.purchasedAt).toLocaleDateString(
-                            "en-GB",
-                          )}
+                          {pass.activeAt ? new Date(pass.activeAt).toLocaleDateString("en-GB") : "—"}
                         </strong>
                       </div>
                       <div>
@@ -458,13 +489,13 @@ export function Subscriptions() {
                         <strong
                           style={{ color: isExpired ? "#ef4444" : "#22c55e" }}
                         >
-                          {new Date(pass.expiresAt).toLocaleDateString("en-GB")}
+                          {pass.expireAt ? new Date(pass.expireAt).toLocaleDateString("en-GB") : "—"}
                         </strong>
                       </div>
                       <div>
                         Amount:{" "}
                         <strong style={{ color: "var(--fg)" }}>
-                          {pass.amount.toLocaleString("vi-VN")} VND
+                          {pass.amount === null ? "—" : `${pass.amount.toLocaleString("vi-VN")} ${pass.currency ?? "VND"}`}
                         </strong>
                       </div>
                     </div>
@@ -486,7 +517,7 @@ export function Subscriptions() {
                         <code
                           style={{ color: "var(--primary)", fontWeight: 700 }}
                         >
-                          {pass.id.slice(0, 10)}
+                          {pass.requestId.slice(0, 10)}
                         </code>
                       </span>
                       <span style={{ color: "#22c55e", fontWeight: 600 }}>

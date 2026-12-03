@@ -25,6 +25,7 @@ Copy-Item .env.example .env
 
 # 4. Nạp dữ liệu demo (tùy chọn)
 .\scripts\seed-demo-site.ps1
+.\scripts\seed-demo-pass-offers.ps1
 
 # 5. Dừng stack
 .\scripts\stop-app-service.ps1 -Service All

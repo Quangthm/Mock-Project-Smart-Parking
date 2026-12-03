@@ -199,7 +199,7 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
         await db.Database.OpenConnectionAsync();
         try
         {
-            await using var command = query.Bookings(now, true).CreateDbCommand();
+            await using var command = query.Bookings(now, sites.Select(s => s.SiteId).ToArray()).CreateDbCommand();
             command.Connection = db.Database.GetDbConnection();
             var sql = command.CommandText;
             command.CommandText = "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql;
@@ -293,8 +293,8 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
         await Check(5, 4);
         var point = DateTimeOffset.UtcNow;
         var query = new DiscoveryFactBatchQuery(db, [scope], point, [point]);
-        Assert.Empty(await query.Bookings(point, false).ToListAsync());
-        Assert.Equal(booking.Id, (await query.Bookings(point, true).SingleAsync()).Id);
+        Assert.Empty(await query.Bookings(point, []).ToListAsync());
+        Assert.Equal(booking.Id, (await query.Bookings(point, [scope.SiteId]).SingleAsync()).Id);
 
         // Only the accepted site revision inherited the platform duration at acceptance.
         var platform = await db.Set<OperationalPolicyRow>().AsNoTracking().SingleAsync(p => p.IsActive && p.SiteId == null);
@@ -315,8 +315,8 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
         booking.Status = "CANCELLED";
         booking.ActiveClaimSlotId = null;
         await Check(5, 4);
-        Assert.Empty(await query.Bookings(point, false).ToListAsync());
-        Assert.Equal("CANCELLED", (await query.Bookings(point, true).SingleAsync()).Status);
+        Assert.Empty(await query.Bookings(point, []).ToListAsync());
+        Assert.Equal("CANCELLED", (await query.Bookings(point, [scope.SiteId]).SingleAsync()).Status);
         // The FK admits only real owners. A foreign owner is unresolvable for this site even when it exists.
         foreach (var foreignScope in new[] { scope with { TenantId = Guid.NewGuid() }, scope with { SiteId = Guid.NewGuid() } })
         {
@@ -374,8 +374,8 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
         await db.SaveChangesAsync();
         var at = DateTimeOffset.UtcNow;
         var query = new DiscoveryFactBatchQuery(db, [full], at, [at]);
-        Assert.Equal(2048, await query.Bookings(at, false).CountAsync());
-        var withOwner = await query.Bookings(at, true).ToListAsync();
+        Assert.Equal(2048, await query.Bookings(at, []).CountAsync());
+        var withOwner = await query.Bookings(at, [full.SiteId]).ToListAsync();
         Assert.Equal(2049, withOwner.Count);
         Assert.Contains(withOwner, b => b.Id == owner.Id);
         await Check(true);
@@ -413,7 +413,7 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
             var at = DateTimeOffset.UtcNow;
             var query = new DiscoveryFactBatchQuery(db, sites, at, sites.Select(_ => at).ToArray());
             Assert.Equal(materialized, (await query.Sessions().ToArrayAsync()).Length);
-            Assert.Equal(materialized, (await query.Bookings(at, false).ToArrayAsync()).Length);
+            Assert.Equal(materialized, (await query.Bookings(at, []).ToArrayAsync()).Length);
             Assert.Equal(materialized, (await query.Allocations().ToArrayAsync()).Length);
             var result = await reader.ReadAsync(sites, "CAR", null, null, default);
             Assert.All(result.Take(3), r => Assert.Equal(overflow ? AvailabilityMeasure.Unknown : AvailabilityMeasure.Known(1),
@@ -494,10 +494,10 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE reservations SET status='PARKING' WHERE id = ANY({qualifying})
                 """);
-            var selected = await query.Bookings(at, true).ToArrayAsync();
+            var selected = await query.Bookings(at, [scope.SiteId]).ToArrayAsync();
             Assert.Equal(2, selected.Length);
             Assert.True(qualifying.ToHashSet().SetEquals(selected.Select(r => r.Id)));
-            Assert.Equal(admission ? 0 : 2, await query.Bookings(at, false).CountAsync());
+            Assert.Equal(admission ? 0 : 2, await query.Bookings(at, []).CountAsync());
         }
     }
 
@@ -523,7 +523,7 @@ public sealed class DiscoveryCapacityVerificationTests(ITestOutputHelper output)
             AllocatedStartTime = now.AddHours(-1), AllocatedEndTime = now.AddHours(1), CreatedAt = now.AddHours(-2) });
         await db.SaveChangesAsync();
         var query = new DiscoveryFactBatchQuery(db, [scope], now, [now]);
-        Assert.Empty(await query.Bookings(now, true).ToArrayAsync());
+        Assert.Empty(await query.Bookings(now, [scope.SiteId]).ToArrayAsync());
         var result = Assert.Single(await new DiscoveryCapacityBatchReader(db).ReadAsync([scope], "CAR", null, null, default));
         Assert.True(result.Calculation!.Resources.Single().ActuallyOccupied);
         Assert.Equal(0, result.Calculation.G.Exact);

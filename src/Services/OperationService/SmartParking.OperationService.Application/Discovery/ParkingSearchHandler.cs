@@ -60,6 +60,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         DateTimeOffset at, CancellationToken ct)
     {
         var candidates = new List<DiscoverySite>();
+        var oldestCataloguePage = DateTimeOffset.MaxValue;
         var continuations = new HashSet<string>();
         string? cursor = null, version = after?.CatalogueVersion;
         Guid? previous = null;
@@ -70,6 +71,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             if (!Fresh(page.AsOf, clock.GetUtcNow()) || string.IsNullOrWhiteSpace(page.CatalogueVersion)
                 || page.CatalogueVersion.Length > 256 || page.Items is null || page.Items.Length > MaxCataloguePageSize)
                 throw DiscoveryFailure.Unavailable();
+            if (page.AsOf < oldestCataloguePage) oldestCataloguePage = page.AsOf;
             version ??= page.CatalogueVersion;
             if (version != page.CatalogueVersion) throw DiscoveryFailure.Changed();
             foreach (var site in page.Items)
@@ -90,12 +92,13 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             candidates = candidates.Where(site => Normalize(site.Name)?.Contains(filter.Keyword, StringComparison.Ordinal) == true).ToList();
         var registeredSlots = new HashSet<Guid>();
         var facilityTimes = new Dictionary<Guid, DateTimeOffset>();
-        var ranked = new List<ParkingSummary>();
+        var ranked = new List<(ParkingSummary Row, FacilityWindow? Window, DateTimeOffset PriceBatchAsOf)>();
         foreach (var batch in candidates.Chunk(DiscoveryCapacityScope.MaxSitesPerBatch))
         {
             ct.ThrowIfCancellationRequested();
+            var catalogueCheckedAt = clock.GetUtcNow();
             var requested = batch.Where(site => filter.VehicleType == "CAR" &&
-                site.SupportedVehicleTypes.Contains("CAR") && !Closed(site.ServiceWindow, filter, at)).ToArray();
+                site.SupportedVehicleTypes.Contains("CAR") && !Closed(site.ServiceWindow, filter, at, catalogueCheckedAt)).ToArray();
             var counts = await ReadAvailability(requested, filter, at, facilityTimes, registeredSlots, ct);
             var prices = await owners.Prices(batch.Select(s => s.SiteId).ToArray(), filter, at, ct);
             if (prices.AsOf == default || prices.Items is null || prices.Items.Length != batch.Length)
@@ -106,35 +109,29 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             foreach (var site in batch)
             {
                 if (!byId.TryGetValue(site.SiteId, out var row)) throw DiscoveryFailure.Unavailable();
-                var summary = Project(site, row, prices.AsOf, filter, at);
-                if (counts.TryGetValue(site.SiteId, out var availability) && summary.FieldStatus.Availability.Freshness != "stale")
-                    summary = summary with
-                    {
-                        Availability = availability,
-                        SourceAsOf = summary.SourceAsOf with { Operations = availability.AsOf },
-                        FieldStatus = summary.FieldStatus with { Availability = new(
-                            availability.AvailableCount.HasValue ? "fresh" : availability.Reason == "stale" ? "stale" : "unknown",
-                            availability.Reason) }
-                    };
+                var summary = Project(site, row, prices.AsOf, filter, at, catalogueCheckedAt, counts.GetValueOrDefault(site.SiteId));
                 if (!site.SupportedVehicleTypes.Contains(filter.VehicleType) ||
                     filter.LotType is not null && filter.LotType != site.LotType ||
                     summary.DistanceMeters > filter.RadiusKm * 1000 ||
-                    filter.AvailableOnly && summary.Availability.AvailableCount.GetValueOrDefault() <= 0 ||
+                    filter.AvailableOnly && !HasPositiveAvailability(summary) ||
                     filter.MinTotalVnd is long min && !(summary.Price?.AmountVnd >= min) ||
                     filter.MaxTotalVnd is long max && !(summary.Price?.AmountVnd <= max)) continue;
-                ranked.Add(summary);
+                ranked.Add((summary, site.ServiceWindow, prices.AsOf));
             }
         }
         ct.ThrowIfCancellationRequested();
-        foreach (var site in candidates) CheckSite(site, clock.GetUtcNow());
-        var delivered = ranked.Select(row => AtDelivery(row, clock.GetUtcNow(), facilityTimes.GetValueOrDefault(row.SiteId)))
-            .Where(row => (!filter.AvailableOnly || row.Availability.AvailableCount > 0) &&
+        var deliveredAt = clock.GetUtcNow();
+        if (!Fresh(oldestCataloguePage, deliveredAt)) throw DiscoveryFailure.Unavailable();
+        foreach (var site in candidates) CheckSite(site, deliveredAt);
+        var delivered = ranked.Select(item => AtDelivery(item.Row, item.Window, filter, deliveredAt,
+                facilityTimes.GetValueOrDefault(item.Row.SiteId), item.PriceBatchAsOf))
+            .Where(row => (!filter.AvailableOnly || HasPositiveAvailability(row)) &&
                 (filter.MinTotalVnd is null || row.Price?.AmountVnd >= filter.MinTotalVnd) &&
                 (filter.MaxTotalVnd is null || row.Price?.AmountVnd <= filter.MaxTotalVnd)).ToArray();
         long? Primary(ParkingSummary row) => filter.Sort switch
         {
             "price" => row.Price?.AmountVnd,
-            "availability" => row.Availability.AvailableCount,
+            "availability" => row.Availability.ConfirmedCount,
             _ => null
         };
         var ordered = filter.Sort switch
@@ -145,8 +142,12 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 .ThenBy(row => row.DistanceMeters).ThenBy(row => row.SiteId).ToArray(),
             _ => delivered.OrderBy(row => row.DistanceMeters).ThenBy(row => row.SiteId).ToArray()
         };
-        var digest = filter.Sort == "distance" ? null : Convert.ToHexString(SHA256.HashData(
-            JsonSerializer.SerializeToUtf8Bytes(ordered.Select(row => new { row.SiteId, Rank = Primary(row), row.DistanceMeters }))));
+        var digest = filter.Sort switch
+        {
+            "availability" => Digest(ordered.Select(row => new { row.SiteId, Rank = Primary(row), row.DistanceMeters, row.Availability.CountQuality })),
+            "price" => Digest(ordered.Select(row => new { row.SiteId, Rank = Primary(row), row.DistanceMeters })),
+            _ => null
+        };
         if (after is not null && digest != after.RankingDigest) throw DiscoveryFailure.Changed();
         var remaining = after is null ? ordered : filter.Sort == "distance"
             ? ordered.Where(row => row.DistanceMeters > after.Distance ||
@@ -159,8 +160,14 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         var items = rows.Take(filter.Limit).ToArray();
         var next = rows.Length > filter.Limit ? cursors.Encode(new(hash, version!, after?.Anchor ?? at,
             items[^1].DistanceMeters, items[^1].SiteId, filter.Sort, Primary(items[^1]), digest)) : null;
-        return new(items, next, clock.GetUtcNow());
+        return new(items, next, deliveredAt);
     }
+
+    private static bool HasPositiveAvailability(ParkingSummary row) =>
+        row.FieldStatus.Availability.Freshness == "fresh" && row.Availability.ConfirmedCount > 0;
+
+    private static string Digest<T>(IEnumerable<T> rows) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
 
     private async Task<Dictionary<Guid, Availability>> ReadAvailability(DiscoverySite[] requested, SearchFilter filter,
         DateTimeOffset at, Dictionary<Guid, DateTimeOffset> facilityTimes, HashSet<Guid> registeredSlots, CancellationToken ct)
@@ -191,7 +198,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 var fresh = Fresh(evidence.AsOf, clock.GetUtcNow());
                 if (!item.Complete || !fresh)
                 {
-                    counts.Add(site.SiteId, new(kind, null, null, fresh ? "unknown" : "stale"));
+                    counts.Add(site.SiteId, Availability.Unknown(kind, null, fresh ? "unknown" : "stale"));
                     continue;
                 }
                 var eligible = item.Slots.Where(s => s.Outcome == "ELIGIBLE").ToArray();
@@ -208,36 +215,42 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 if (read.SiteId != scope.SiteId || read.TenantId != scope.TenantId ||
                     read.ConfigurationVersion != scope.ConfigurationVersion || read.FacilityObservedAt != scope.FacilityObservedAt ||
                     read.EvaluatedAt == default) throw DiscoveryFailure.Unavailable();
-                var count = stay is null ? read.Calculation?.WalkInAdmissibleCount : read.Calculation?.BookableCount;
-                if (stay is null && count < 0) count = 0; // Driver discovery retains its nonnegative wire contract.
+                var measure = stay is null ? read.Calculation?.W : read.Calculation?.B;
                 var now = clock.GetUtcNow();
                 var fresh = Fresh(read.FacilityObservedAt, now) && Fresh(read.EvaluatedAt, now);
-                counts.Add(scope.SiteId, new(kind, fresh ? count : null, read.EvaluatedAt,
-                    !fresh ? "stale" : count is null ? "unknown" : null));
+                counts.Add(scope.SiteId, fresh ? Availability.FromMeasure(kind, measure, read.EvaluatedAt)
+                    : Availability.Unknown(kind, read.EvaluatedAt, "stale"));
             }
         }
         return counts;
     }
 
-    private bool Closed(FacilityWindow? window, SearchFilter f, DateTimeOffset at) =>
-        window?.State == "closed" && Fresh(window.AsOf, clock.GetUtcNow()) &&
+    private bool Closed(FacilityWindow? window, SearchFilter f, DateTimeOffset at, DateTimeOffset observedAt) =>
+        window?.State == "closed" && Fresh(window.AsOf, observedAt) &&
             (f.StartAt is null ? window.From <= at && at < window.To : window.From < f.EndAt && f.StartAt < window.To);
 
     private bool Fresh(DateTimeOffset stamp, DateTimeOffset now) =>
         stamp != default && now - stamp <= policy.MaxAge && stamp - now <= policy.Skew;
 
-    private ParkingSummary AtDelivery(ParkingSummary row, DateTimeOffset now, DateTimeOffset candidateTime)
+    private ParkingSummary AtDelivery(ParkingSummary row, FacilityWindow? window, SearchFilter filter,
+        DateTimeOffset now, DateTimeOffset candidateTime, DateTimeOffset priceBatchAsOf)
     {
-        if (row.Price is not null && !Fresh(row.Price.AsOf, now))
+        if (row.Price is not null && (!Fresh(row.Price.AsOf, now) || !Fresh(priceBatchAsOf, now)))
             row = row with { Price = null, FieldStatus = row.FieldStatus with { Price = new("stale", "stale") } };
-        if (row.Availability.AvailableCount is not null && row.Availability.AsOf is { } stamp &&
-            (!Fresh(stamp, now) || candidateTime != default && !Fresh(candidateTime, now)))
-            row = row with
-            {
-                Availability = row.Availability with { AvailableCount = null, Reason = "stale" },
-                FieldStatus = row.FieldStatus with { Availability = new("stale", "stale") }
-            };
-        return row;
+        var value = row.Availability;
+        var operations = row.SourceAsOf.Operations;
+        if (Closed(window, filter, now, now))
+        {
+            value = Availability.Closed(value.Kind, window!.AsOf);
+            operations = null;
+        }
+        else if (value.Reason == "closed" || window is not null && !Fresh(window.AsOf, now) ||
+            candidateTime != default && !Fresh(candidateTime, now) || operations is { } evaluatedAt && !Fresh(evaluatedAt, now))
+        {
+            value = Availability.Unknown(value.Kind, value.AsOf, "stale");
+        }
+        return row with { Availability = value, SourceAsOf = row.SourceAsOf with { Operations = operations },
+            FieldStatus = row.FieldStatus with { Availability = value.Status } };
     }
 
     private void CheckSite(DiscoverySite? site, DateTimeOffset now)
@@ -253,7 +266,8 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             w.State is not ("open" or "closed"))) throw DiscoveryFailure.Unavailable();
     }
 
-    private ParkingSummary Project(DiscoverySite site, SitePrice row, DateTimeOffset batchAsOf, SearchFilter f, DateTimeOffset at)
+    private ParkingSummary Project(DiscoverySite site, SitePrice row, DateTimeOffset batchAsOf, SearchFilter f,
+        DateTimeOffset at, DateTimeOffset catalogueCheckedAt, Availability? calculated)
     {
         var now = clock.GetUtcNow();
         CheckSite(site, now);
@@ -266,14 +280,15 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         var priceStatus = !Fresh(priceTime, now) || !Fresh(batchAsOf, now) ? new FieldState("stale", "stale")
             : price is null ? new("unknown", row.Reason) : new("fresh", null);
         var window = site.ServiceWindow;
-        var closed = Closed(window, f, at);
-        var availabilityState = closed ? new FieldState("fresh", null)
-            : window is not null && !Fresh(window.AsOf, now) ? new("stale", "stale") : new("unknown", "unknown");
+        var kind = f.StartAt is null ? "current" : "interval";
+        var availability = Closed(window, f, at, catalogueCheckedAt) ? Availability.Closed(kind, window!.AsOf)
+            : window is not null && !Fresh(window.AsOf, catalogueCheckedAt) ? Availability.Unknown(kind, null, "stale")
+            : calculated ?? Availability.Unknown(kind, null, "unknown");
         return new(site.SiteId, site.Name, site.Address, site.Latitude, site.Longitude, site.LotType,
             site.SupportedVehicleTypes, Distance(f.Lat, f.Lon, site.Latitude, site.Longitude),
-            new(f.StartAt is null ? "current" : "interval", closed ? 0 : null, closed ? window!.AsOf : null,
-                closed ? "closed" : availabilityState.Reason), priceStatus.Freshness == "fresh" ? price : null,
-            new(site.AsOf, closed ? window!.AsOf : null, priceTime), new(new("fresh", null), availabilityState, priceStatus));
+            availability, priceStatus.Freshness == "fresh" ? price : null,
+            new(site.AsOf, availability.Reason == "closed" ? null : availability.AsOf, priceTime),
+            new(new("fresh", null), availability.Status, priceStatus));
     }
 
     private static bool Coordinates(double lat, double lon) =>

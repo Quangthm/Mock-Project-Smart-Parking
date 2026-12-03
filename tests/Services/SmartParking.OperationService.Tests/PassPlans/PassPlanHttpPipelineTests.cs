@@ -61,6 +61,25 @@ public sealed class PassPlanHttpPipelineTests
             var health = await client.GetAsync("/health");
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
 
+            using var passPurchase = new HttpRequestMessage(HttpMethod.Post, "/api/v1/pass-subscriptions")
+            {
+                Content = JsonContent.Create(new { })
+            };
+            var blockedPassPurchase = await client.SendAsync(passPurchase);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, blockedPassPurchase.StatusCode);
+            var blockedPayload = await blockedPassPurchase.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("RESERVATION_ADMISSION_DISABLED", blockedPayload.GetProperty("code").GetString());
+
+            using var reservationRequest = new HttpRequestMessage(HttpMethod.Post, "/api/reservation-requests");
+            var blockedReservation = await client.SendAsync(reservationRequest);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, blockedReservation.StatusCode);
+
+            var passStatus = await client.GetAsync($"/api/v1/pass-subscriptions/{Guid.NewGuid()}");
+            Assert.Equal(HttpStatusCode.Unauthorized, passStatus.StatusCode);
+
+            var passList = await client.GetAsync("/api/v1/pass-subscriptions");
+            Assert.Equal(HttpStatusCode.Unauthorized, passList.StatusCode);
+
             var unauthPlans = await client.GetAsync($"/api/v1/lots/{SiteId}/pass-plans");
             Assert.Equal(HttpStatusCode.Unauthorized, unauthPlans.StatusCode);
             var payload = await unauthPlans.Content.ReadFromJsonAsync<JsonElement>();
