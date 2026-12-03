@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MassTransit;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Domain.Entities;
+using SmartParking.OperationService.Domain.Incidents;
 using SmartParking.OperationService.Domain.PassPlans;
 using SmartParking.OperationService.Persistence.Entities;
 
@@ -25,6 +26,11 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
     public DbSet<SubscribedVehicleRow> SubscribedVehicles => Set<SubscribedVehicleRow>();
     public DbSet<PassSubscriptionRequest> PassSubscriptionRequests => Set<PassSubscriptionRequest>();
     public DbSet<SearchFacilityProjectionRow> SearchFacilityProjections => Set<SearchFacilityProjectionRow>();
+    public DbSet<OperationalIncident> OperationalIncidents => Set<OperationalIncident>();
+    public DbSet<OperationalIncidentHistoryEntry> OperationalIncidentHistory => Set<OperationalIncidentHistoryEntry>();
+    public DbSet<ViolationFinding> ViolationFindings => Set<ViolationFinding>();
+    public DbSet<SlotOverrideAudit> SlotOverrideAudits => Set<SlotOverrideAudit>();
+    public DbSet<ConflictRecoveryRecord> ConflictRecoveryRecords => Set<ConflictRecoveryRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -109,6 +115,56 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
 
         Map<SearchFacilityProjectionRow>(modelBuilder, "search_facility_projections");
         modelBuilder.Entity<SearchFacilityProjectionRow>().HasKey(x => x.SiteId);
+
+        Map<OperationalIncident>(modelBuilder, "operational_incidents");
+        modelBuilder.Entity<OperationalIncident>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<OperationalIncident>().Property(x => x.Version).IsConcurrencyToken();
+        modelBuilder.Entity<OperationalIncident>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+
+        Map<OperationalIncidentHistoryEntry>(modelBuilder, "operational_incident_history");
+        modelBuilder.Entity<OperationalIncidentHistoryEntry>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<OperationalIncidentHistoryEntry>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+
+        Map<ViolationFinding>(modelBuilder, "violation_findings");
+        modelBuilder.Entity<ViolationFinding>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<ViolationFinding>().Property(x => x.AllocationHistorySnapshot).HasColumnType("jsonb");
+        modelBuilder.Entity<ViolationFinding>().Property(x => x.Version).IsConcurrencyToken();
+        modelBuilder.Entity<ViolationFinding>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+        modelBuilder.Entity<ViolationFinding>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+
+        Map<SlotOverrideAudit>(modelBuilder, "slot_override_audits");
+        modelBuilder.Entity<SlotOverrideAudit>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<SlotOverrideAudit>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+        modelBuilder.Entity<SlotOverrideAudit>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+
+        Map<ConflictRecoveryRecord>(modelBuilder, "conflict_recovery_records");
+        modelBuilder.Entity<ConflictRecoveryRecord>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<ConflictRecoveryRecord>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+        modelBuilder.Entity<ConflictRecoveryRecord>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+        modelBuilder.Entity<ConflictRecoveryRecord>()
+            .HasOne<SlotAllocationRow>()
+            .WithMany()
+            .HasForeignKey(x => x.ResultingAllocationId);
+        modelBuilder.Entity<ConflictRecoveryRecord>()
+            .HasOne<ReservationRow>()
+            .WithMany()
+            .HasForeignKey(x => x.ReservationId);
     }
 
     private static void Map<TEntity>(ModelBuilder modelBuilder, string table) where TEntity : class

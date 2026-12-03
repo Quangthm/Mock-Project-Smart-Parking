@@ -40,6 +40,11 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IOccupancyOutboxStore, OccupancyOutboxStore>();
         services.AddScoped<Application.Policies.Ports.ILotPolicyRepository, LotPolicyRepository>();
         services.AddScoped<Application.PassPlans.Ports.IPassPlanRepository, PassPlanRepository>();
+        services.AddScoped<IOperationalIncidentRepository, OperationalIncidentRepository>();
+        services.AddScoped<IViolationFindingRepository, ViolationFindingRepository>();
+        services.AddScoped<ISlotOverrideAuditRepository, SlotOverrideAuditRepository>();
+        services.AddScoped<IConflictRecoveryRepository, ConflictRecoveryRepository>();
+        services.AddScoped<IConflictLookupRepository, ConflictLookupRepository>();
         services.AddScoped<Application.Passes.IPassSubscriptionRequestRepository, PassSubscriptionRequestRepository>();
         return services;
     }
