@@ -46,9 +46,12 @@ public sealed class ReservationDeadlineJob(IMediator mediator, ILogger<Reservati
         var d = Read(job);
         try
         {
-            var result = d.Kind == ReservationDeadlineKind.Admission
-                ? await mediator.Send(new CheckAdmissionDeadline(d.SubjectId, d.ExpectedAt), ct)
-                : await mediator.Send(new ExpireReservationHoldCommand(d.SubjectId, d.ExpectedAt), ct);
+            var result = d.Kind switch
+            {
+                ReservationDeadlineKind.Admission => await mediator.Send(new CheckAdmissionDeadline(d.SubjectId, d.ExpectedAt), ct),
+                ReservationDeadlineKind.Cancellation => await mediator.Send(new CheckCancellationDeadline(d.SubjectId, d.ExpectedAt), ct),
+                _ => await mediator.Send(new ExpireReservationHoldCommand(d.SubjectId, d.ExpectedAt), ct)
+            };
             if (result.Remaining is TimeSpan remaining)
             {
                 // Account for a scheduler clock ahead of PostgreSQL without changing the business deadline.

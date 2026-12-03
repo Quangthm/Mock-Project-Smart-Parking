@@ -15,6 +15,9 @@ public sealed record BookingView(Guid ReservationId, string State, Guid SiteId, 
     public string? AllocationStatus { get; init; }
     public Guid? ParkingSessionId { get; init; }
     public string? PaymentStatus { get; init; }
-    public string? CancellationReason { get; init; }
     public DateTimeOffset? CancelledAt { get; init; }
+    public string? CancellationReason { get; init; }
+    public bool FacilityFailureEligible { get; init; }
+    public DateTimeOffset? FacilityFailureEarnedAt { get; init; }
+    public string? PhysicalSessionState { get; init; }
 }

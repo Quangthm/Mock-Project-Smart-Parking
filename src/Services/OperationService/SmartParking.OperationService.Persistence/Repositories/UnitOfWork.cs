@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.OperationService.Domain;
 using SmartParking.OperationService.Domain.Entities;
+using SmartParking.OperationService.Domain.Incidents;
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
 
 namespace SmartParking.OperationService.Persistence.Repositories;
@@ -30,6 +31,16 @@ public sealed class UnitOfWork(
         var entries = db.ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray();
         foreach (var entry in entries)
         {
+            if (entry.Entity is OperationalIncident or OperationalIncidentHistoryEntry or ViolationFinding or SlotOverrideAudit or ConflictRecoveryRecord)
+            {
+                var incidentSite = (Guid)entry.Property("SiteId").CurrentValue!;
+                var incidentTenant = (Guid)entry.Property("TenantId").CurrentValue!;
+                if (!guards.HoldsSite(incidentSite)) throw new InvalidOperationException("Acquire the site guard before operational incident or recovery writes.");
+                if (entry.State == EntityState.Modified && (!Equals(entry.Property("SiteId").OriginalValue, incidentSite) ||
+                    !Equals(entry.Property("TenantId").OriginalValue, incidentTenant)))
+                    throw new InvalidOperationException("Operational scope cannot change.");
+                continue;
+            }
             if (entry.Entity is not (ReservationRow or ParkingSessionRow or SlotAllocationRow or SiteCapacityPoolRow or StructureEditHoldRow or StructureSiteStateRow)) continue;
             var site = (Guid)entry.Property("SiteId").CurrentValue!;
             var tenant = (Guid)entry.Property("TenantId").CurrentValue!;
@@ -143,6 +154,11 @@ public sealed class UnitOfWork(
             {
                 if (entry.State == EntityState.Modified) request.AdvanceProgressVersion();
                 changes.Add((request.Id, request.AccountId));
+            }
+            else if (entry.Entity is SmartParking.OperationService.Domain.Reservations.ReservationCancellationRequest cancelRequest)
+            {
+                if (entry.State == EntityState.Modified) cancelRequest.AdvanceProgressVersion();
+                changes.Add((cancelRequest.Id, cancelRequest.AccountId));
             }
             else if (entry.Entity is ReservationRow { RequestId: Guid id } booking)
                 changes.Add((id, booking.AccountId));

@@ -95,16 +95,17 @@ public sealed partial class ReservationRepository
                 on new { ReservationId = (Guid?)booking.Id, booking.TenantId, booking.SiteId, AccountId = (Guid?)booking.AccountId }
                 equals new { session.ReservationId, session.TenantId, session.SiteId, session.AccountId }
             orderby (session.ExitTime == null) descending, session.CreatedAt descending, session.Id descending
-            select new { ReservationId = booking.Id, session.Id }
+            select new { ReservationId = booking.Id, session.Id, session.SessionStatus }
         ).ToListAsync(ct);
 
-        var allocationsByBooking = allocations.ToLookup(a => a.ReservationId);
-        var sessionsByBooking = sessions.ToLookup(s => s.ReservationId);
         var cancellations = await db.Set<SmartParking.OperationService.Domain.Reservations.ReservationCancellationEvidence>()
             .AsNoTracking()
             .Where(e => ids.Contains(e.ReservationId) && e.AccountId == accountId)
             .Select(e => new { e.ReservationId, e.Reason, e.CancelledAt })
             .ToListAsync(ct);
+
+        var allocationsByBooking = allocations.ToLookup(a => a.ReservationId);
+        var sessionsByBooking = sessions.ToLookup(s => s.ReservationId);
         var cancellationsByBooking = cancellations.ToDictionary(c => c.ReservationId);
         return reservations.Select(reservation =>
         {
@@ -116,8 +117,9 @@ public sealed partial class ReservationRepository
                 allocation?.SlotId,
                 allocation?.AllocationStatus,
                 session?.Id,
-                cancellation?.Reason,
-                cancellation?.CancelledAt);
+                CancellationReason: cancellation?.Reason,
+                CancelledAt: cancellation?.CancelledAt,
+                PhysicalSessionState: session?.SessionStatus);
         }).ToArray();
     }
 
