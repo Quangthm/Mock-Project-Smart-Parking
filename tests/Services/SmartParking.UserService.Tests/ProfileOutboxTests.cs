@@ -249,7 +249,7 @@ public sealed class ProfileOutboxTests
             Assert.Equal(message.EventId, stored.MessageId);
             Assert.Contains(nameof(global::UserService.Application.Common.Interfaces.Services.OperatorAccessChanged), stored.MessageType);
             using var payload = JsonDocument.Parse(stored.Body);
-            Assert.Equal(7, payload.RootElement.GetProperty("aggregateVersion").GetInt64());
+            Assert.Equal(7, payload.RootElement.GetProperty("message").GetProperty("aggregateVersion").GetInt64());
             Assert.Single(await db.Set<OutboxState>().ToArrayAsync());
         }
     }

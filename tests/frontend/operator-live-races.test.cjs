@@ -161,7 +161,7 @@ test('late create response neither duplicates nor downgrades an Operator already
   let cursor = 0;
   const jsx = (type, props) => ({ type, props });
   const operator = { id: 'operator-1', fullName: 'Staff', email: 'staff@example.com',
-    status: 'active', siteIds: ['site-1'], permissions: [] };
+    status: 'active', siteIds: ['site-1'] };
   const component = load('roles/owner/operators/OperatorManagement.tsx', {
     react: {
       useState(initial) { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;

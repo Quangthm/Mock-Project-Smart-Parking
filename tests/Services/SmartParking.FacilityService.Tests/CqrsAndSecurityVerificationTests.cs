@@ -48,12 +48,12 @@ public sealed class CqrsAndSecurityVerificationTests
     }
 
     [Fact]
-    public async Task MarkBackupCommandHandler_EnforcesBackupMarkScope_AndRejectsUnauthorizedCaller()
+    public async Task MarkBackupCommandHandler_RejectsDeniedOwnerScope()
     {
         // Arrange
-        var rejectingResolver = new RejectingScopeResolver("BACKUP_MARK");
+        var denyingResolver = new DenyingScopeResolver();
         var handler = new MarkBackupCommandHandler(
-            rejectingResolver,
+            denyingResolver,
             null!,
             NullLogger<MarkBackupCommandHandler>.Instance);
 
@@ -62,16 +62,16 @@ public sealed class CqrsAndSecurityVerificationTests
             handler.Handle(new MarkBackupCommand(SiteId, SlotId, true, TenantId), CancellationToken.None));
 
         Assert.Equal("FORBIDDEN", ex.Code);
-        Assert.Equal("BACKUP_MARK", rejectingResolver.LastPermissionChecked);
+        Assert.Equal(TenantId, denyingResolver.LastTenantId);
     }
 
     [Fact]
-    public async Task BatchEditStructureCommandHandler_WhenBatchContainsMarkBackup_EnforcesBackupMarkScope()
+    public async Task BatchEditStructureCommandHandler_WhenBatchContainsMarkBackup_RejectsDeniedOwnerScope()
     {
         // Arrange
-        var rejectingResolver = new RejectingScopeResolver("BACKUP_MARK");
+        var denyingResolver = new DenyingScopeResolver();
         var handler = new BatchEditStructureCommandHandler(
-            rejectingResolver,
+            denyingResolver,
             null!,
             NullLogger<BatchEditStructureCommandHandler>.Instance);
 
@@ -85,16 +85,16 @@ public sealed class CqrsAndSecurityVerificationTests
             handler.Handle(new BatchEditStructureCommand(SiteId, Guid.NewGuid(), items, TenantId), CancellationToken.None));
 
         Assert.Equal("FORBIDDEN", ex.Code);
-        Assert.Equal("BACKUP_MARK", rejectingResolver.LastPermissionChecked);
+        Assert.Equal(TenantId, denyingResolver.LastTenantId);
     }
 
     [Fact]
     public async Task BatchEditStructureCommandHandler_WhenBatchExceedsFiftyItems_ThrowsInvalidStructure()
     {
         // Arrange
-        var rejectingResolver = new RejectingScopeResolver("BACKUP_MARK");
+        var stubResolver = new StubScopeResolver(Scope);
         var handler = new BatchEditStructureCommandHandler(
-            rejectingResolver,
+            stubResolver,
             null!,
             NullLogger<BatchEditStructureCommandHandler>.Instance);
 
@@ -137,20 +137,18 @@ public sealed class CqrsAndSecurityVerificationTests
 
     private sealed class StubScopeResolver(OwnerScope scope) : IOwnerScopeResolver
     {
-        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct, string permission = "PARKING_MANAGE")
+        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct)
             => Task.FromResult(scope);
     }
 
-    private sealed class RejectingScopeResolver(string expectedPermission) : IOwnerScopeResolver
+    private sealed class DenyingScopeResolver : IOwnerScopeResolver
     {
-        public string? LastPermissionChecked { get; private set; }
+        public Guid? LastTenantId { get; private set; }
 
-        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct, string permission = "PARKING_MANAGE")
+        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct)
         {
-            LastPermissionChecked = permission;
-            if (permission == expectedPermission)
-                throw new StructureException("FORBIDDEN", $"Missing {permission} authority.");
-            return Task.FromResult(Scope);
+            LastTenantId = tenantId;
+            throw new StructureException("FORBIDDEN", "Owner authority for this facility is required.");
         }
     }
 

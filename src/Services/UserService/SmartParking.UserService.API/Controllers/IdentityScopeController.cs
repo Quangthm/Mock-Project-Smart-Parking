@@ -11,8 +11,8 @@ namespace UserService.API.Controllers;
 public sealed class IdentityScopeController(IMediator mediator) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Get(CancellationToken ct, string permission = "PARKING_MANAGE") =>
-        Ok(await mediator.Send(new GetOwnerScopeQuery(permission), ct));
+    public async Task<IActionResult> Get(CancellationToken ct) =>
+        Ok(await mediator.Send(new GetOwnerScopeQuery(), ct));
 
     [HttpPost("publication-evidence")]
     public async Task<IActionResult> PublicationEvidence(PublicationEvidenceQuery request, CancellationToken ct) =>

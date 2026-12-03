@@ -94,7 +94,7 @@ test('cleanup cancels reconnection and stale callbacks', async () => {
   assert.deepEqual(f.received, []);
 });
 
-for (const reason of ['ACCOUNT_DISABLED', 'SESSION_REVOKED']) {
+for (const reason of ['USER_LOCKED', 'USER_DISABLED', 'ACCOUNT_DISABLED', 'SESSION_REVOKED']) {
   test(`${reason} is delivered once and stops the connection`, async () => {
     const f = fixture();
     await settle();
@@ -102,6 +102,16 @@ for (const reason of ['ACCOUNT_DISABLED', 'SESSION_REVOKED']) {
     event({ reasonCode: reason });
     event({ reasonCode: reason });
     assert.deepEqual(f.received, [reason]);
+    assert.equal(f.stops, 1);
+  });
+}
+
+for (const message of [undefined, {}, { reasonCode: '' }, { reasonCode: 'UNKNOWN_SCOPE_CHANGE' }]) {
+  test(`unknown or empty revocation payloads fall back to SESSION_REVOKED`, async () => {
+    const f = fixture();
+    await settle();
+    f.listeners.get('AccessRevoked')(message);
+    assert.deepEqual(f.received, ['SESSION_REVOKED']);
     assert.equal(f.stops, 1);
   });
 }

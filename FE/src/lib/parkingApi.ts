@@ -462,7 +462,6 @@ export interface Operator {
   email: string
   status: string
   siteIds: string[]
-  permissions: string[]
   deliveryId?: string
   deliveryStatus: string
 }
@@ -470,7 +469,6 @@ export interface Operator {
 export interface OperatorAssignment {
   siteId: string
   tenantId: string
-  permissions: string[]
 }
 
 export const operatorsApi = {
@@ -487,8 +485,7 @@ export const operatorsApi = {
       )
     ).data
     if (!Array.isArray(assignments) || assignments.some((assignment) =>
-      !assignment || typeof assignment.siteId !== "string" || typeof assignment.tenantId !== "string" ||
-      !Array.isArray(assignment.permissions))) {
+      !assignment || typeof assignment.siteId !== "string" || typeof assignment.tenantId !== "string")) {
       throw new Error("The assignment service returned an invalid site list. Please try again.")
     }
     return assignments
@@ -509,7 +506,6 @@ export const operatorsApi = {
     fullName: string
     email: string
     siteIds: string[]
-    permissions: string[]
   }) {
     const result = await request<Response<Operator>>(
       "",
