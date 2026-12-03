@@ -76,6 +76,7 @@ public sealed class AdminFacilityDirectoryEndpointTests
         AdminFacilityDirectoryTestStore store, ConcurrentQueue<string> calls)
         => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            FacilityHttpTestTrust.Configure(builder);
             builder.UseSetting("Services:Key", "admin-facility-directory-tests-service-key");
             builder.UseSetting("Services:User", "http://identity.test/");
             builder.UseSetting("Services:Reservation", "http://reservation.test/");

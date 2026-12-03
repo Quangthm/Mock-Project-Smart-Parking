@@ -362,6 +362,7 @@ public sealed class OperationalLayoutEndpointTests
         {
             // Every outbound dependency points at a closed local port. The fakes below
             // mean a request must not need them at all.
+            FacilityHttpTestTrust.Configure(builder);
             builder.UseSetting("Services:Key", ServiceKey);
             builder.UseSetting("Services:User", "http://localhost:1/");
             builder.UseSetting("Services:Reservation", "http://localhost:1/");

@@ -29,6 +29,7 @@ public class DependencyInjectionTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["RabbitMQ:UseInMemory"] = "true",
                 ["ConnectionStrings:Payment"] = "Host=localhost;Port=5444;Database=smartpark_payment;Username=postgres;Password=postgres",
                 ["Services:OperationService:BaseUrl"] = "http://localhost:5002/"
             })

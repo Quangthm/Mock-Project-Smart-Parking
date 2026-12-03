@@ -100,6 +100,7 @@ public class NotificationMilestone3AdversarialTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.UseSetting("RabbitMQ:UseInMemory", "true");
             builder.UseEnvironment("Production"); // Always enforce strict production mode
 
             builder.ConfigureLogging(logging =>
@@ -112,7 +113,6 @@ public class NotificationMilestone3AdversarialTests
             {
                 var settings = new Dictionary<string, string?>
                 {
-                    ["RabbitMQ:UseInMemory"] = "true",
                     ["Jwt:Issuer"] = "SmartParking.UserService",
                     ["Jwt:Audience"] = "SmartParking",
                     ["Jwt:SecretKey"] = HmacKey

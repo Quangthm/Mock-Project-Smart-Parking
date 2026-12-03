@@ -41,17 +41,22 @@ public sealed class PassPlanHttpPipelineTests
     private const string InternalKey = "operation-service-test-key-at-least-32-chars";
 
     [Fact]
-    public async Task OperationHost_WithoutJwtValidationConfig_BootsAndChallengesProtectedPassPlansWith401()
+    public async Task ConfiguredOperationHostChallengesAnonymousPassAndReservationRequests()
     {
         var app = OperationHost.Build(
             [
                 "--environment", "Testing",
                 "--Services:Key", InternalKey,
                 "--ConnectionStrings:Reservation", "Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused",
-                "--Messaging:Enabled", "false",
-                "--ReservationIntegration:Enabled", "false"
+                "--JwtValidation:Issuer", "fixture-issuer",
+                "--JwtValidation:Audience", "fixture-audience",
+                "--JwtValidation:JwksUri", "https://user.invalid/jwks"
             ],
-            builder => builder.WebHost.UseTestServer());
+            builder =>
+            {
+                OperationsHttpTestInfrastructure.Configure(builder);
+                builder.WebHost.UseTestServer();
+            });
 
         await app.StartAsync();
         try
@@ -66,13 +71,13 @@ public sealed class PassPlanHttpPipelineTests
                 Content = JsonContent.Create(new { })
             };
             var blockedPassPurchase = await client.SendAsync(passPurchase);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, blockedPassPurchase.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, blockedPassPurchase.StatusCode);
             var blockedPayload = await blockedPassPurchase.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("RESERVATION_ADMISSION_DISABLED", blockedPayload.GetProperty("code").GetString());
+            Assert.Equal("UNAUTHENTICATED", blockedPayload.GetProperty("code").GetString());
 
             using var reservationRequest = new HttpRequestMessage(HttpMethod.Post, "/api/reservation-requests");
             var blockedReservation = await client.SendAsync(reservationRequest);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, blockedReservation.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, blockedReservation.StatusCode);
 
             var passStatus = await client.GetAsync($"/api/v1/pass-subscriptions/{Guid.NewGuid()}");
             Assert.Equal(HttpStatusCode.Unauthorized, passStatus.StatusCode);

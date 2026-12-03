@@ -140,7 +140,7 @@ public sealed class ReservationCancellationsHttpPipelineTests
     }
 
     [Fact]
-    public async Task DisabledAdmissionReturns503ForCancellationRoutes()
+    public async Task AnonymousCancellationStatusRequiresDriverAuthentication()
     {
         await using var host = OperationHost.Build([], builder =>
         {
@@ -150,13 +150,17 @@ public sealed class ReservationCancellationsHttpPipelineTests
                 ["ConnectionStrings:Reservation"] = "Host=127.0.0.1;Port=1;Database=unused",
                 ["Services:Key"] = "test-only-placeholder-key-for-isolated-host"
             });
+            OperationsHttpTestInfrastructure.Configure(builder);
+            builder.Configuration["JwtValidation:Issuer"] = "fixture-issuer";
+            builder.Configuration["JwtValidation:Audience"] = "fixture-audience";
+            builder.Configuration["JwtValidation:JwksUri"] = "https://user.invalid/jwks";
             builder.WebHost.UseUrls("http://127.0.0.1:0");
         });
         await host.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(host.Urls.Single()) };
-        using var disabled = await http.GetAsync($"/api/cancellation-requests/{Guid.NewGuid():D}");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, disabled.StatusCode);
-        var payload = await disabled.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("RESERVATION_ADMISSION_DISABLED", payload.GetProperty("code").GetString());
+        using var response = await http.GetAsync($"/api/cancellation-requests/{Guid.NewGuid():D}");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("UNAUTHENTICATED", payload.GetProperty("code").GetString());
     }
 }
