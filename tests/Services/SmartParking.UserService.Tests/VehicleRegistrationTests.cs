@@ -62,6 +62,7 @@ public sealed partial class VehicleRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddApplicationServices(new());
+        FailFastOperationsParkingHistoryClient.Register(services);
         services.AddSingleton<ICurrentActor>(new TestCurrentActor(driver.Id));
         services.AddSingleton(await TestAuthorization.ForUserAsync(db, TimeProvider.System, driver.Id!.Value,
             accountId: driver.Accounts.First(a => a.RoleCode == "DRIVER").Id));

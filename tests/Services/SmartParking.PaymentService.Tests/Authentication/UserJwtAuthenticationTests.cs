@@ -45,11 +45,11 @@ public sealed class UserJwtAuthenticationTests
             }
         });
 
-        await using var jwksServer = WebApplication.CreateBuilder().Build();
-        jwksServer.Urls.Add("http://127.0.0.1:0");
+        var jwksBuilder = WebApplication.CreateBuilder();
+        jwksBuilder.WebHost.UseTestServer();
+        await using var jwksServer = jwksBuilder.Build();
         jwksServer.MapGet("/.well-known/jwks.json", () => Results.Text(jwksJson, "application/json"));
         await jwksServer.StartAsync();
-        var jwksUri = $"{jwksServer.Urls.First()}/.well-known/jwks.json";
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -60,8 +60,7 @@ public sealed class UserJwtAuthenticationTests
         {
             ["JwtValidation:Issuer"] = "SmartParking.UserService",
             ["JwtValidation:Audience"] = "SmartParking",
-            ["JwtValidation:JwksUri"] = jwksUri,
-            ["JwtValidation:AllowInsecureTransport"] = "true"
+            ["JwtValidation:JwksUri"] = "https://identity.invalid/.well-known/jwks.json"
         });
 
         const string devOrJwtScheme = "SmartParkingDevOrJwt";
@@ -95,6 +94,8 @@ public sealed class UserJwtAuthenticationTests
         .AddScheme<AuthenticationSchemeOptions, DevAuthenticationHandler>(DevAuthenticationHandler.SchemeName, null);
 
         builder.Services.AddUserJwtAuthentication(builder.Configuration, builder.Environment);
+        builder.Services.AddHttpClient("SmartParking.Payment.Jwks")
+            .ConfigurePrimaryHttpMessageHandler(() => jwksServer.GetTestServer().CreateHandler());
 
         await using var app = builder.Build();
         app.UseAuthentication();

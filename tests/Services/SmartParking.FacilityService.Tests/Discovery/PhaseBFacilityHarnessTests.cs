@@ -16,14 +16,13 @@ namespace SmartParking.FacilityService.Tests.Discovery;
 /// </summary>
 public sealed class PhaseBFacilityHarnessTests(ITestOutputHelper output)
 {
-    private const string PublicationSchema = "scripts/database/migrations/20261106_facility_discovery_publication.sql";
     private static readonly DateTimeOffset BaseAt = new(2026, 12, 2, 8, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
 
     [StructurePostgresFact, Trait("Category", "Postgres"), Trait("Category", "PhaseB"), Trait("PhaseBScope", "404-406-Temporal")]
     public async Task PhaseB_404_406_TemporalHalfOpenBoundary_EvaluatesAtDbSnapshotWithoutSyntheticExpiryWrite()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var version = Guid.NewGuid();
         var windowStart = BaseAt;
         var windowEnd = BaseAt.AddMinutes(10);
@@ -64,7 +63,7 @@ public sealed class PhaseBFacilityHarnessTests(ITestOutputHelper output)
     [StructurePostgresFact, Trait("Category", "Postgres"), Trait("Category", "PhaseB"), Trait("PhaseBScope", "407A2-512KiB")]
     public async Task PhaseB_407A2_RealQuery_2048Slots_SerializedPayloadWithin512KiB_And2049SentinelFailsClosed()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var version = Guid.NewGuid();
         await f.ExecuteAsync($"""
             INSERT INTO facility_discovery_publications(site_id,tenant_id,configuration_version,lot_type,categories)
@@ -100,7 +99,7 @@ public sealed class PhaseBFacilityHarnessTests(ITestOutputHelper output)
     [StructurePostgresFact, Trait("Category", "Postgres"), Trait("Category", "PhaseB"), Trait("PhaseBScope", "408-Motorcycle")]
     public async Task PhaseB_408_IsolatedDisjointAndPooledDemoEquivalent_AndCarReservationRegression()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var disjointVersion = Guid.NewGuid();
         var pooledSiteId = Guid.NewGuid();
         var pooledUnitId = Guid.NewGuid();

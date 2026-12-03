@@ -66,6 +66,7 @@ public static class OperationHost
                 };
             });
         builder.Services.AddPassPlanServiceAuthentication(builder.Configuration);
+        builder.Services.AddUserServiceParkingHistoryAuthentication(builder.Configuration);
         var availability = ResourceAvailabilityOptions.Load(builder.Configuration);
         builder.Services.AddSingleton(availability);
         builder.Services.AddFacilityDiscovery(availability);

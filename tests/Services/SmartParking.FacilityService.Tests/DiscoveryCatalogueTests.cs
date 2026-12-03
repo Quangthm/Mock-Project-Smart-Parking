@@ -157,6 +157,7 @@ public sealed class DiscoveryCatalogueTests
         public Authority Authority = new();
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            FacilityHttpTestTrust.Configure(builder);
             builder.UseSetting("Services:Key", "synthetic-only-discovery-service-key");
             builder.UseSetting("ConnectionStrings:Parking", "Host=localhost;Port=1;Database=unused;Username=unused;Password=unused");
             builder.ConfigureTestServices(services =>

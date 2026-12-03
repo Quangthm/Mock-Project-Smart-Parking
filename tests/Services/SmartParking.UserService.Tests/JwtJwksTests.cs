@@ -312,6 +312,8 @@ public sealed class JwtJwksTests
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:User"] = "Host=127.0.0.1;Database=unused_jwks_tests;Username=unused",
+                ["ReservationAdmission:BrokerUser"] = "fixture-user",
+                ["ReservationAdmission:BrokerPassword"] = "fixture-password",
                 ["Services:Parking"] = "http://parking.test/", ["Services:Key"] = new string('x', 40),
                 ["Messaging:Enabled"] = "false", ["Turnstile:Enabled"] = "false", ["Jwt:Issuer"] = options.Issuer, ["Jwt:Audience"] = options.Audience,
                 ["Jwt:PrivateKeyPem"] = options.PrivateKeyPem, ["Jwt:PrivateKeyPemBase64"] = options.PrivateKeyPemBase64,

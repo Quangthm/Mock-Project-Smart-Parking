@@ -74,6 +74,8 @@ CREATE TABLE sensor_telemetries (
 );
 CREATE INDEX idx_sensor_telemetries_site_slot ON sensor_telemetries(site_id, slot_id, detected_at DESC);
 
+-- BEGIN canonical Assistant schema
+-- Fresh database only. Existing Assistant data uses reviewed migrations; never infer Account ownership.
 -- 4. BẢNG HỘI THOẠI TRỢ LÝ ẢO AI (ASSISTANT CONVERSATIONS)
 -- Module AI Assistant thuộc quyền quản lý của IoT & Recognition Service theo kiến trúc v1.0
 CREATE TABLE assistant_conversations (
@@ -82,11 +84,26 @@ CREATE TABLE assistant_conversations (
     session_token VARCHAR(255),
     title VARCHAR(255) NOT NULL DEFAULT 'New Conversation',
     context_scope JSONB, -- Lưu trữ ngữ cảnh bãi xe, xe hiện tại đang hỏi
+    owner_account_id UUID NOT NULL,
+    client_conversation_id UUID NOT NULL,
+    locale VARCHAR(2) NOT NULL,
+    revision BIGINT NOT NULL DEFAULT 0,
+    last_message_at TIMESTAMPTZ,
+    expires_at TIMESTAMPTZ,
+    retention_hold BOOLEAN NOT NULL DEFAULT false,
+    chat_role VARCHAR(8) CHECK (chat_role IN ('driver','admin','owner')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMPTZ NULL
 );
 CREATE INDEX idx_assistant_conversations_user ON assistant_conversations(user_id, updated_at DESC);
+CREATE UNIQUE INDEX ux_assistant_conversation_client ON assistant_conversations(owner_account_id,chat_role,client_conversation_id);
+-- Final history state matches the reviewed 20261201 Assistant history upgrade.
+CREATE INDEX ix_assistant_conversation_history
+    ON assistant_conversations(owner_account_id,chat_role,(COALESCE(last_message_at,created_at)) DESC,id DESC)
+    WHERE chat_role IS NOT NULL;
+CREATE INDEX ix_assistant_conversation_activity ON assistant_conversations(owner_account_id,(COALESCE(last_message_at,created_at)) DESC,id DESC);
+CREATE INDEX ix_assistant_conversation_expiry ON assistant_conversations(expires_at) WHERE NOT retention_hold;
 
 -- 5. BẢNG TIN NHẮN TRỢ LÝ ẢO AI (ASSISTANT MESSAGES)
 CREATE TABLE assistant_messages (
@@ -96,9 +113,13 @@ CREATE TABLE assistant_messages (
     content TEXT NOT NULL,
     tool_call_id VARCHAR(100) NULL,
     tokens_count INT NULL,
+    sequence BIGINT NOT NULL,
+    client_message_id UUID NOT NULL,
+    response JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_assistant_messages_conversation ON assistant_messages(conversation_id, created_at);
+CREATE UNIQUE INDEX ux_assistant_message_sequence ON assistant_messages(conversation_id,sequence);
 
 -- 6. BẢNG NHẬT KÝ THỰC THI TOOL CALL CỦA AI (ASSISTANT TOOL RUNS)
 CREATE TABLE assistant_tool_runs (
@@ -112,3 +133,33 @@ CREATE TABLE assistant_tool_runs (
     executed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_assistant_tool_runs_conv ON assistant_tool_runs(conversation_id, executed_at);
+
+CREATE TABLE IF NOT EXISTS assistant_requests (
+ id uuid PRIMARY KEY, conversation_id uuid NOT NULL REFERENCES assistant_conversations(id) ON DELETE CASCADE,
+ owner_account_id uuid NOT NULL, client_message_id uuid NOT NULL, fingerprint varchar(64) NOT NULL,
+ state varchar(16) NOT NULL CHECK(state IN ('running','completed','failed','cancelled')),
+ deadline timestamptz NOT NULL, created_at timestamptz NOT NULL, finished_at timestamptz,
+ user_message_id uuid NOT NULL REFERENCES assistant_messages(id) ON DELETE CASCADE,
+ answer jsonb, error_code varchar(64), snapshot jsonb NOT NULL,
+ UNIQUE(owner_account_id,conversation_id,client_message_id), UNIQUE(conversation_id,client_message_id),
+ CHECK ((state='running' AND finished_at IS NULL AND answer IS NULL AND error_code IS NULL)
+ OR (state='completed' AND finished_at IS NOT NULL AND answer IS NOT NULL AND error_code IS NULL)
+ OR (state='failed' AND finished_at IS NOT NULL AND answer IS NULL AND error_code IS NOT NULL)
+ OR (state='cancelled' AND finished_at IS NOT NULL AND answer IS NULL AND error_code IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_assistant_request_running ON assistant_requests(conversation_id) WHERE state='running';
+CREATE INDEX IF NOT EXISTS ix_assistant_request_deadline ON assistant_requests(deadline) WHERE state='running';
+
+CREATE TABLE IF NOT EXISTS assistant_management_state (id integer PRIMARY KEY CHECK(id=1),state jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS assistant_management_credentials (slot_id uuid NOT NULL,version uuid PRIMARY KEY,protected_value text NOT NULL);
+CREATE TABLE IF NOT EXISTS assistant_management_receipts (actor uuid NOT NULL,mutation_id uuid NOT NULL,fingerprint text NOT NULL,revision bigint UNIQUE NOT NULL,action text NOT NULL,at timestamptz NOT NULL,PRIMARY KEY(actor,mutation_id));
+INSERT INTO assistant_management_state(id,state) VALUES(1,'{"Revision":0,"Enabled":false,"MaintenanceMessage":"Trợ lý đang bảo trì. Vui lòng thử lại sau.","Providers":[{"Id":"gemini","Model":"gemini-3.8-flash","Enabled":false,"Priority":1},{"Id":"openai","Model":"gpt-5.4-mini-2026-03-17","Enabled":false,"Priority":2}],"Keys":[]}') ON CONFLICT(id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS assistant_connection_tests (
+  actor uuid NOT NULL, request_id uuid NOT NULL, configuration_id uuid NOT NULL,
+  revision bigint NOT NULL, model text NOT NULL, admitted_at timestamptz NOT NULL,
+  result jsonb NULL, PRIMARY KEY(actor,request_id)
+);
+CREATE INDEX IF NOT EXISTS ix_assistant_connection_tests_rate ON assistant_connection_tests(actor,configuration_id,admitted_at);
+CREATE INDEX IF NOT EXISTS ix_assistant_connection_tests_expiry ON assistant_connection_tests(admitted_at);
+-- END canonical Assistant schema

@@ -36,17 +36,19 @@ public sealed class RequestSizeTests
         using var key = RSA.Create(2048);
         await using var app = await UserHost.BuildAsync(["--environment", "Testing"], builder =>
         {
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
-            builder.Logging.ClearProviders();
             builder.Configuration.Sources.Clear();
+            builder.Logging.ClearProviders();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:User"] = "Host=localhost;Database=unused;Username=unused",
+                ["ReservationAdmission:BrokerUser"] = "fixture-user",
+                ["ReservationAdmission:BrokerPassword"] = "fixture-password",
                 ["Services:Parking"] = "http://parking.test/", ["Services:Key"] = new string('x', 40),
                 ["Messaging:Enabled"] = "false", ["Cors:AllowedOrigins"] = origin,
                 ["Jwt:Issuer"] = "size-tests", ["Jwt:Audience"] = "size-tests",
                 ["Jwt:PrivateKeyPem"] = key.ExportRSAPrivateKeyPem()
             });
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
         }, builder => builder.Services.RemoveAll<IHostedService>());
         app.MapPost("/size-test", async (HttpRequest request) => await request.Body.CopyToAsync(Stream.Null));
         // Isolate MVC form binding and transport from identity and provider IO.

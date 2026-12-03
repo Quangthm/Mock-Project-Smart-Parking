@@ -47,6 +47,16 @@ Giữ nguyên workflow `.env` duy nhất: missing → template; existing → Ove
 - `KeyId` nonempty yêu cầu key ổn định. Chỉ Development không key/no kid được ephemeral. Legacy PEM vẫn hợp lệ, hai input cùng lúc phải cùng key. Non-Development/malformed configuration fail startup; không fallback âm thầm.
 - Khi sửa mapping, kiểm tra [matrix trong environment skill](docs/07-skills/SmartParking_Env_Config_SKILL_v1.0.md#8-jwt-signing-and-public-trust-spark-327), script harness có parent-shell leakage, PS 5.1 parser, Compose `config --quiet`, và UserService JWT/JWKS tests. Không dump Compose config hoặc user-secrets vào log.
 
+## UserService → OperationService parking-history JWT (SPARK-241)
+
+The history request always uses the dedicated RS256 service identity: issuer, subject and sender `SmartParking.UserService`; audience `SmartParking.OperationService`; permission `parking-sessions:history:read`; 60-second lifetime and existing five-second validation skew. The retired `ParkingHistoryIntegration:Enabled` setting must not be reintroduced.
+
+The only root `.env` path names are `SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH` (UserService signer) and `SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH` (OperationService verifier). They map to `ParkingHistoryIntegration:UserServicePrivateKeyPath` and `ParkingHistoryIntegration:UserServicePublicKeyPath`, respectively. Keep the Driver JWT settings and key ID intact. The paths may reference the same physical RSA pair for local development or a separate history-specific pair; never fall back to the Driver key implicitly. `Services:Reservation` remains the existing OperationService URL.
+
+`setup.ps1` step `[5/7]` syncs each path only to its owning service and removes stale enable-flag/private-key aliases from other services. `run-schema-service.ps1` resolves relative paths from the repository root and scrubs inherited signing configuration. `run-app-service.ps1` selects the private/public Compose override for the requested recipient; each override mounts only its one file read-only at `/run/keys/...`. Missing or invalid keys must result in an explicit history dependency/authentication failure, not a successful empty result or failure of unrelated routes. These changes do not require database recreation.
+
+When modifying this bridge, update `.env.example`, all three launch paths (setup/user-secrets, host runner and Docker runner), `scripts/test-setup.ps1`, and the history/API setup guides. Verify synthetic secret-isolation and recipient-specific mount assertions, PowerShell 5.1 parsing, and Compose with `config --quiet`; never print rendered secret-bearing configuration.
+
 ## Docker app runner
 
 `compose.app.yml` chạy 6 container riêng (`user-service`, `facility-service`, `operation-service`, `payment-service`, `notification-service`, `frontend`) trong project `smartpark-app`, dùng external network `smartpark-schema_default`. Backend dùng `docker/Dockerfile.backend` với build arg `SERVICE`; FE dùng `FE/Dockerfile` (Node 22, Vite port 5173). Không thêm `container_name` để tránh xung đột nhiều checkout.

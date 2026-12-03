@@ -1,0 +1,11 @@
+services:
+  operation-service:
+    environment:
+      ParkingHistoryIntegration__UserServicePublicKeyPath: /run/keys/user-operations-public.pem
+    volumes:
+      - type: bind
+        source: ${SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH:?Set an existing UserService public key file}
+        target: /run/keys/user-operations-public.pem
+        read_only: true
+        bind:
+          create_host_path: false

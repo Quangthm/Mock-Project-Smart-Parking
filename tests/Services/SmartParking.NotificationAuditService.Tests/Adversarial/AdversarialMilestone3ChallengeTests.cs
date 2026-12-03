@@ -95,6 +95,7 @@ public class AdversarialMilestone3ChallengeTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.UseSetting("RabbitMQ:UseInMemory", "true");
             builder.UseEnvironment(_environment);
 
             builder.ConfigureLogging(logging =>
@@ -106,7 +107,6 @@ public class AdversarialMilestone3ChallengeTests
             {
                 var dict = new Dictionary<string, string?>
                 {
-                    ["RabbitMQ:UseInMemory"] = "true",
                     ["Jwt:Issuer"] = "SmartParking.UserService",
                     ["Jwt:Audience"] = "SmartParking",
                     ["Jwt:SecretKey"] = ServerSecretKey

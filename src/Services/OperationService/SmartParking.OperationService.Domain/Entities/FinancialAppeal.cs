@@ -202,6 +202,16 @@ public sealed class FinancialAppeal
         _ => 0
     };
 
+    public void BindSettledCollection(Guid orderId, Guid collectionId, DateTimeOffset now)
+    {
+        if (orderId == Guid.Empty || collectionId == Guid.Empty ||
+            (PaymentOrderId.HasValue && PaymentOrderId != orderId) ||
+            (PaymentCollectionId.HasValue && PaymentCollectionId != collectionId))
+            throw new InvalidOperationException("Settled collection conflicts with the appeal binding.");
+        LinkPaymentOrder(orderId, now);
+        PaymentCollectionId = collectionId;
+    }
+
     public void LinkPaymentOrder(Guid paymentOrderId, DateTimeOffset now)
     {
         if (paymentOrderId == Guid.Empty)

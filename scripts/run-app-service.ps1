@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][ValidateSet('User','Facility','Parking','Operation','Reservation','Payment','Notification','Assistant','Frontend','All')][string]$Service,
     [switch]$NoBuild,
     [switch]$NoLogWindow
@@ -29,6 +29,12 @@ $reservationKeyMounts = Get-ReservationKeyMounts $settings $root
 foreach ($override in $reservationKeyMounts.Files) { $composeArgs += @('-f', $override) }
 foreach ($name in $reservationKeyMounts.Environment.Keys) {
     $userTlsEnvironment[$name] = $reservationKeyMounts.Environment[$name]
+}
+. (Join-Path $PSScriptRoot 'parking-history-key-mounts.ps1')
+$parkingHistoryKeyMounts = Get-ParkingHistoryKeyMounts $settings $root $Service
+foreach ($override in $parkingHistoryKeyMounts.Files) { $composeArgs += @('-f', $override) }
+foreach ($name in $parkingHistoryKeyMounts.Environment.Keys) {
+    $userTlsEnvironment[$name] = $parkingHistoryKeyMounts.Environment[$name]
 }
 $userTlsEnabled = ''
 if ($Service -in @('User', 'All')) { $userTlsEnabled = [string]$settings['SMARTPARK_USER_DOCKER_TLS_ENABLED'] }
@@ -87,7 +93,9 @@ function Invoke-Docker {
     param([string[]]$Arguments, [switch]$Capture)
     $previous = $ErrorActionPreference
     $previousTlsEnvironment = @{}
+    $previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
     try {
+        Clear-ParkingHistoryEnvironment
         foreach ($name in $userTlsEnvironment.Keys) {
             $previousTlsEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
             [Environment]::SetEnvironmentVariable($name, $userTlsEnvironment[$name], 'Process')
@@ -113,11 +121,18 @@ function Invoke-Docker {
                 [Environment]::SetEnvironmentVariable($name, $previousTlsEnvironment[$name], 'Process')
             }
         }
+        Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
     }
 }
 
 if ($Service -eq 'Assistant' -or ($Service -eq 'All' -and $assistantEnabled)) {
-    & (Join-Path $PSScriptRoot 'setup-assistant-docker.ps1') -EnvPath $envFile -NoBuild:$NoBuild
+    $previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
+    try {
+        Clear-ParkingHistoryEnvironment
+        & (Join-Path $PSScriptRoot 'setup-assistant-docker.ps1') -EnvPath $envFile -NoBuild:$NoBuild
+    } finally {
+        Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
+    }
     if ($Service -eq 'Assistant') {
         $frontend = Invoke-Docker -Arguments @('ps','--quiet','--filter',"label=com.docker.compose.project=$project",'--filter','label=com.docker.compose.service=frontend') -Capture
         if ($frontend.ExitCode -ne 0) { throw 'Assistant started, but the frontend state could not be checked.' }

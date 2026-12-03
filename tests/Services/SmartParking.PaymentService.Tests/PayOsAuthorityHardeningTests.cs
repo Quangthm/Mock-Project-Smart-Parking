@@ -75,7 +75,12 @@ public sealed class PayOsAuthorityHardeningTests
         using var handler = new CountingHandler();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddInfrastructureServices(new ConfigurationBuilder().Build());
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["RabbitMQ:Username"] = "fixture-payment",
+            ["RabbitMQ:Password"] = "fixture-password"
+        }).Build();
+        services.AddInfrastructureServices(configuration);
         services.AddSingleton<IPaymentIntegrationSettings>(new PaymentIntegrationSettingsStore(OptionsValue()));
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         services.AddSingleton<ICheckoutBindingRepository>(new CheckoutBindingFixture());

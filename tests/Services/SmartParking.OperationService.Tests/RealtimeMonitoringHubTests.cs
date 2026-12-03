@@ -193,7 +193,7 @@ public sealed class RealtimeMonitoringHubTests
     }
 
     [Fact]
-    public async Task UnconfiguredJwtValidation_FailsClosedWithAuthenticationKeysUnavailable()
+    public async Task UnavailableJwksEndpoint_FailsClosedWithAuthenticationKeysUnavailable()
     {
         var siteId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -206,7 +206,7 @@ public sealed class RealtimeMonitoringHubTests
             return requestedSite == siteId
                 ? (StatusCodes.Status200OK, userId, tenantId)
                 : (StatusCodes.Status403Forbidden, Guid.Empty, Guid.Empty);
-        }, configureJwt: false);
+        }, jwksAvailable: false);
 
         var token = harness.CreateToken(userId, Guid.NewGuid(), "operator");
         var (status, _, body) = await harness.NegotiateAsync(siteId.ToString(), token);
@@ -216,6 +216,14 @@ public sealed class RealtimeMonitoringHubTests
         await Assert.ThrowsAnyAsync<WebSocketException>(() =>
             harness.ConnectWebSocketAsync(siteId.ToString(), connectionToken: null, queryAccessToken: token));
         Assert.Equal(0, identityCalls);
+    }
+
+    [Fact]
+    public async Task MissingJwtTrustRejectsOperationHostStartup()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RealtimeHubTestHarness.StartAsync(configureJwt: false));
+        Assert.Equal("Configure JwtValidation issuer, audience and trusted JWKS URL.", error.Message);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
 using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Application.DTOs;
 using SmartParking.OperationService.Application.Reservations;
+using SmartParking.OperationService.Application.Usecase.ParkingSessions.Queries.InternalParkingHistory;
 using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.Reservations;
 
@@ -144,6 +145,9 @@ internal sealed class CancellationTestHarness :
     Task<ParkingSessionRow?> IParkingSessionRepository.FindForUpdateAsync(Guid tenantId, Guid siteId, Guid sessionId, CancellationToken cancellationToken) => Task.FromResult<ParkingSessionRow?>(null);
     public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsAsync(Guid tenantId, Guid siteId, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
     public Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenantId, Guid siteId, string plate, CancellationToken ct) => Task.FromResult<WalkInParkingSession?>(null);
+    Task<IReadOnlyList<InternalParkingHistorySession>> IParkingSessionRepository.ListInternalHistoryAsync(
+        Guid accountId, string? statusFilter, IReadOnlyList<InternalRegistrationPeriod> periods, CancellationToken ct) =>
+        throw new NotSupportedException("Cancellation must not query parking history.");
     public Task<bool> HasActivePlateAsync(Guid tenantId, Guid siteId, string plate, CancellationToken ct) => Task.FromResult(false);
     public Task<bool> HasUncertainScanEvidenceAsync(Guid tenantId, Guid siteId, DateTimeOffset at, CancellationToken ct) =>
         throw new NotSupportedException();

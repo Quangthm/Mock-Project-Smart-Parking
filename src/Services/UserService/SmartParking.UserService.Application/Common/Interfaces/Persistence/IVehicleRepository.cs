@@ -13,4 +13,8 @@ public interface IVehicleRepository
     // Targeted insert participates in the caller's IUnitOfWork transaction; it never commits.
     Task<bool> TryAddAsync(RegisteredVehicle vehicle, CancellationToken ct);
     Task<VehicleBinding?> ResolveBindingAsync(Guid accountId, Guid vehicleId, CancellationToken ct);
+    Task<IReadOnlyList<VehicleRegistrationPeriodEvidence>> ReadParkingHistoryPeriodsAsync(
+        Guid accountId,
+        IReadOnlyList<Guid>? selectedVehicleIds,
+        CancellationToken ct);
 }

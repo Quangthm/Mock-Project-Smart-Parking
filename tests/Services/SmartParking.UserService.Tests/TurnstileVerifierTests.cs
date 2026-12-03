@@ -442,6 +442,8 @@ public sealed class TurnstileVerifierTests
         using var key = RSA.Create(2048);
         var config = new Dictionary<string, string?>
         {
+            ["ReservationAdmission:BrokerUser"] = "fixture-user",
+            ["ReservationAdmission:BrokerPassword"] = "fixture-password",
             ["Services:Key"] = new string('k', 32),
             ["Services:Parking"] = "http://parking.test",
             ["Turnstile:Enabled"] = enabled.ToString(),
@@ -460,6 +462,7 @@ public sealed class TurnstileVerifierTests
         {
             await UserHost.BuildAsync(["--environment", environment], builder =>
             {
+                builder.Configuration.Sources.Clear();
                 builder.Configuration.AddInMemoryCollection(config);
             });
         });
@@ -478,6 +481,8 @@ public sealed class TurnstileVerifierTests
         using var key = RSA.Create(2048);
         var config = new Dictionary<string, string?>
         {
+            ["ReservationAdmission:BrokerUser"] = "fixture-user",
+            ["ReservationAdmission:BrokerPassword"] = "fixture-password",
             ["Services:Key"] = new string('k', 32),
             ["Services:Parking"] = "http://parking.test",
             ["Turnstile:Enabled"] = "false",
@@ -490,6 +495,7 @@ public sealed class TurnstileVerifierTests
 
         var app = await UserHost.BuildAsync(["--environment", environment], builder =>
         {
+            builder.Configuration.Sources.Clear();
             builder.Configuration.AddInMemoryCollection(config);
         });
 

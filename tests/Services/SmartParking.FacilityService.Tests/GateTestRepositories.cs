@@ -5,6 +5,7 @@ using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Application.Common.Models.Exceptions;
 using SmartParking.OperationService.Application.DTOs;
 using SmartParking.OperationService.Application.Reservations;
+using SmartParking.OperationService.Application.Usecase.ParkingSessions.Queries.InternalParkingHistory;
 using SmartParking.OperationService.Domain;
 using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.Reservations;
@@ -159,4 +160,7 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
 
     public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsAsync(Guid tenant, Guid site, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
     public Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenant, Guid site, string plate, CancellationToken ct) => Task.FromResult<WalkInParkingSession?>(null);
+    public Task<IReadOnlyList<InternalParkingHistorySession>> ListInternalHistoryAsync(
+        Guid accountId, string? statusFilter, IReadOnlyList<InternalRegistrationPeriod> periods,
+        CancellationToken ct) => Task.FromResult<IReadOnlyList<InternalParkingHistorySession>>([]);
 }

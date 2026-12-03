@@ -9,10 +9,14 @@ using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Application.Common.Models.Exceptions;
 using SmartParking.OperationService.Application.Reservations;
 using SmartParking.OperationService.Application.Usecase.ReservationGate;
+using SmartParking.OperationService.Application.Usecase.ParkingSessions.Queries.InternalParkingHistory;
+using SmartParking.OperationService.Application.DTOs;
+using SmartParking.Contracts.Audit;
 using SmartParking.OperationService.Domain;
 using SmartParking.OperationService.Domain.Entities;
 
 using OperationsUnitOfWork = SmartParking.OperationService.Application.Common.Interfaces.Persistence.IUnitOfWork;
+using OperationsUnitOfWorkTransaction = SmartParking.OperationService.Application.Common.Interfaces.Persistence.IUnitOfWorkTransaction;
 
 namespace SmartParking.FacilityService.Tests;
 
@@ -401,4 +405,5 @@ public sealed class ReservationGateUseCaseTests
         services.AddSingleton<IOccupancyOutboxStore>(data);
         return services.BuildServiceProvider();
     }
+
 }

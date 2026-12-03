@@ -71,6 +71,7 @@ public class ApiSecurityAndRoutingIntegrationTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.UseSetting("RabbitMQ:UseInMemory", "true");
             builder.UseEnvironment("Production"); // Test in Production to enforce real security rules
 
             builder.ConfigureLogging(logging =>
@@ -83,7 +84,6 @@ public class ApiSecurityAndRoutingIntegrationTests
             {
                 var inMemorySettings = new Dictionary<string, string?>
                 {
-                    ["RabbitMQ:UseInMemory"] = "true",
                     ["Jwt:Issuer"] = "SmartParking.UserService",
                     ["Jwt:Audience"] = "SmartParking",
                     ["Jwt:SecretKey"] = TestHmacSecretKey

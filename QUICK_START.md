@@ -94,6 +94,12 @@ Template mới khai báo `SMARTPARK_JWT_ISSUER`, `SMARTPARK_JWT_AUDIENCE`, `SMAR
 
 > Ghi chú: `setup.ps1` **không** tự chạy API/FE. Sau khi setup xong, chuyển sang [mục 3](#3-run-application).
 
+### UserService → OperationService parking-history JWT (SPARK-241)
+
+Driver parking-session history uses a dedicated RS256 service JWT (`SmartParking.UserService` issuer/subject/sender, `SmartParking.OperationService` audience, `parking-sessions:history:read` permission, 60-second lifetime). There is no `ParkingHistoryIntegration:Enabled` switch. Keep the existing Driver JWT settings and key ID unchanged; add `SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH` and `SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH` to an existing `.env` manually because setup does not merge template additions. These independent settings may point to the existing Driver RSA pair or to a separate pair. UserService owns the private key; OperationService receives only the matching public key.
+
+Run `.\setup.ps1 -SkipDatabase -SkipRestore` to sync Visual Studio/direct `dotnet run` user-secrets, then restart User and Operation. For Docker, use `.\scripts\run-app-service.ps1 -Service User` and `.\scripts\run-app-service.ps1 -Service Operation`; the runner resolves paths from the repository root and mounts only the recipient's key read-only. Missing/invalid service-key configuration fails closed for history without making unrelated endpoints unavailable. Do not recreate databases for JWT configuration changes. See [LOCAL-SETUP §5.8](LOCAL-SETUP.md#58-userservice-to-operationservice-parking-history-jwt-spark-241) for same-pair/separate-pair examples, Base64 reuse and key derivation.
+
 ## 3. Run Application
 
 Chọn **một** trong hai cách; không chạy đồng thời cả hai vì cùng dùng port `5035/5045/5055/5065/5068`.
@@ -387,6 +393,7 @@ DB đều bind loopback. Giao tiếp API xuyên máy cần URL host truy cập �
 | Giá trị container dùng (`SMARTPARK_SERVICE_KEY`, password admin/owner/operator) | `.\scripts\run-app-service.ps1 -Service All -NoBuild` — recreate container với env mới, không cần build image |
 | Giá trị runner host dùng theo phạm vi service | Restart `.\scripts\run-schema-service.ps1 -Service X` (private JWT settings chỉ tới UserService) |
 | Signing key / kid / issuer / audience / JWKS path | User-secrets: `./setup.ps1 -SkipDatabase -SkipRestore`, rồi restart UserService; container: `./scripts/run-app-service.ps1 -Service User -NoBuild`. Đổi trust settings thì recreate consumer liên quan. Giữ key qua restart thông thường; rotation có giới hạn ở LOCAL-SETUP §5.5. |
+| Parking-history service JWT key paths | `.\setup.ps1 -SkipDatabase -SkipRestore`, restart User and Operation host processes; Docker: `.\scripts\run-app-service.ps1 -Service User -NoBuild` and `.\scripts\run-app-service.ps1 -Service Operation -NoBuild`. No database recreation. |
 | Chạy Visual Studio/`dotnet run` (user-secrets) | `.\setup.ps1 -SkipDatabase -SkipRestore` — bước `[5/7]` ghi đè user-secrets lệch |
 | `SMARTPARK_PAYOS_*` (PaymentService) | `.\scripts\run-app-service.ps1 -Service Payment
 .\scripts\run-app-service.ps1 -Service Notification -NoBuild` (container) hoặc rerun `.\setup.ps1 -SkipDatabase -SkipRestore` (user-secrets). Rỗng = sandbox emulation. |

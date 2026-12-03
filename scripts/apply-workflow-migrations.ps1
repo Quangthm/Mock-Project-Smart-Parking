@@ -9,6 +9,8 @@ param(
     [ValidatePattern('^[a-f0-9]{64}$')][string]$ContainerId
 )
 $ErrorActionPreference = 'Stop'
+# Preserve SQL text and PostgreSQL quoted identifiers under Windows PowerShell 5.1.
+$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 # Existing schema maps retain Reservation as their compatibility key.
 if ($Service -eq 'Operation') { $Service = 'Reservation' }
 if ($UpgradeFacilityMaintenance -and ($Service -ne 'Parking' -or $PlanAssistant)) {
@@ -48,7 +50,7 @@ $null = & (Join-Path $codeRoot 'scripts/load-env.ps1') -EnvPath $EnvPath -NoExpo
 
 # Ordered base scripts for databases that are still empty.
 # Fresh Docker volumes load the full init list in compose.schema-integration.yml.
-# The Assistant runner verifies existing IoT overlays before starting Assistant.
+# The Assistant runner verifies the actual IoT schema before starting Assistant.
 $scripts = @{
     User = @(
         'microservices/01-user-access-service-db.sql'
@@ -124,40 +126,27 @@ if ($UpgradeFacilityMaintenance -and $state -ne 'current') {
     throw 'The Facility maintenance upgrade requires an initialized canonical Facility database.'
 }
 if ($state -eq 'legacy') {
-    throw "$Service database uses a legacy schema layout (canonical sentinel '$sentinel' is missing while public tables exist). Run .\setup.ps1 -RecreateDb to rebuild all six databases from the canonical scripts; setup never drops existing data on its own."
+    throw "$Service database uses a legacy schema layout (canonical sentinel '$sentinel' is missing while public tables exist). Preserve the existing data and obtain a reviewed migration for this layout."
 }
 
 # Validate an existing User base before running any incremental feature writers.
 # A base sentinel does not establish session/outbox compatibility.
 if ($Service -eq 'User' -and $state -eq 'current') {
-    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
+    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw -Encoding UTF8 | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'User schema incompatible. No feature migration applied; preserve data and pending messages for reviewed migration or explicit reset.' }
 }
 
 if ($state -eq 'empty') {
     foreach ($script in $scripts) {
         $relative = "scripts/database/$script"
-        $sql = Get-Content -LiteralPath (Join-Path $codeRoot $relative) -Raw
+        $sql = Get-Content -LiteralPath (Join-Path $codeRoot $relative) -Raw -Encoding UTF8
         $sql | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
-        if ($LASTEXITCODE -ne 0) { throw "Migration failed for $Service at $relative; its transaction was rolled back. Reconcile conflicting data before retrying." }
+        if ($LASTEXITCODE -ne 0) { throw "Initialization failed for $Service at $relative. Preserve existing data and inspect the last completed statement before retrying." }
         if ($ContainerId) { Write-Output "MVP schema commit: $relative" }
     }
 }
 
-# These incremental features are not included in the canonical baseline.
-# Apply on both empty and current databases; each migration is re-runnable.
-$features = switch ($Service) {
-    'Parking' { 'integration/facility-transactional-outbox.sql' }
-    'Reservation' { 'integration/realtime-outbox.sql' }
-    default { }
-}
-foreach ($feature in $features) {
-    $sql = Get-Content -LiteralPath (Join-Path $codeRoot "scripts/database/$feature") -Raw
-    $sql | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
-    if ($LASTEXITCODE -ne 0) { throw "Feature migration failed for $Service at $feature." }
-    if ($ContainerId) { Write-Output "MVP schema commit: $feature" }
-}
-
+# Supported additive upgrades below reuse bounded canonical SQL sections.
 function Invoke-CanonicalSqlSection {
     param(
         [Parameter(Mandatory)][string]$ScriptRelativePath,
@@ -165,7 +154,7 @@ function Invoke-CanonicalSqlSection {
         [Parameter(Mandatory)][string]$EndMarker,
         [Parameter(Mandatory)][string]$Label
     )
-    $rawSql = Get-Content -LiteralPath (Join-Path $codeRoot $ScriptRelativePath) -Raw
+    $rawSql = Get-Content -LiteralPath (Join-Path $codeRoot $ScriptRelativePath) -Raw -Encoding UTF8
     $startIdx = $rawSql.IndexOf($StartMarker, [StringComparison]::Ordinal)
     $endIdx = $rawSql.IndexOf($EndMarker, [StringComparison]::Ordinal)
     if ($startIdx -lt 0 -or $endIdx -le $startIdx) {
@@ -175,6 +164,7 @@ function Invoke-CanonicalSqlSection {
     if ($LASTEXITCODE -ne 0) {
         throw "$Label upgrade failed; preserve data and reconcile before retrying."
     }
+    if ($ContainerId) { Write-Output "MVP schema commit: $Label" }
 }
 
 # Verify required relations for both paths: after applying to an empty database,
@@ -190,17 +180,20 @@ if ($Service -eq 'User') {
     # The existing session/outbox preflight intentionally accepts a pre-media
     # database. Reuse only the bounded, rerunnable media section of the canonical
     # base; replaying the whole initialization script against existing data is unsafe.
-    $userSql = Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/microservices/01-user-access-service-db.sql') -Raw
-    $mediaStart = $userSql.IndexOf('-- SPARK-373 additive', [StringComparison]::Ordinal)
-    $mediaEnd = $userSql.IndexOf('-- END SPARK-373 media schema', [StringComparison]::Ordinal)
-    if ($mediaStart -lt 0 -or $mediaEnd -le $mediaStart) { throw 'Canonical User media SQL section is missing or invalid; no media upgrade applied.' }
-    $userSql.Substring($mediaStart, $mediaEnd - $mediaStart) | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
-    if ($LASTEXITCODE -ne 0) { throw 'User media upgrade failed; preserve data and reconcile before retrying. No volume reset is required.' }
-    if ($ContainerId) { Write-Output 'MVP schema commit: User media overlay' }
-    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-media-schema.sql') -Raw | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
+    if ($state -eq 'current') {
+        $userSql = Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/microservices/01-user-access-service-db.sql') -Raw -Encoding UTF8
+        $mediaStart = $userSql.IndexOf('-- SPARK-373 additive', [StringComparison]::Ordinal)
+        $mediaEnd = $userSql.IndexOf('-- END SPARK-373 media schema', [StringComparison]::Ordinal)
+        if ($mediaStart -lt 0 -or $mediaEnd -le $mediaStart) { throw 'Canonical User media SQL section is missing or invalid; no media upgrade applied.' }
+        $userSql.Substring($mediaStart, $mediaEnd - $mediaStart) | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
+        if ($LASTEXITCODE -ne 0) { throw 'User media upgrade failed; preserve data and reconcile before retrying. No volume reset is required.' }
+        if ($ContainerId) { Write-Output 'MVP schema commit: User media overlay' }
+    }
+    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-media-schema.sql') -Raw -Encoding UTF8 | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'User media post-upgrade verification failed.' }
 }
-if ($Service -eq 'Parking') {
+if ($Service -eq 'Parking' -and $state -eq 'current') {
+    Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/02-facility-service-db.sql' -StartMarker '-- BEGIN SPARK-244 facility-transactional-outbox' -EndMarker '-- END SPARK-244 facility-transactional-outbox' -Label 'Facility transactional outbox'
     Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/02-facility-service-db.sql' -StartMarker '-- SPARK-238 site-model additive' -EndMarker '-- END SPARK-238 site-model' -Label 'Facility site-model'
     $maintTableReady = & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT to_regclass('public.structure_maintenance_windows') IS NOT NULL"
     if ($LASTEXITCODE -eq 0 -and ($maintTableReady -join '').Trim() -eq 't') {
@@ -209,14 +202,18 @@ if ($Service -eq 'Parking') {
     Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/02-facility-service-db.sql' -StartMarker '-- SPARK-238 emergency-restrictions additive' -EndMarker '-- END SPARK-238 emergency-restrictions' -Label 'Facility emergency-restrictions'
 }
 if ($Service -eq 'Reservation') {
-    Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/03b-reservation-operations-service-db.sql' -StartMarker '-- SPARK-393 masstransit-outbox additive' -EndMarker '-- END SPARK-393 masstransit-outbox' -Label 'Operation masstransit-outbox'
+    if ($state -eq 'current') {
+        Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/03b-reservation-operations-service-db.sql' -StartMarker '-- BEGIN SPARK-244 realtime-outbox' -EndMarker '-- END SPARK-244 realtime-outbox' -Label 'Operation realtime outbox'
+        Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/03b-reservation-operations-service-db.sql' -StartMarker '-- SPARK-393 masstransit-outbox additive' -EndMarker '-- END SPARK-393 masstransit-outbox' -Label 'Operation masstransit-outbox'
+    }
     $columnExists = & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT COUNT(*) = 3 FROM information_schema.columns WHERE table_schema='public' AND table_name='parking_sessions' AND column_name IN ('location_scanned_at', 'checkout_payment_order_id', 'checkout_paid_at')"
     if ($LASTEXITCODE -ne 0 -or ($columnExists -join '').Trim() -ne 't') {
         throw 'Operation schema is missing parking session scan or checkout settlement columns. Use a separately reviewed migration or an explicitly authorized clean database rebuild.'
     }
 }
 foreach ($table in (@($required) + @($sentinel))) {
-    $exists = & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT to_regclass('public.$table') IS NOT NULL"
+    # stdin preserves double quotes in MassTransit names on Windows PowerShell 5.1.
+    $exists = "SELECT to_regclass('public.$table') IS NOT NULL" | & docker @migrationTarget psql -X -U $database -d $database -v ON_ERROR_STOP=1 -At
     if ($LASTEXITCODE -ne 0 -or ($exists -join '').Trim() -notin @('t','f')) {
         throw "Could not verify required $Service relation $table."
     }
@@ -247,23 +244,27 @@ foreach ($table in (@($required) + @($sentinel))) {
         if ($Service -eq 'Parking' -and $table -eq 'owner_onboarding_provisions') {
             throw 'Missing required Facility relation owner_onboarding_provisions. Existing Facility data requires a separately reviewed migration; do not replay the base schema or recreate database volumes unless a reset is explicitly authorized.'
         }
-        throw "Missing required $Service relation $table; the database does not match the canonical schema. Run .\setup.ps1 -RecreateDb to rebuild it from the canonical scripts."
+        if ($Service -eq 'Parking' -and $table -in @('"InboxState"','"OutboxState"','"OutboxMessage"')) {
+            throw "Missing required Parking relation $table after the canonical outbox upgrade. Preserve existing data and pending messages; review the migration/verification error before retrying. Do not recreate shared volumes."
+        }
+        throw "Missing required $Service relation $table; the database does not match the canonical schema. Preserve existing data and review this prerequisite before retrying."
     }
 }
 if ($Service -eq 'User') {
-    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
+    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw -Encoding UTF8 | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'User schema incompatible. Preserve data and pending messages; use a reviewed migration or explicitly authorized reset.' }
-    Write-Output 'User schema already current; full session and outbox verifier passed. Consolidated base skipped; incremental features verified/applied.'
-} elseif ($Service -eq 'Iot') {
-    Write-Output 'IoT base schema verified. The Assistant runner checks the Assistant schema before startup.'
-} elseif ($state -eq 'current') {
-    if ($Service -eq 'Reservation') {
-        Write-Output 'Operation base schema retained; transactional outbox and parking session scan and checkout columns verified.'
-    } elseif ($Service -eq 'Parking') {
-        Write-Output 'Facility base schema retained; required relations and transactional outbox verified.'
-    } else {
-        Write-Output "$Service schema already current; verified required relations, nothing to apply."
-    }
+}
+if ($state -eq 'empty') {
+    Write-Output "$Service workflow migrations applied to the empty database; canonical base initialized and required relations verified."
+} elseif ($Service -in 'User','Parking','Reservation') {
+    Write-Output "$Service workflow migrations applied to the retained canonical base; supported additive sections completed and required relations verified."
 } else {
-    Write-Output "$Service workflow migrations applied."
+    Write-Output "$Service canonical base retained; required relations verified."
+}
+if ($Service -eq 'User') {
+    Write-Output 'User session, outbox and media verifiers passed.'
+} elseif ($Service -eq 'Reservation') {
+    Write-Output 'Operation realtime and MassTransit relations and parking session Scan and checkout columns verified.'
+} elseif ($Service -eq 'Iot') {
+    Write-Output 'The Assistant runner checks the Assistant schema before startup.'
 }

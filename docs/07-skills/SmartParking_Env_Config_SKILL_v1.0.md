@@ -166,6 +166,29 @@ The loader now excludes private JWT names and clears inherited private aliases b
 
 Setup skips `replace-with-*` signing placeholders; runtime rejects them as malformed if supplied directly. The template's configured KeyId requires a real stable key. Both PEM forms must represent the same key if populated. `setup.ps1` never generates or silently replaces a signing key. For a fresh private local checkout, the explicit opt-in `scripts/setup-assistant-docker.ps1 -Initialize` creates a dedicated local JWT/TLS/keyring set and refuses pre-existing signing material. `SMARTPARK_JWT_PRIVATE_KEY_FILE` resolves relative to the root `.env` directory in setup, host and Docker User runners; only User receives its contents. Keep does not merge new template fields. See LOCAL-SETUP §5.5 for manual RSA 3072 generation, Base64 encoding, reconfiguration and rotation limits. JWT changes require no database recreation. Consumer settings prepare a future middleware contract only.
 
+# 9. UserService → OperationService parking-history JWT (SPARK-241)
+
+The public history query is orchestrated by UserService and reads operational sessions from OperationService using a dedicated RS256 service JWT. Its issuer, subject and sender are `SmartParking.UserService`; audience is `SmartParking.OperationService`; permission is `parking-sessions:history:read`; lifetime is 60 seconds and validation retains the existing five-second clock skew. The dedicated authentication scheme is not Driver authentication, and the shared service key alone does not grant access. No `ParkingHistoryIntegration:Enabled` setting exists.
+
+| Root `.env` name | ASP.NET configuration | Owner / recipient | Launch bridge |
+|---|---|---|---|
+| `SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH` | `ParkingHistoryIntegration:UserServicePrivateKeyPath` | UserService only | Setup user-secrets, User host runner, User Docker private-key override |
+| `SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH` | `ParkingHistoryIntegration:UserServicePublicKeyPath` | OperationService only | Setup user-secrets, Operation host runner, Operation Docker public-key override |
+| `Services:Reservation` | Existing OperationService base URL | UserService | Existing service configuration; no new base-URL setting |
+
+The history path settings are independent of Driver JWT settings and may point to the same existing RSA key files for local development or a separate service-specific key pair. Keep the existing Driver issuer, audience, private-key source and key ID unchanged. There is no automatic fallback to the Driver signing key. Paths are relative to the repository root for `.env` host/Docker runners; the Docker runner resolves the host path and mounts only the selected recipient's key read-only at `/run/keys/user-operations-{private,public}.pem`. UserService never sends private signing material to OperationService or unrelated processes. The launcher must preserve caller environment values while scrubbing stale private aliases.
+
+Add these entries manually when `.env` already exists; setup's Keep behavior does not merge new template fields:
+
+```dotenv
+SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH=.cache/path-to-existing-user-private.pem
+SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH=.cache/path-to-matching-user-public.pem
+```
+
+For same-pair reuse, use the same file paths already configured for the Driver key pair. For a separate signing identity, put the new pair in a protected local secret directory and point these entries to its respective files; do not change Driver JWT variables. If an existing key is configured only as `SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64`, preserve it and follow [LOCAL-SETUP §5.8](../../LOCAL-SETUP.md#58-userservice-to-operationservice-parking-history-jwt-spark-241) to create a protected local file copy of that same PEM and derive its matching public PEM without generating or rotating a key. Existing inline `ParkingHistoryIntegration:UserServicePrivateKeyPem` / `UserServicePublicKeyPem` values remain supported and setup preserves them in their owning service's user-secrets; normal Docker development should use files.
+
+Missing/malformed key material fails closed for the history request with an explicit dependency/authentication error; it does not authorize an unverifiable request, return an empty success, or prevent unrelated routes from functioning. The JWT does not encrypt traffic. Keep existing HTTPS or trusted-network transport protections in deployments. After editing `.env`, run `.\setup.ps1 -SkipDatabase -SkipRestore` for Visual Studio/direct `dotnet run` secrets, or use `.\scripts\run-schema-service.ps1 -Service User` and `-Service Operation` for host launches. Docker runners automatically select the per-service read-only mounts: `.\scripts\run-app-service.ps1 -Service User` and `.\scripts\run-app-service.ps1 -Service Operation`. Use `-NoBuild` only when the images already contain the current source. Restart/recreate the affected services; database recreation is not required.
+
 # Cloudinary development media settings (SPARK-373)
 
 Add these fields manually to an existing ignored local `.env`; Keep does not merge template additions:

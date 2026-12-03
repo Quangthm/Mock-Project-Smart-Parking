@@ -1,4 +1,5 @@
 using MassTransit;
+using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
 
 namespace SmartParking.OperationService.Infrastructure.Messaging;
@@ -32,6 +33,11 @@ public sealed class AppealRefundStatusSyncedConsumer(
             (appeal.PaymentOrderId.HasValue && appeal.PaymentOrderId != msg.PaymentOrderId) ||
             (msg.DriverAccountId.HasValue && msg.DriverAccountId != appeal.DriverAccountId))
             throw new InvalidOperationException("Payment refund status conflicts with the appeal scope.");
+        if (appeal.TargetType == FinancialAppeal.TargetIssuedUnpaidFine &&
+            (appeal.ResolutionMode is not (FinancialAppeal.ResolutionPostCutoffAdjustment or
+                FinancialAppeal.ResolutionSettledRefundRequested) ||
+             msg.Amount <= 0m || msg.Amount != appeal.ApprovedAdjustmentAmount - appeal.PreCutoffWaivedAmount))
+            throw new InvalidOperationException("Payment refund amount conflicts with the accepted fine adjustment.");
         appeal.LinkPaymentOrder(msg.PaymentOrderId, msg.OccurredAt);
         appeal.AttachRefundOutcome(msg.RefundRequestId, msg.Status, msg.OccurredAt);
         await work.SaveChangesAsync(ct);

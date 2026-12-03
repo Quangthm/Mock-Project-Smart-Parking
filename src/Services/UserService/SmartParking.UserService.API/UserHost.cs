@@ -59,6 +59,14 @@ public static class UserHost
             client.DefaultRequestHeaders.Add("X-Service-Key", serviceKey);
         });
         builder.Services.AddHttpClient("Otp", client => client.Timeout = TimeSpan.FromSeconds(10));
+        var operationsUrl = RequireHttpUrl(
+            builder.Configuration["Services:Reservation"] ?? "http://localhost:5055/",
+            "Services:Reservation");
+        builder.Services.AddHttpClient<IOperationsParkingHistoryClient, OperationsParkingHistoryClient>(client =>
+        {
+            client.BaseAddress = operationsUrl;
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
         var turnstileOptions = builder.Configuration.GetSection(TurnstileOptions.SectionName).Get<TurnstileOptions>() ?? new();
         turnstileOptions.ExpectedHostnames = turnstileOptions.ExpectedHostnames

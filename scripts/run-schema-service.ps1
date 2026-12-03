@@ -10,10 +10,12 @@ $taskRoot = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $taskRoot '.env'
 . (Join-Path $PSScriptRoot 'jwt-environment.ps1')
 $previousSigningEnvironment = Get-JwtSigningEnvironment
+$previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
 $mediaNames = @('SMARTPARK_CLOUDINARY_CLOUD_NAME','SMARTPARK_CLOUDINARY_API_KEY','SMARTPARK_CLOUDINARY_API_SECRET','SMARTPARK_USER_MEDIA_ENABLED','MediaStorage__Cloudinary__CloudName','MediaStorage__Cloudinary__ApiKey','MediaStorage__Cloudinary__ApiSecret','MediaStorage__Enabled')
 $previousMediaEnvironment = @{}
 foreach ($name in $mediaNames) { $previousMediaEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
+Clear-JwtSigningEnvironment
 
 if (!(Test-Path -LiteralPath $envFile -PathType Leaf)) {
     throw "Missing $envFile. Run setup.ps1 at the repository root first."
@@ -161,10 +163,20 @@ if ($Service -eq 'User') {
     if ($env:SMARTPARK_JWT_PRIVATE_KEY_FILE) {
         $env:Jwt__PrivateKeyPem = Read-JwtPrivateKeyFile $env:SMARTPARK_JWT_PRIVATE_KEY_FILE $taskRoot
     }
+    $historyPrivateKeyPath = Resolve-LocalKeyFilePath `
+        $settings['SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'
+    $env:ParkingHistoryIntegration__UserServicePrivateKeyPath =
+        if ($historyPrivateKeyPath) { $historyPrivateKeyPath } else { ' ' }
 } else {
     $env:JwtValidation__Issuer = $jwtIssuer
     $env:JwtValidation__Audience = $jwtAudience
     $env:JwtValidation__JwksUri = ([Uri]::new([Uri]$env:Services__User, $jwtPath)).AbsoluteUri
+}
+if ($Service -eq 'Reservation') {
+    $historyPublicKeyPath = Resolve-LocalKeyFilePath `
+        $settings['SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'
+    $env:ParkingHistoryIntegration__UserServicePublicKeyPath =
+        if ($historyPublicKeyPath) { $historyPublicKeyPath } else { ' ' }
 }
 
 # Task-scoped reservation admission configuration; credentials remain service-specific.
@@ -320,6 +332,7 @@ if ($LASTEXITCODE -ne 0) { throw "$serviceDisplay exited with code $LASTEXITCODE
 } finally {
     # Do not leave UserService .env signing secrets in the launching shell.
     Restore-JwtSigningEnvironment $previousSigningEnvironment
+    Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
     foreach ($name in $mediaNames) {
         if ($null -eq $previousMediaEnvironment[$name]) {
             [Environment]::SetEnvironmentVariable($name, [Management.Automation.Language.NullString]::Value, 'Process')
