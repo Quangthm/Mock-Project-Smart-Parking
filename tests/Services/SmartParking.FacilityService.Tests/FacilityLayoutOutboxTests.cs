@@ -73,6 +73,7 @@ public sealed partial class FacilityLayoutOutboxTests
         var sqlPath = Path.Combine(FindRepositoryRoot(), "scripts", "database", "integration", "facility-transactional-outbox.sql");
         Assert.True(File.Exists(sqlPath), $"Missing reviewable SQL file at {sqlPath}");
         var sql = File.ReadAllText(sqlPath);
+        var canonical = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "scripts", "database", "microservices", "02-facility-service-db.sql"));
         Assert.Contains("SET LOCAL lock_timeout = '5s';", sql, StringComparison.Ordinal);
         Assert.Contains("SET LOCAL statement_timeout = '30s';", sql, StringComparison.Ordinal);
         foreach (var expectedToken in new[]
@@ -96,6 +97,7 @@ public sealed partial class FacilityLayoutOutboxTests
         {
             Assert.Contains(expectedToken, script, StringComparison.Ordinal);
             Assert.Contains(expectedToken, sql, StringComparison.Ordinal);
+            Assert.Contains(expectedToken, canonical, StringComparison.Ordinal);
         }
     }
 

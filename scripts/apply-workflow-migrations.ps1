@@ -7,6 +7,8 @@
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')][string]$ProjectName = 'smartpark-schema'
 )
 $ErrorActionPreference = 'Stop'
+# Preserve SQL text and PostgreSQL quoted identifiers under Windows PowerShell 5.1.
+$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 # Existing schema maps retain Reservation as their compatibility key.
 if ($Service -eq 'Operation') { $Service = 'Reservation' }
 if ($UpgradeFacilityMaintenance -and ($Service -ne 'Parking' -or $PlanAssistant)) {
@@ -71,8 +73,8 @@ $database = @{ User='smartpark_user'; Parking='smartpark_facility'; Reservation=
 $container = @{ User='user-db'; Parking='facility-db'; Reservation='operations-db'; Payment='payment-db'; Notification='notification-db'; Iot='iot-db' }[$Service]
 $required = @{
     User = @('users','accounts','roles','vehicles')
-    Parking = @('parking_sites','tenants','structure_synchronizations','support_tickets','operator_audit_logs','owner_onboarding_provisions','structure_maintenance_windows','processed_events','slot_sequence_watermarks','occupancy_release_ledger','structure_emergency_restrictions')
-    Reservation = @('reservations','structure_edit_holds','site_capacity_pools','structure_release_receipts','outbox_events')
+    Parking = @('parking_sites','tenants','structure_synchronizations','support_tickets','operator_audit_logs','owner_onboarding_provisions','structure_maintenance_windows','processed_events','slot_sequence_watermarks','occupancy_release_ledger','structure_emergency_restrictions','"InboxState"','"OutboxState"','"OutboxMessage"')
+    Reservation = @('reservations','structure_edit_holds','site_capacity_pools','structure_release_receipts','outbox_events','site_event_sequences')
     Payment = @()
     Notification = @()
     Iot = @()
@@ -119,25 +121,13 @@ if ($Service -eq 'User' -and $state -eq 'current') {
 if ($state -eq 'empty') {
     foreach ($script in $scripts) {
         $relative = "scripts/database/$script"
-        $sql = Get-Content -LiteralPath (Join-Path $codeRoot $relative) -Raw
+        $sql = Get-Content -LiteralPath (Join-Path $codeRoot $relative) -Raw -Encoding UTF8
         $sql | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
         if ($LASTEXITCODE -ne 0) { throw "Migration failed for $Service at $relative; its transaction was rolled back. Reconcile conflicting data before retrying." }
     }
 }
 
-# These incremental features are not included in the canonical baseline.
-# Apply on both empty and current databases; each migration is re-runnable.
-$features = switch ($Service) {
-    'Parking' { 'integration/realtime-projection.sql' }
-    'Reservation' { 'integration/realtime-outbox.sql' }
-    default { }
-}
-foreach ($feature in $features) {
-    $sql = Get-Content -LiteralPath (Join-Path $codeRoot "scripts/database/$feature") -Raw
-    $sql | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
-    if ($LASTEXITCODE -ne 0) { throw "Feature migration failed for $Service at $feature." }
-}
-
+# Supported additive upgrades below reuse bounded canonical SQL sections.
 function Invoke-CanonicalSqlSection {
     param(
         [Parameter(Mandatory)][string]$ScriptRelativePath,
@@ -145,7 +135,7 @@ function Invoke-CanonicalSqlSection {
         [Parameter(Mandatory)][string]$EndMarker,
         [Parameter(Mandatory)][string]$Label
     )
-    $rawSql = Get-Content -LiteralPath (Join-Path $codeRoot $ScriptRelativePath) -Raw
+    $rawSql = Get-Content -LiteralPath (Join-Path $codeRoot $ScriptRelativePath) -Raw -Encoding UTF8
     $startIdx = $rawSql.IndexOf($StartMarker, [StringComparison]::Ordinal)
     $endIdx = $rawSql.IndexOf($EndMarker, [StringComparison]::Ordinal)
     if ($startIdx -lt 0 -or $endIdx -le $startIdx) {
@@ -180,6 +170,8 @@ if ($Service -eq 'User') {
     if ($LASTEXITCODE -ne 0) { throw 'User media post-upgrade verification failed.' }
 }
 if ($Service -eq 'Parking') {
+    Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/02-facility-service-db.sql' -StartMarker '-- BEGIN SPARK-244 realtime-projection' -EndMarker '-- END SPARK-244 realtime-projection' -Label 'Facility realtime projection'
+    Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/02-facility-service-db.sql' -StartMarker '-- BEGIN SPARK-244 facility-transactional-outbox' -EndMarker '-- END SPARK-244 facility-transactional-outbox' -Label 'Facility transactional outbox'
     Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/02-facility-service-db.sql' -StartMarker '-- SPARK-238 site-model additive' -EndMarker '-- END SPARK-238 site-model' -Label 'Facility site-model'
     $maintTableReady = & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT to_regclass('public.structure_maintenance_windows') IS NOT NULL"
     if ($LASTEXITCODE -eq 0 -and ($maintTableReady -join '').Trim() -eq 't') {
@@ -188,6 +180,7 @@ if ($Service -eq 'Parking') {
     Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/02-facility-service-db.sql' -StartMarker '-- SPARK-238 emergency-restrictions additive' -EndMarker '-- END SPARK-238 emergency-restrictions' -Label 'Facility emergency-restrictions'
 }
 if ($Service -eq 'Reservation') {
+    Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/03b-reservation-operations-service-db.sql' -StartMarker '-- BEGIN SPARK-244 realtime-outbox' -EndMarker '-- END SPARK-244 realtime-outbox' -Label 'Operation realtime outbox'
     Invoke-CanonicalSqlSection -ScriptRelativePath 'scripts/database/microservices/03b-reservation-operations-service-db.sql' -StartMarker '-- SPARK-393 masstransit-outbox additive' -EndMarker '-- END SPARK-393 masstransit-outbox' -Label 'Operation masstransit-outbox'
     $columnExists = & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT COUNT(*) = 3 FROM information_schema.columns WHERE table_schema='public' AND table_name='parking_sessions' AND column_name IN ('location_scanned_at', 'checkout_payment_order_id', 'checkout_paid_at')"
     if ($LASTEXITCODE -ne 0 -or ($columnExists -join '').Trim() -ne 't') {
@@ -195,7 +188,8 @@ if ($Service -eq 'Reservation') {
     }
 }
 foreach ($table in (@($required) + @($sentinel))) {
-    $exists = & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT to_regclass('public.$table') IS NOT NULL"
+    # stdin preserves double quotes in MassTransit names on Windows PowerShell 5.1.
+    $exists = "SELECT to_regclass('public.$table') IS NOT NULL" | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -X -U $database -d $database -v ON_ERROR_STOP=1 -At
     if ($LASTEXITCODE -ne 0 -or ($exists -join '').Trim() -notin @('t','f')) {
         throw "Could not verify required $Service relation $table."
     }
@@ -226,6 +220,9 @@ foreach ($table in (@($required) + @($sentinel))) {
         if ($Service -eq 'Parking' -and $table -eq 'owner_onboarding_provisions') {
             throw 'Missing required Facility relation owner_onboarding_provisions. Existing Facility data requires a separately reviewed migration; do not replay the base schema or recreate database volumes unless a reset is explicitly authorized.'
         }
+        if ($Service -eq 'Parking' -and $table -in @('"InboxState"','"OutboxState"','"OutboxMessage"')) {
+            throw "Missing required Parking relation $table after the canonical outbox upgrade. Preserve existing data and pending messages; review the migration/verification error before retrying. Do not recreate shared volumes."
+        }
         throw "Missing required $Service relation $table; the database does not match the canonical schema. Run .\setup.ps1 -RecreateDb to rebuild it from the canonical scripts."
     }
 }
@@ -237,9 +234,9 @@ if ($Service -eq 'User') {
     Write-Output 'IoT base schema verified. The Assistant runner checks the Assistant schema before startup.'
 } elseif ($state -eq 'current') {
     if ($Service -eq 'Reservation') {
-        Write-Output 'Operation schema already current; required relations and parking session scan and checkout columns verified, nothing applied.'
+        Write-Output 'Operation schema already current; required relations and parking session scan and checkout columns verified; supported additive sections applied/verified.'
     } else {
-        Write-Output "$Service schema already current; verified required relations, nothing to apply."
+        Write-Output "$Service schema already current; verified required relations; supported additive sections applied/verified."
     }
 } else {
     Write-Output "$Service workflow migrations applied."

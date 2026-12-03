@@ -1083,3 +1083,48 @@ CREATE TABLE IF NOT EXISTS financial_appeal_history (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_financial_appeal_history_appeal ON financial_appeal_history(appeal_id, created_at ASC);
+
+-- BEGIN SPARK-244 realtime-outbox
+BEGIN;
+SET LOCAL search_path = public, pg_catalog;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS outbox_events (
+    event_id        UUID PRIMARY KEY,
+    event_type      TEXT NOT NULL,        -- 'SlotStateChanged' | 'OccupancyReleased' | 'OccupancyChanged' | 'ZoneCapacityChanged'
+    occurred_at     TIMESTAMPTZ NOT NULL,
+    sequence_number BIGINT NOT NULL,
+    site_id         UUID NOT NULL,
+    payload         JSONB NOT NULL,
+    published_at    TIMESTAMPTZ NULL,
+    locked_until    TIMESTAMPTZ NULL
+);
+
+-- Lease column for the claim/lease outbox worker (AUD-SAGA-02). Additive so this
+-- script stays idempotent for databases created before the lease was introduced.
+ALTER TABLE outbox_events
+    ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_outbox_events_event_id
+    ON outbox_events (event_id);
+
+CREATE INDEX IF NOT EXISTS ix_outbox_events_unpublished
+    ON outbox_events (occurred_at)
+    WHERE published_at IS NULL;
+
+-- Supports the claim query's ORDER BY occurred_at, sequence_number over pending rows.
+CREATE INDEX IF NOT EXISTS ix_outbox_events_claimable
+    ON outbox_events (occurred_at, sequence_number)
+    WHERE published_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS ix_outbox_events_site_sequence
+    ON outbox_events (site_id, sequence_number);
+
+-- Per-site outbox sequence allocator (AUD-SAGA-01).
+-- Row-level UPSERT makes sequence allocation atomic; no MAX()+1 read-modify-write race.
+CREATE TABLE IF NOT EXISTS site_event_sequences (
+    site_id UUID PRIMARY KEY,
+    last_sequence BIGINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMIT;
+-- END SPARK-244 realtime-outbox

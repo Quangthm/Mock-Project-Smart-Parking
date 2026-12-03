@@ -17,11 +17,11 @@ $assistantMigrations = @(
     'scripts/database/migrations/20261110_iot_assistant_current_chat.sql'
 )
 
-function Invoke-TestSchema([string[]]$SqlFiles) {
+function Invoke-TestSchema([string[]]$SqlFiles, [string]$DatabaseName = $database) {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     foreach ($relativePath in $SqlFiles) {
         Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root $relativePath) |
-            docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $database
+            docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $DatabaseName
         if ($LASTEXITCODE -ne 0) { throw "Disposable database setup failed at $relativePath." }
     }
 }
@@ -60,7 +60,39 @@ try {
     }
     if (!$ready) { throw 'Disposable PostgreSQL did not start within the test timeout.' }
 
-    Invoke-TestSchema (@($baseSchema) + $assistantMigrations[0..2])
+    # Prove the fresh canonical schema independently of historical migration replay.
+    $freshDatabase = "assistant_canonical_$nonce"
+    docker exec $container createdb -U postgres $freshDatabase
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create disposable canonical-schema database.' }
+    Invoke-TestSchema @($baseSchema) $freshDatabase
+    $freshCheck = @'
+SELECT to_regclass('public.assistant_management_state') IS NOT NULL
+    AND to_regclass('public.assistant_connection_tests') IS NOT NULL
+    AND to_regclass('public.assistant_requests') IS NOT NULL
+    AND to_regclass('public.ux_assistant_conversation_current') IS NOT NULL
+    AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='assistant_conversations' AND column_name='chat_role')
+    AND (SELECT count(*)=1 FROM assistant_management_state);
+'@
+    $freshReady = $freshCheck | docker exec -i $container psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d $freshDatabase
+    if ($LASTEXITCODE -ne 0 -or $freshReady -cne 't') { throw 'Fresh canonical Assistant schema is incomplete.' }
+    Write-Host 'PASS: fresh canonical Assistant schema includes management, S02, S05 and current chat without overlays.'
+
+    $canonical = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root $baseSchema)
+    $assistantStart = $canonical.IndexOf('-- BEGIN canonical Assistant schema', [StringComparison]::Ordinal)
+    if ($assistantStart -lt 0) { throw 'Canonical Assistant boundary missing.' }
+    $canonical.Substring(0, $assistantStart) |
+        docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $database
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated pre-Assistant base.' }
+    # Historical migrations construct S05, then the current-chat migration upgrades real legacy rows.
+    Invoke-TestSchema $assistantMigrations[0..2]
+    # Tool-run DDL is unchanged by the conversation migrations and must exist for dump/restore checks.
+    $toolRunsStart = $canonical.IndexOf('CREATE TABLE assistant_tool_runs (', [StringComparison]::Ordinal)
+    $toolRunsEnd = $canonical.IndexOf('CREATE TABLE IF NOT EXISTS assistant_requests (', [StringComparison]::Ordinal)
+    if ($toolRunsStart -lt 0 -or $toolRunsEnd -le $toolRunsStart) { throw 'Canonical tool-run boundary missing.' }
+    $canonical.Substring($toolRunsStart, $toolRunsEnd - $toolRunsStart) |
+        docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $database
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create isolated legacy tool-run schema.' }
     $legacy = @'
 INSERT INTO assistant_conversations
     (id,user_id,owner_account_id,client_conversation_id,title,locale,created_at,updated_at,last_message_at,expires_at,retention_hold)
