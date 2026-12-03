@@ -18,8 +18,7 @@ namespace SmartParking.UserService.Tests;
 
 internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : HttpMessageHandler
 {
-    public Guid? OccupiedSlot { get; set; }
-    public Guid ProtectionTenant { get; } = Guid.NewGuid();
+    public Guid ProtectionTenant { get; set; } = Guid.NewGuid();
     public Guid[] ProtectionSlots { get; } = Enumerable.Range(0, 57).Select(_ => Guid.NewGuid()).ToArray();
     public Guid Version = ParkingSearchHttpTests.FirstVersion;
     public bool Empty, StalePrice, StaleFacility, BadPayment, Stall, SawCancellation, Wrap, Loop, Drift, Future;
@@ -55,8 +54,16 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
                 tenantId = mode == "tenant" ? Guid.Empty : ProtectionTenant, configurationVersion = ParkingSearchHttpTests.FirstVersion,
                 registeredMembershipComplete = mode is not (null or "partial" or "coverage") &&
                     (day.ValueKind == JsonValueKind.Null || day.GetDateTimeOffset() < clock.Now.AddDays(1)),
-                slots = slots.Select(id => new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
-                    eligible = mode == "contradiction" ? (object)"invalid" : true, fixedBackup = false })
+                slots = slots.Select((id, index) => mode == "missingEligibility"
+                    ? (object)new { slotId = id, fixedBackup = false }
+                    : new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
+                        eligible = mode switch
+                        {
+                            "contradiction" => (object)"invalid",
+                            "structuralFlags" when index == 1 => null,
+                            _ => true
+                        },
+                        fixedBackup = mode == "structuralFlags" ? index == 0 ? (bool?)true : null : false })
             });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data = new
                 { items, at = query.GetProperty("at"), startAt = day, endAt = query.GetProperty("endAt"),

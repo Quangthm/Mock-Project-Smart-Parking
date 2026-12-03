@@ -16,7 +16,6 @@ import type {
   ParkingSlot,
 } from "../../../lib/types"
 
-import { qrLogo } from "../data/paymentOptions"
 import type { ReviewedReservationSelection } from "../../../lib/reservationsApi"
 import { driverReservationApi } from "../../../lib/driverReservationApi"
 import { readReservationAttempt, ReservationCheckout } from "./ReservationCheckout"
@@ -774,7 +773,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking, entryIntent }: Booking
               <div><dt>Vehicle</dt><dd>{selectedVehicle ? `${selectedVehicle.vehicleType === "CAR" ? "Car" : "Motorcycle"} · ${formatVietnamesePlate(selectedVehicle)}` : vehicleLoading ? "Loading vehicles…" : "Choose in the next step"}</dd></div>
               <div><dt>Arrival</dt><dd>{startTime ? new Date(startTime).toLocaleString("vi-VN") : "Choose in the next step"}</dd></div>
               <div><dt>Duration</dt><dd>{hours > 0 ? formatDuration(hours) : "Choose in the next step"}</dd></div>
-              <div><dt>Estimated price</dt><dd>{hours > 0 ? priceLabel : "Available after choosing time"}</dd></div>
+              <div><dt>Tariff estimate</dt><dd>{hours > 0 ? priceLabel : "Available after choosing time"}</dd></div>
             </dl>
             {!selectedSlot && <p className="booking-summary-empty">Select an available space in the model or grid to continue.</p>}
           {message && (
@@ -960,7 +959,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking, entryIntent }: Booking
                 fontSize: "0.82rem",
               }}
             >
-              Estimated total:{" "}
+              Tariff estimate:{" "}
               <strong style={{ color: "var(--fg)" }}>
                 {priceLabel}
               </strong>
@@ -1003,20 +1002,13 @@ function AccountBookingFlow({ lot, onDone, resumeBooking, entryIntent }: Booking
       {step === "payment" && (
         <section className="card booking-stage-right booking-qr-stage" aria-labelledby="booking-qr-title">
           <header>
-            <h3 id="booking-qr-title">Pay by QR</h3>
-            <p>Review the final price and booking terms before a payment QR is generated.</p>
+            <h3 id="booking-qr-title">Reservation price and terms</h3>
+            <p>Review the final price, any applicable pass coverage, and the booking terms.</p>
           </header>
 
           <div className="booking-qr-summary">
-            <div className="booking-qr-provider">
-              <span className="booking-payment-icon" aria-hidden="true"><img src={qrLogo} alt="" /></span>
-              <div>
-                <strong>payOS VietQR</strong>
-                <span>Scan with your banking app</span>
-              </div>
-            </div>
             <dl className="booking-qr-total">
-              <dt>Estimated total</dt>
+              <dt>Tariff estimate</dt>
               <dd aria-live="polite">{priceLabel}</dd>
             </dl>
           </div>
@@ -1028,7 +1020,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking, entryIntent }: Booking
           <div className="booking-qr-actions">
             <button type="button" className="btn-outline" onClick={cancelHold}>Back</button>
             <button type="button" className="btn-primary" disabled={!reservationSelection} onClick={continueToPayment}>
-              Continue with QR <UntitledIcon name="arrow-right" size={16} />
+              Review reservation <UntitledIcon name="arrow-right" size={16} />
             </button>
           </div>
         </section>
@@ -1037,7 +1029,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking, entryIntent }: Booking
       {step === "qr" && user && (
         <div className="booking-stage-right booking-payment-checkout">
           <ReservationCheckout key={storageKey} storageKey={storageKey} onDone={onDone}
-            selection={reservationSelection} onBack={() => setStep("payment")} />
+            selection={reservationSelection} selectedSlotLabel={selectedSlot?.number} onBack={() => setStep("payment")} />
         </div>
       )}
 

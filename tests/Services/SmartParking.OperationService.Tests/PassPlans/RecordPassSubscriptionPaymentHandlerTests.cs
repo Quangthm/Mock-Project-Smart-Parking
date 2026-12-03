@@ -88,6 +88,12 @@ public sealed class RecordPassSubscriptionPaymentHandlerTests
         });
         var requests = Stub<IPassSubscriptionRequestRepository>((name, args) =>
         {
+            if (name == "FindOwnAsync") return Task.FromResult<PassSubscriptionRequest?>(request);
+            if (name == "LockVehicleAsync")
+            {
+                Assert.Equal(new object?[] { tenantId, siteId, plate }, args![..3]);
+                return Task.CompletedTask;
+            }
             if (name == "LockAsync")
             {
                 Assert.Equal(request.Id, args![0]);

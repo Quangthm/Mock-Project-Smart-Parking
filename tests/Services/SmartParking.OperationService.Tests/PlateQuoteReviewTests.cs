@@ -5,12 +5,18 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MediatR;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.OperationService.Application.Common.Models.Exceptions;
+using SmartParking.OperationService.Application.Passes;
+using SmartParking.OperationService.Application.PassPlans.DTOs;
 using SmartParking.OperationService.Application.Reservations;
+using SmartParking.OperationService.Domain.PassPlans;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Infrastructure.Reservations;
+using SmartParking.OperationService.Persistence;
+using SmartParking.OperationService.Persistence.Repositories;
 
 namespace SmartParking.OperationService.Tests;
 
@@ -21,7 +27,7 @@ public sealed class PlateQuoteReviewTests : ICurrentActor, IReservationPolicyRep
     private readonly Guid platformPolicy = Guid.NewGuid(), sitePolicy = Guid.NewGuid();
     public Guid? AccountId { get; } = Guid.NewGuid();
     public Guid? UserId { get; } = Guid.NewGuid();
-    public string Role => "driver";
+    public string Role { get; private set; } = "driver";
 
     public Task<IReadOnlyList<ReservationPolicyRevision>> ReadEffectiveAsync(Guid tenantId, Guid siteId,
         DateTimeOffset at, CancellationToken ct)
@@ -58,6 +64,8 @@ public sealed class PlateQuoteReviewTests : ICurrentActor, IReservationPolicyRep
 
     [Theory]
     [InlineData("ok", null)]
+    [InlineData("covered", null)]
+    [InlineData("forbidden", "FORBIDDEN")]
     [InlineData("missing-slot", "SLOT_NOT_FOUND")]
     [InlineData("missing-facility-route", "OWNER_UNAVAILABLE")]
     [InlineData("wrong-slot", "OWNER_CONTRACT_INVALID")]
@@ -67,7 +75,36 @@ public sealed class PlateQuoteReviewTests : ICurrentActor, IReservationPolicyRep
     [InlineData("expired", "QUOTE_STALE")]
     public async Task ReviewOnlyReadsFacilityAndIssuesOneBoundQuote(string scenario, string? errorCode)
     {
+        if (scenario == "forbidden") Role = "owner";
+        await using var db = new ReservationDbContext(new DbContextOptionsBuilder<ReservationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var repository = new PassSubscriptionRequestRepository(db);
         var issued = Quote;
+        if (scenario == "covered")
+        {
+            var plan = new PassPlanSnapshot(Guid.NewGuid(), 3, "MONTHLY", "WHEN_SPACE_AVAILABLE", site, null, "CAR", "UTC",
+                JsonSerializer.SerializeToElement(new OrdinaryCoverageRulesDto(true, true, [])),
+                JsonSerializer.SerializeToElement(new { }));
+            var purchaseTime = start.AddDays(-1);
+            var purchase = PassSubscriptionRequest.Admit(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+                "another-account", tenant, site, Guid.NewGuid(), Expected.CanonicalPlate, "CAR", plan.PlanId, plan.PlanRevision,
+                Guid.NewGuid(), 1, 100m, "VND", 15, JsonSerializer.Serialize(plan), "{}", purchaseTime);
+            Assert.True(purchase.AcceptDecision(purchase.AttemptId, purchase.AttemptNumber, Guid.NewGuid(),
+                purchaseTime, true, purchaseTime));
+            purchase.RecordPaymentOrder(Guid.NewGuid(), purchaseTime.AddMinutes(15));
+            var transaction = Guid.NewGuid();
+            var expiry = start.AddHours(1);
+            Assert.True(purchase.Activate(Guid.NewGuid(), transaction, purchaseTime, expiry, purchaseTime));
+            repository.Add(purchase);
+            repository.AddSubscribedVehicle(new(purchase.Id, tenant, site, Expected.CanonicalPlate, "CAR",
+                transaction, purchaseTime, expiry));
+            await db.SaveChangesAsync();
+            issued = issued with
+            {
+                Binding = issued.Binding with { Coverage = new(true, ReservationSubscriptionEligibilityTests.CoverageVersion(purchase, transaction)) },
+                CoveredAmount = issued.BookedAmount, DepositAmount = 0
+            };
+        }
         using var rsa = RSA.Create(2048);
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -104,17 +141,19 @@ public sealed class PlateQuoteReviewTests : ICurrentActor, IReservationPolicyRep
         using var provider = services.BuildServiceProvider();
         var handler = new ReviewReservationQuoteHandler(this, new ReservationFacilityClient(facilityClient, settings),
             new ReservationCommercialClient(paymentClient, new HttpContextAccessor(), settings),
-            new ReservationSubscriptionEligibility(), TimeProvider.System, provider.GetRequiredService<IMediator>());
+            new ReservationSubscriptionEligibility(repository), TimeProvider.System, provider.GetRequiredService<IMediator>());
         var input = new ReviewReservationQuoteCommand("51a-123.45", slot, start, start.AddHours(1), "PAYOS");
         if (errorCode is null)
         {
             var result = await handler.Handle(input, default);
             Assert.DoesNotContain("facilityVersion", paymentHttp.LastBody!, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(Expected, JsonSerializer.Deserialize<ReservationQuoteBinding>(
+            Assert.Equal(issued.Binding, JsonSerializer.Deserialize<ReservationQuoteBinding>(
                 paymentHttp.LastBody!, JsonSerializerOptions.Web));
             Assert.Equal(issued.QuoteId, result.QuoteId);
-            Assert.False(result.IsCovered);
-            Assert.Equal("none-v1", result.CoverageVersion);
+            Assert.Equal(issued.Binding.Coverage.IsCovered, result.IsCovered);
+            Assert.Equal(issued.Binding.Coverage.Version, result.CoverageVersion);
+            Assert.Equal((issued.BookedAmount, issued.CoveredAmount, issued.DepositAmount),
+                (result.BookedAmount, result.CoveredAmount, result.DepositAmount));
             Assert.Equal("51A12345", result.CanonicalPlate);
             Assert.Equal(sitePolicy, result.OperationalPolicy.SiteRevisionId);
         }
@@ -122,7 +161,7 @@ public sealed class PlateQuoteReviewTests : ICurrentActor, IReservationPolicyRep
         {
             var error = await Assert.ThrowsAsync<ReservationGateException>(() => handler.Handle(input, default));
             Assert.Equal(errorCode, error.Code);
-            if (scenario is "missing-slot" or "missing-facility-route" or "wrong-slot" or "empty-site" or "empty-tenant")
+            if (scenario is "forbidden" or "missing-slot" or "missing-facility-route" or "wrong-slot" or "empty-site" or "empty-tenant")
                 Assert.Null(paymentHttp.LastRequest);
         }
     }

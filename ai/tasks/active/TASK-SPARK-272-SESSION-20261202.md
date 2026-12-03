@@ -1,5 +1,156 @@
 # Session Review — 2026-12-02
 
+## PR #138 canonical database merge · 3 December 2026
+
+**Handoff.** Working-tree resolution complete under MR138-A through MR138-D. The Technical Lead owns staging, the merge commit and publication. This entry records the integration into SPARK-272. PR #138's completed session retains its original develop results.
+
+### Git baseline and resolution
+
+Repository `Quangthm/Mock-Project-Smart-Parking`, branch `feature/SPARK-272-operations-local-parking-simulation`. HEAD, ORIG_HEAD and the local origin feature tracking ref were `e5c31c4812d1c410069f8afa44cc91848890d8ac` (0 ahead, 0 behind). MERGE_HEAD was `0fea178b79ad6fab0a8960d7f8dbaa9874a3a16c`, and the merge base was `cc2c30b81b6cbfc489635377e956e43233cee2a1`. No network Git operation was needed.
+
+The initial index held ten automatic changes and four both-modified paths with stages 1, 2 and 3. The three stages identify the conflicting blobs. Marker counts came from their working files. No delete/modify conflicts, untracked files or unrelated tracked edits were visible. All 16 incoming paths were reviewed.
+
+| Conflicted path | Blocks | Working-tree decision |
+|---|---:|---|
+| `scripts/apply-workflow-migrations.ps1` | 5 | Preserve feature root, env, Compose selection, paired pin, endpoint/container/DB/quiescence checks, User, maintenance and Operations guards. Integrate UTF-8 SQL, quoted stdin relation probes, bounded canonical sections and accurate status and commit reporting. |
+| `Discovery/PhaseBFacilityHarnessTests.cs` | 3 | Use the feature discovery fixture without a publication overlay at three calls. Retain the temporal boundaries, payload limit and owner-local mutation/outbox assertions. |
+| `DiscoverySlotCandidateTests.cs` | 6 | Use the same fixture at seven calls, including the feature-only Scan case outside the markers. Keep membership, structural eligibility, nullable evidence, fixed backup, route and size assertions. |
+| `PublishedSiteLocationTests.cs` | 2 | Use the canonical-only fixture for both publication/location and permission cases. |
+
+The three test paths are under `tests/Services/SmartParking.FacilityService.Tests/`. Comparing with index stage 2 confirmed that every other nonblank source line in those files is intact. The active fixture now accepts no extra DDL. The retired `OccupancyProjectionFixture.cs` remains absent. The incoming change to `TestDoubles/FacilitySlice3IsolatedDatabaseEnv.cs` was already satisfied on the feature branch. Its standalone rerunnable outbox replay and the broker fixture's replay remain available for isolated qualification. The automatic `FacilityLayoutOutboxTests.cs` merge adds canonical EF schema parity to the feature tests. The retired gate staging tests remain absent.
+
+### Database behavior and adoption limits
+
+- Compose initializes six databases from seven canonical files. Facility loads 02 then 03a. Discovery DDL creates the empty publication table, revision and triggers exactly once. The runner loads full files only for a genuinely empty database. A Compose-initialized volume follows the current-base path and may recheck rerunnable sections.
+- Current Facility runs the bounded transactional outbox with its reviewed column, constraint and index checks before the existing site-model, maintenance and emergency sections. The three Facility projection tables have no application consumers. The seed's readiness probe was their remaining setup dependency. Both canonical provision and readiness requirements were removed. Existing tables and rows can remain.
+- Operations retains `outbox_events`, its lease, claim indexes, historical pending rows and its separate SPARK-393 MassTransit tables. `OccupancyOutboxStore.AddSnapshotRequired` writes sequence zero. The worker claims and acknowledges rows in `outbox_events`. The old `site_event_sequences` allocator had no runtime caller. Remove its fresh provisioning and seed prerequisite. The bounded realtime transaction checks the worker's eight columns and event primary key before commit. The Operations MassTransit relation probes and three Scan/checkout column checks remain. Unknown pre-existing MassTransit column, key or index shapes require owner comparison with SPARK-393. Each successful section can precede a later failure.
+- Existing User installations still pass session/outbox preflight and binding-revision checks before media upgrade, then media and full post-verification. Incompatible bases require a separately reviewed migration. The explicit Facility maintenance prerequisite remains. Assistant existing-data plans preserve file order, target and SHA-256. A base sentinel cannot establish Assistant readiness. There is no automatic legacy conversation conversion, ownership inference or site publication.
+- Production handlers, registration, contracts, financial logic and seed data are outside the diff. All verification used source, mocked commands or controlled test adapters. Real DDL, populated-schema adoption, PostgreSQL transactions, broker recovery, delivery and installed demo behavior await an authorized isolated environment.
+
+### Verification commands and outcomes
+
+From the repository root, the offline scripts passed under both supported shells:
+
+```powershell
+pwsh -NoProfile -File scripts/test-canonical-database-setup.ps1
+powershell -NoProfile -File scripts/test-canonical-database-setup.ps1
+pwsh -NoProfile -File scripts/test-assistant-migration-plan.ps1
+powershell -NoProfile -File scripts/test-assistant-migration-plan.ps1
+```
+
+The canonical test intercepts Docker and uses a scratch environment file. Each host covered 24 successful combinations (six services, empty/current, Compose/pinned), plus paired-pin, endpoint, project identity, database identity/quiescence, legacy, outbox failure and missing-quoted-table rejection. The plan test rejects Docker and dotnet calls. The first sandboxed Windows PowerShell invocations were rejected by its authorization manager. Both passed outside the sandbox.
+
+PowerShell Language.Parser.ParseFile passed on the runner, canonical test, both Assistant test scripts and the seed under PowerShell 7.6.9. Windows PowerShell 5.1.26100.9818 passed on the four dual-host scripts. Its parser also rejected the seed's pre-existing PowerShell 7 syntax during an initial five-file check. The seed declares PowerShell Core 7.6 as a requirement. The seed and live Assistant PostgreSQL script were parsed only.
+
+Static checks covered seven ordered canonical mounts, all six bounded Facility/Operations runner sections, the User media, manual maintenance, discovery and Assistant boundaries, quoted names on stdin and all runner psql calls using the validated target. A per-database inventory of CREATE TABLE/INDEX/TRIGGER/FUNCTION declarations found 67 User, 70 Facility, 116 Operations, 52 Payment, 19 Notification and 28 IoT declarations, with zero duplicates within a database. Source search found no retired projection fixture/repository or ledger/allocator references in application and test C#.
+
+```powershell
+dotnet build tests/Services/SmartParking.FacilityService.Tests --no-restore --nologo --disable-build-servers -m:1 -v:quiet
+
+$env:SMARTPARK_STRUCTURE_TEST_CONNECTION=$null
+$env:SMARTPARK_RABBITMQ_TEST_CONNECTION=$null
+$env:VSTEST_CONNECTION_TIMEOUT='15'
+dotnet test tests/Services/SmartParking.FacilityService.Tests --no-build --no-restore --nologo --filter 'FullyQualifiedName~FacilityLayoutOutboxTests|FullyQualifiedName~DiscoverySlotCandidateTests|FullyQualifiedName~DiscoverySlotCandidatesV2bContractTests|FullyQualifiedName~PhaseBFacilityHarnessTests|FullyQualifiedName~PublishedSiteLocationTests' --logger 'console;verbosity=normal'
+
+$env:VSTEST_CONNECTION_TIMEOUT='15'
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo -m:1 --filter 'FullyQualifiedName~CheckoutRealtimeTests.Outbox_BroadcastsCommittedRefreshWithoutFacilityProjection|FullyQualifiedName~CheckoutRealtimeTests.LayoutInvalidatedConsumer' --logger 'console;verbosity=normal'
+
+$env:VSTEST_CONNECTION_TIMEOUT='15'
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-build --no-restore --nologo -m:1 --filter 'FullyQualifiedName~CheckoutRealtimeTests.Outbox_BroadcastsCommittedRefreshWithoutFacilityProjection|FullyQualifiedName~CheckoutRealtimeTests.LayoutInvalidatedConsumer' --logger 'console;verbosity=normal'
+```
+
+| .NET run | Discovered | Executed | Passed | Failed | Skipped | Aborted runs |
+|---|---:|---:|---:|---:|---:|---:|
+| Facility initial sandbox | 0 reported | 0 | 0 | 0 | 0 | 1 |
+| Operations initial sandbox | 0 reported | 0 | 0 | 0 | 0 | 1 |
+| Facility completed | 25 | 11 | 11 | 0 | 14 | 0 |
+| Operations completed | 3 | 3 | 3 | 0 | 0 | 0 |
+
+Facility and its dependencies compiled with zero errors and two existing CS9107 warnings. Both initial sandbox testhosts timed out at 15 seconds before discovery. The Facility test command above was repeated outside the sandbox. Operations used its already-built assembly on retry. Facility's 14 skips comprise seven database candidate cases, four Phase B, two publication/location and one PostgreSQL/RabbitMQ relay case. The completed Operations cases cover two refresh event types and the layout invalidation relay.
+
+The prior 108 retirement passes/seven skips, 80 Scan passes, two bounded reads, 114 MVP passes/six skips, 110 PR #137 passes/one skip and 40 final appeal passes stand in their original ledgers with earlier failures and aborted attempts. PR #138's own solution build, dual-shell offline checks and 162 passes/three skips belong to its original develop baseline.
+
+### Manual Git completion
+
+Against feature HEAD there are two additions, fifteen modifications and zero deletions. Six automatic results already match their working files: completed PR #138 session (A), Compose (M), IoT 06 SQL (M), both Assistant PowerShell tests (M) and FacilityLayoutOutboxTests (M). Four automatic results have working-tree adaptations: database README, Facility 02, Operations 03b (M) and canonical setup test (A). The four UU files have the resolutions above. Three further modified files are the active discovery fixture, the seed prerequisite probe and this active session.
+
+The index still holds all twelve unmerged stage entries. Stage the following eleven working files after review. The commands are for the Technical Lead:
+
+```powershell
+$facilityTests = 'tests/Services/SmartParking.FacilityService.Tests'
+$resolvedPaths = @(
+    'scripts/apply-workflow-migrations.ps1'
+    "$facilityTests/Discovery/PhaseBFacilityHarnessTests.cs"
+    "$facilityTests/DiscoverySlotCandidateTests.cs"
+    "$facilityTests/PublishedSiteLocationTests.cs"
+    "$facilityTests/FacilityDiscoveryFixture.cs"
+    'scripts/database/README.md'
+    'scripts/database/microservices/02-facility-service-db.sql'
+    'scripts/database/microservices/03b-reservation-operations-service-db.sql'
+    'scripts/test-canonical-database-setup.ps1'
+    'scripts/seed-mvp-data.ps1'
+    'ai/tasks/active/TASK-SPARK-272-SESSION-20261202.md'
+)
+git add -- $resolvedPaths
+git ls-files -u
+git diff --cached --check
+git status --short --branch
+```
+
+When the unmerged list is empty and the staged diff includes all seventeen files, GitHub Desktop can finish the current merge. Suggested subject: `fix(database): integrate canonical setup on SPARK-272 [SPARK-272]`. Suggested body: Integrate PR #138's canonical Facility, Operations and Assistant schemas. Preserve pinned upgrades, owner-local Facility publication and Operations occupation authority. Retain focused offline evidence and the isolated database/broker qualification gap.
+
+## Issued-fine appeal correction · 3 December 2026
+
+The Technical Lead approved APL-D01–D05 and APL-A01 on clean feature HEAD `1b2ff1cd2bd99206d6678f886a188d4c0a76a658`. Branch `feature/SPARK-272-operations-local-parking-simulation` matched its local upstream and was 15 ahead and zero behind `origin/develop` at `cc2c30b81b6cbfc489635377e956e43233cee2a1`. This checkpoint supersedes the two issued-fine limitations recorded below for the preceding implementation. The installed qualification limits still apply.
+
+**INT-F11.** The issued-fine decision now opens the Operations UoW before the vehicle and site guards, verifies fresh scope, appeal, fine, session and controlling checkout evidence, and commits the local change together with one history entry. The decision notification follows commit. Issued-fine review and escalation use the same site serialization. Checkout and departure refresh already tracked open fines under their guards. A controlled competing checkout demonstrated why that read matters: before correction it froze 50,000 VND after a committed adjustment had reduced the fine to 20,000 VND.
+
+**INT-F12.** A paid session exits both unpaid decision paths. A missing, ambiguous or mismatched settled collection gives a retryable error before a new acceptance. After the external lookup, Operations rechecks the current decision and settled order under the guards. It commits acceptance, the exact outstanding obligation, and the genuine order and collection before the Payment POST. The existing settlement consumer and reviewer endpoint share the same refund request, key and guarded outcome attachment. The status consumer also checks the accepted amount; this is the additional source file authorized by APL-A01. Older responses preserve newer financial evidence. A definitive Payment refusal leaves the accepted obligation available for investigation. The unchanged paid-target decision path retains its older POST-before-local-acceptance behavior.
+
+**Recovery and acceptance limits.** A site-authorized reviewer replays the original decision endpoint with the original site, appeal, decision, note and amount. Operations uses the stored financial binding and `appeal-refund:{appealId:N}`. The current staff UI hides this action after acceptance. A process interruption can require explicit API recovery, and exhausted settlement-event retries require authorized investigation. The wire contracts carry the collection on the outgoing request but omit it on responses and status events. Payment owns refund creation, authorization and payout. [Exact API recovery procedure](../../../docs/02-architecture/api/operation-service/02-appeals-fines-and-support.contract.md#24-issued-fine-decisions-and-interrupted-refund-recovery)
+
+### Focused execution
+
+The commands below used cached restore assets and ran only the displayed filters. The Operations test project built its normal dependencies. The initial Payment build emitted NU1900 for the unavailable advisory feed. Its VSTest run aborted before discovery at the sandbox testhost connection timeout. The same built assemblies ran outside the sandbox. All selected cases use controlled fixtures.
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo -m:1 --filter 'FullyQualifiedName~FinancialAppealsAndCutoffTests.IssuedFine_|FullyQualifiedName~AC131_AC132_AC133_AC137_CheckoutCutoff_PreVsPostCutoffAndMonthlyCoverage|FullyQualifiedName~PaidDepartureReplayResumesOnlyOutstandingRefundAndKeepsNewerRefundState|FullyQualifiedName~CheckoutPrepareReplayReusesOriginalBindingAndCapturesNewEvidence|FullyQualifiedName~PaidDeparture_StagesRefreshInSameUnitOfWorkOnlyForMatchingOrder' --logger 'console;verbosity=normal'
+dotnet test tests/Services/SmartParking.PaymentService.Tests --no-restore --nologo -m:1 --filter 'FullyQualifiedName~AC134_CreateAppealRefund_RejectsPendingOrUnknownTransaction|FullyQualifiedName~AC136_MultiplePartialAppealRefunds_RespectCollectedCapAndIdempotency' --logger 'console;verbosity=normal'
+dotnet test tests/Services/SmartParking.PaymentService.Tests --no-build --no-restore --nologo -m:1 --filter 'FullyQualifiedName~AC134_CreateAppealRefund_RejectsPendingOrUnknownTransaction|FullyQualifiedName~AC136_MultiplePartialAppealRefunds_RespectCollectedCapAndIdempotency' --logger 'console;verbosity=normal'
+```
+
+| Run | Discovered cases | Executed | Passed | Failed | Skipped | Aborted runs |
+|---|---:|---:|---:|---:|---:|---:|
+| Operations, initial | 33 | 33 | 32 | 1 | 0 | 0 |
+| Operations, refreshed tracked fine and additional handoff cases | 37 | 37 | 37 | 0 | 0 | 0 |
+| Operations, final with conflicting cutoff binding | 38 | 38 | 38 | 0 | 0 | 0 |
+| Payment, sandbox testhost connection timeout | 0 reported | 0 | 0 | 0 | 0 | 1 |
+| Payment, final outside sandbox | 2 | 2 | 2 | 0 | 0 | 0 |
+
+Operations covered partial and full pre-cutoff waiver, bound and unbound cutoff, both orderings against checkout and settlement, concurrent acceptance, rejection, review and escalation, collection match and mismatch, duplicate requests, refusal, failed local save, lost response, early and conflicting events, preparation replay and paid-departure replay. The two Payment cases cover settlement validation and collected balance/idempotency. The fixture uses separate EF in-memory contexts and a shared controlled site guard. Installed PostgreSQL locking and rollback, RabbitMQ delivery and real provider/payout behavior remain unverified. No installed changes or transactions were executed.
+
+**Retained ledgers.** The prior MVP package recorded 114 distinct controlled passes (38 frontend, one Facility, 23 Payment and 52 Operations), six PostgreSQL skips, and successful solution and frontend builds. PR #137 separately recorded 110 affected passes (79 discovery, five Facility, 17 Payment, nine frontend) and one PostgreSQL skip. The 108 retirement passes/seven skips, 80 Scan passes, two bounded-read passes and PR #136/#134 checks retain their historical qualifications. The present run does not add to those totals.
+
+## Final MVP integration checkpoint · 3 December 2026
+
+The continuation started clean on `feature/SPARK-272-operations-local-parking-simulation` at published `4a41a09716315a46d59d882c2345893a07935188`, aligned with the configured upstream and 13 commits ahead of published develop `e9b66203fd992f3d42c8ac2f74259e4209b43d08`. HEAD contains the three-file follow-up to merge `288717a5a`. PR #136, PR #129 and the accepted Discovery/Reservation retirement are present.
+
+Facility retains owner-local guarded structure, audit and authoritative outbox commits. Operations retains occupancy, session identity, candidate compatibility, bodyless Scan, CAR W/B, allocation release and scoped realtime. The earlier open owner-local approval concern is superseded by the Technical Lead's explicit direction. Avoid destructive changes to occupied or committed bays for the demo. Full SPARK-402 and AV-30.1 are deferred.
+
+Driver discovery now renders exact, lower-bound and unknown availability from the six-field response. A certified zero minimum does not mark a site full. Payment prefers a valid applicable SITE revision over wider fallback and only checks effective wider scopes for sites lacking a local revision. The JSONB-safe projection, authenticated site attribution and supported Owner tariff terms remain in use.
+
+First paid departure still saves fine settlement, applicable allocation release and scoped refresh together. A matching Payment event replay resumes only outstanding post-cutoff appeal refunds. Missing collection evidence uses existing consumer retries. The Payment request key remains appeal-specific. Refund response and status event writers reload under the same Operations site guard so an older response cannot roll status back. The unused Driver payment preview and its unresolved Modal reference were removed.
+
+**Installed appeal limitation.** The separate existing issued-unpaid-fine appeal decision handler calls vehicle and site guards that require a current database transaction, but it does not open one and has no ambient transaction from the controller or MediatR registration. The in-memory cutoff test uses guards that do not enforce this prerequisite. That decision path also falls through to an outstanding adjustment if it reads an already settled session but Payment supplies no collection match. If the original settlement event has already been handled, the pending adjustment has no automatic trigger. The approved replay change does not qualify live acceptance of that route. If a settlement-triggered refund remains undelivered after configured retries, existing manual investigation/replay is required. No new recovery mechanism was added.
+
+### Controlled verification
+
+- `dotnet build SmartParking.slnx --no-restore --nologo -m:1 -v:minimal` completed with zero errors. The affected Operations projects were rebuilt for the final filtered test run. The frontend production command `npm run build` from `FE` passed with existing bundle-size and dynamic-import warnings.
+- `node --test tests/frontend/driver-discovery.test.cjs tests/frontend/reservation-happy-path.test.cjs tests/frontend/payment-checkout.test.cjs` discovered and executed 38 tests. All 38 passed, including covered zero confirmation and ordinary payable checkout.
+- `dotnet test tests/Services/SmartParking.FacilityService.Tests --no-build --no-restore --nologo --filter 'FullyQualifiedName~ExecuteStructureOperationCommandHandler_CommitsOwnerLocallyWithoutPlannerOrRemoteHold' --logger 'console;verbosity=normal'` passed one of one outside the sandbox. The first sandbox attempt aborted before execution at the 15-second testhost connection timeout. The installed Facility and Operations candidate and Scan suites were left at their retained evidence levels.
+- `dotnet test tests/Services/SmartParking.PaymentService.Tests --no-build --no-restore --nologo --filter 'FullyQualifiedName~DiscoveryPriceHttpTests|FullyQualifiedName~LateZeroOrderInvoiceAndReceiptShareTheCommitAndAreIdempotent|FullyQualifiedName~ZeroValueReceiptDispositionIsProviderIndependentAndIdempotent|FullyQualifiedName~EnsureReservationDepositOrderCommandHandlerTests|FullyQualifiedName~AppealRefundsAndCoveredCheckoutTests' --logger 'console;verbosity=normal'` reported 25 cases, with 23 executed and passed, zero failures and two PostgreSQL fixture skips. The command refuses to run if the database fixture connection is configured. Tariffs were exercised through a synthetic TestServer and in-memory persistence.
+- Retained evidence is recorded separately below. The earlier retirement, Scan, bounded-read and PR #136 results were not rerun as full suites. The latest PR #134 frontend and direct backend counts remain historical.
+
 **3 December 2026 · SPARK-272 configuration cutover.** Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. CAR search uses fresh Facility candidate evidence. For other sites Operations reads active local structure state. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`. Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
 
 ## DC-R1 closure for Technical Lead review · 3 December 2026

@@ -13,8 +13,13 @@ public sealed class RecordPassSubscriptionPaymentHandler(
 {
     public async Task Handle(RecordPassSubscriptionPaymentCommand command, CancellationToken ct)
     {
-        if (!string.Equals(command.ReferenceType, "MONTHLY_PASS", StringComparison.OrdinalIgnoreCase)) return;
+        if (!string.Equals(command.ReferenceType, "MONTHLY_PASS", StringComparison.OrdinalIgnoreCase) ||
+            command.AccountId is not { } accountId || accountId == Guid.Empty) return;
+        var observed = await requests.FindOwnAsync(accountId, command.ReferenceId, ct);
+        if (observed is null || observed.TenantId != command.TenantId || observed.SiteId != command.SiteId)
+            return;
         await using var transaction = await work.BeginTransactionAsync(ct);
+        await requests.LockVehicleAsync(observed.TenantId, observed.SiteId, observed.LicensePlate, ct);
         var request = await requests.LockAsync(command.ReferenceId, ct);
         if (request is null || (request.State is "ACTIVE" or "REFUND_REQUESTED") &&
             request.PaymentEventId == command.EventId && request.PaymentTransactionId == command.PaymentTransactionId)

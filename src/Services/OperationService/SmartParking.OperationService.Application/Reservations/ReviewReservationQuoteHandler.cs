@@ -24,7 +24,7 @@ public sealed class ReviewReservationQuoteHandler(ICurrentActor actor, IReservat
         if (!policy.AllowsWindow(interval, now))
             throw new ReservationGateException(400, "BOOKING_WINDOW_INVALID", "The interval is outside the effective booking policy.");
 
-        var coverage = subscriptions.Evaluate(plate, metadata.TenantId, metadata.SiteId, interval);
+        var coverage = await subscriptions.EvaluateAsync(plate, metadata.TenantId, metadata.SiteId, interval, now, ct);
         var binding = new ReservationQuoteBinding(account, plate, metadata.TenantId, metadata.SiteId, metadata.SlotId,
             interval.Start, interval.End, command.PaymentMethod, coverage,
             policy.Platform.Id, policy.Platform.Version, policy.Site.Id, policy.Site.Version);

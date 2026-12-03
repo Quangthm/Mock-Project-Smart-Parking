@@ -68,6 +68,28 @@ public sealed class DiscoveryPriceHttpTests
     }
 
     [Fact]
+    public async Task OwnerSiteTariffWinsOverOffSiteFallbackAndFallbackIsTimeBound()
+    {
+        await using var app = await Host(db =>
+        {
+            Add(db, Policy, 1, "2026-01-01T00:00:00Z", null);
+            Add(db, Policy, 1, "2026-11-01T00:00:00Z", "2026-11-07T00:00:00Z", "GLOBAL", Guid.NewGuid(), Guid.NewGuid());
+            Add(db, Policy, 1, "2026-11-01T00:00:00Z", "2026-11-07T00:00:00Z", "TENANT", Tenant, Guid.NewGuid());
+            Add(db, Policy, 1, "2026-11-07T00:00:00Z", null, "TENANT", Guid.NewGuid(), Guid.NewGuid());
+        });
+        using var client = app.GetTestClient();
+        var current = await Success(client, new { sites = Sites(Site, NoTariff), vehicleType = "CAR", at = Instant });
+        Assert.Equal(20000, current[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+        Assert.Equal("not_supported", current[1].GetProperty("reason").GetString());
+
+        var interval = await Success(client, Window("2026-11-06T10:30:00Z", "2026-11-06T11:30:00Z"));
+        Assert.Equal(15000, interval[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+
+        var later = await Success(client, new { sites = Sites(Site, NoTariff), vehicleType = "CAR", at = "2026-11-07T00:00:00Z" });
+        Assert.Equal("not_configured", later[1].GetProperty("reason").GetString());
+    }
+
+    [Fact]
     public async Task SeedAllDayRevisionRetainsHourlyAndFreeStayTerms()
     {
         const string seedTerms = """
@@ -261,7 +283,14 @@ public sealed class DiscoveryPriceHttpTests
         {
             Id = Guid.NewGuid(), PolicyId = tariff.Id, EffectiveFrom = DateTimeOffset.Parse(from),
             EffectiveTo = to is null ? null : DateTimeOffset.Parse(to), RevisionNumber = version,
-            ScopeType = scope, ScopeId = scope == "SITE" ? site ?? Site : Guid.NewGuid(), PolicyValuesJson = json
+            ScopeType = scope, ScopeId = scope switch
+            {
+                "SITE" => site ?? Site,
+                "TENANT" => tenant ?? Tenant,
+                "GLOBAL" => null,
+                _ => Guid.NewGuid()
+            },
+            PolicyValuesJson = json
         });
     }
 }

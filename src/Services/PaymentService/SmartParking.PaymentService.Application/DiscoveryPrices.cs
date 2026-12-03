@@ -13,7 +13,8 @@ public sealed record DiscoveryRevision(Guid SiteId, Guid TenantId, Guid TariffId
 
 public interface IDiscoveryPriceSource
 {
-    Task<IReadOnlyList<DiscoveryRevision>> Read(DiscoveryPriceQuery query, IReadOnlyDictionary<Guid, Guid> bindings, CancellationToken ct);
+    Task<(IReadOnlyList<DiscoveryRevision> Revisions, bool GlobalFallback, IReadOnlySet<Guid> TenantFallbacks)> Read(
+        DiscoveryPriceQuery query, IReadOnlyDictionary<Guid, Guid> bindings, CancellationToken ct);
 }
 
 public sealed class DiscoveryPriceFailure(int status, string code) : Exception(code)
@@ -37,7 +38,7 @@ public sealed class DiscoveryPriceHandler(IDiscoveryPriceSource source, TimeProv
         if (query.StartAt is { } start && (query.EndAt - start > TimeSpan.FromHours(24) || start > now.AddDays(7)))
             throw new DiscoveryPriceFailure(400, "VALIDATION_FAILED");
         var bindings = query.Sites.ToDictionary(s => s.SiteId, s => s.TenantId);
-        var facts = await source.Read(query, bindings, ct);
+        var (facts, globalFallback, tenantFallbacks) = await source.Read(query, bindings, ct);
         var observedAt = clock.GetUtcNow();
         var items = new List<DiscoveryPriceItem>(query.Sites.Length);
         foreach (var site in bindings.Keys)
@@ -47,11 +48,16 @@ public sealed class DiscoveryPriceHandler(IDiscoveryPriceSource source, TimeProv
             var forSite = facts.Where(r => r.SiteId == site).ToArray();
             if (forSite.Any(r => r.TenantId != bindings[site] || r.Revision < 1 || r.To <= r.From))
                 throw DiscoveryPriceFailure.InvalidPolicy();
-            var relevant = facts.Where(r => r.SiteId == site || r.Scope == "GLOBAL"
-                || r.Scope == "TENANT" && r.TenantId == bindings[site])
-                .Where(r => query.EndAt is { } end ? r.From < end : r.From <= instant)
-                .Where(r => r.To == null || r.To > instant).ToArray();
-            if (relevant.Length == 0) { items.Add(new(site, null, "not_configured")); continue; }
+            bool IsEffective(DiscoveryRevision revision) =>
+                (query.EndAt is { } end ? revision.From < end : revision.From <= instant) &&
+                (revision.To == null || revision.To > instant);
+            var relevant = forSite.Where(IsEffective).ToArray();
+            if (relevant.Length == 0)
+            {
+                var widerFallback = globalFallback || tenantFallbacks.Contains(bindings[site]);
+                items.Add(new(site, null, widerFallback ? "not_supported" : "not_configured"));
+                continue;
+            }
             if (relevant.Any(r => r.Scope is not ("SITE" or "ZONE" or "TENANT" or "GLOBAL")
                 || r.Scope == "SITE" && r.ScopeId != site))
                 throw DiscoveryPriceFailure.InvalidPolicy();
