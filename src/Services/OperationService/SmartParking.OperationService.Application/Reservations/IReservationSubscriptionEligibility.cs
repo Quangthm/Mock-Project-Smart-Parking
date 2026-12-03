@@ -4,5 +4,7 @@ namespace SmartParking.OperationService.Application.Reservations;
 
 public interface IReservationSubscriptionEligibility
 {
-    PlateCoverage Evaluate(string canonicalPlate, Guid tenantId, Guid siteId, ReservationInterval interval);
+    Task LockAsync(string canonicalPlate, Guid tenantId, Guid siteId, CancellationToken ct);
+    Task<PlateCoverage> EvaluateAsync(string canonicalPlate, Guid tenantId, Guid siteId, ReservationInterval interval,
+        DateTimeOffset now, CancellationToken ct);
 }

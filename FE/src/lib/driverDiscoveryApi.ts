@@ -24,6 +24,14 @@ export interface DiscoverySearchParams {
 }
 
 type FieldStatus = { freshness: "fresh" | "unknown" | "stale"; reason: string | null }
+type DiscoveryAvailability = {
+  kind: "current" | "interval"
+  availableCount: number | null
+  minimumAvailableCount: number | null
+  countQuality: "exact" | "lowerBound" | "unknown"
+  asOf: string | null
+  reason: string | null
+}
 
 export interface DiscoveryLotItem {
   siteId: string
@@ -34,7 +42,7 @@ export interface DiscoveryLotItem {
   lotType: DiscoveryLotType
   supportedVehicleTypes: DiscoveryVehicleType[]
   distanceMeters: number
-  availability: { kind: "current" | "interval"; availableCount: number | null; asOf: string | null; reason: string | null }
+  availability: DiscoveryAvailability
   price: { kind: "tariff" | "estimate"; amountVnd: number; billingUnit: "hour" | "total"; policyVersion: number; asOf: string } | null
   sourceAsOf: { facility: string; operations: string | null; payment: string | null }
   fieldStatus: { facility: FieldStatus; availability: FieldStatus; price: FieldStatus }
@@ -67,7 +75,8 @@ export async function searchDiscoveryLots(params: DiscoverySearchParams, signal?
     throw error
   })
   const result = await response.json().catch(() => null)
-  if (!response.ok || !result?.success || !Array.isArray(result.data?.items)) {
+  if (!response.ok || !result?.success || !Array.isArray(result.data?.items) ||
+      result.data.items.some((lot: DiscoveryLotItem | null) => !validAvailability(lot?.availability))) {
     throw new DiscoveryError(result?.code ?? "DEPENDENCY_UNAVAILABLE", response.status)
   }
   return result.data
@@ -81,12 +90,39 @@ export async function getLastBookedLocation(signal: AbortSignal): Promise<Histor
   return result.data
 }
 
+function validAvailability(value: DiscoveryAvailability | undefined) {
+  if (!value || (value.kind !== "current" && value.kind !== "interval") ||
+      (value.asOf !== null && (typeof value.asOf !== "string" || !Number.isFinite(Date.parse(value.asOf)))) ||
+      (value.reason !== null && typeof value.reason !== "string")) return false
+  const { availableCount, minimumAvailableCount, countQuality } = value
+  const validCount = (count: number | null) => count !== null && Number.isSafeInteger(count) && count >= 0
+  if (countQuality === "exact") return validCount(availableCount) && minimumAvailableCount === availableCount
+  if (countQuality === "lowerBound") return availableCount === null && validCount(minimumAvailableCount)
+  return countQuality === "unknown" && availableCount === null && minimumAvailableCount === null
+}
+
+export function discoveryAvailabilityPresentation(lot: DiscoveryLotItem) {
+  const { reason, availableCount, minimumAvailableCount, countQuality } = lot.availability
+  if (reason === "closed") return { label: "Closed", marker: "0", level: "full" }
+  if (lot.fieldStatus.availability.freshness === "stale") {
+    return { label: "Availability out of date", marker: "?", level: "unknown" }
+  }
+  if (countQuality === "exact" && availableCount !== null) {
+    const count = availableCount
+    if (count === 0) return { label: "No spaces available", marker: "0", level: "full" }
+    return { label: count + (count === 1 ? " space available" : " spaces available"), marker: String(count), level: "open" }
+  }
+  if (countQuality === "lowerBound" && minimumAvailableCount !== null) {
+    const count = minimumAvailableCount
+    if (count > 0) return { label: "At least " + count + (count === 1 ? " space available" : " spaces available"),
+      marker: count + "+", level: "open" }
+    return { label: "Availability unconfirmed", marker: "?", level: "unknown" }
+  }
+  return { label: "Availability unknown", marker: "?", level: "unknown" }
+}
+
 export function discoveryAvailabilityLabel(lot: DiscoveryLotItem) {
-  if (lot.availability.reason === "closed") return "Closed"
-  if (lot.fieldStatus.availability.freshness === "stale") return "Availability out of date"
-  const count = lot.availability.availableCount
-  if (count === null) return "Availability unknown"
-  return count === 0 ? "No spaces available" : count + (count === 1 ? " space available" : " spaces available")
+  return discoveryAvailabilityPresentation(lot).label
 }
 
 export function discoveryPriceLabel(lot: DiscoveryLotItem) {

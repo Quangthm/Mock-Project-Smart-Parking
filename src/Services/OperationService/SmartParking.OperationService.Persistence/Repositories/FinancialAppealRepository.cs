@@ -9,6 +9,15 @@ public sealed class FinancialAppealRepository(ReservationDbContext db) : IFinanc
     public Task<FinancialAppeal?> GetByIdAsync(Guid appealId, CancellationToken ct = default) =>
         db.FinancialAppeals.FirstOrDefaultAsync(x => x.Id == appealId, ct);
 
+    public async Task<FinancialAppeal?> GetCurrentAsync(Guid appealId, CancellationToken ct = default)
+    {
+        var appeal = await GetByIdAsync(appealId, ct);
+        if (appeal is null) return null;
+        var entry = db.Entry(appeal);
+        await entry.ReloadAsync(ct);
+        return entry.State == EntityState.Detached ? null : appeal;
+    }
+
     public Task<FinancialAppeal?> GetByIdForDriverAsync(Guid appealId, Guid driverAccountId, CancellationToken ct = default) =>
         db.FinancialAppeals.FirstOrDefaultAsync(x => x.Id == appealId && x.DriverAccountId == driverAccountId, ct);
 

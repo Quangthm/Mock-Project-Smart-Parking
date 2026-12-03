@@ -297,6 +297,64 @@ public sealed class FinancialAppealsAndCutoffTests
     }
 
     [Fact]
+    public async Task PaidDepartureReplayResumesOnlyOutstandingRefundAndKeepsNewerRefundState()
+    {
+        await using var db = CreateInMemoryDb();
+        var session = new ParkingSessionRow
+        {
+            Id = Guid.NewGuid(), TenantId = Guid.NewGuid(), SiteId = Guid.NewGuid(), AccountId = Guid.NewGuid(),
+            OriginalPlate = "51A12345", NormalizedPlate = "51A12345", VehicleType = "CAR",
+            EntryTime = Now.AddHours(-1), CreatedAt = Now.AddHours(-1), SessionStatus = "ACTIVE"
+        };
+        var order = Guid.NewGuid();
+        session.AwaitCheckoutPayment(order);
+        var fine = SessionFine.Issue(Guid.NewGuid(), session.TenantId, session.SiteId, session.Id,
+            session.AccountId, "WRONG_BAY", "Original fine", 50000m, Guid.NewGuid(), Now.AddMinutes(-5));
+        var appeal = FinancialAppeal.Submit(Guid.NewGuid(), "APL-REPLAY", session.TenantId, session.SiteId,
+            session.AccountId!.Value, FinancialAppeal.TargetIssuedUnpaidFine, fine.Id, session.Id, fine.Id, order,
+            null, null, null, "Wrong bay fine", null, 50000m, Now.AddMinutes(-4));
+        appeal.Accept(Guid.NewGuid(), 50000m, FinancialAppeal.ResolutionPostCutoffAdjustment, "Adjustment",
+            Now.AddMinutes(-3), outstandingAdjustmentAmount: 50000m);
+        db.AddRange(session, fine, appeal);
+        await db.SaveChangesAsync();
+        var payment = new FakeAppealPaymentClient();
+        var handler = new SimulatePaidGateDepartureCommandHandler(new ParkingSessionRepository(db), new ReservationRepository(db),
+            new SlotAllocationRepository(db), new FakeConcurrency(), new TestDbUnitOfWork(db), new OccupancyOutboxStore(db),
+            new SessionFineRepository(db), new FinancialAppealRepository(db), payment);
+        var settlement = new SimulatePaidGateDepartureCommand(session.TenantId, session.SiteId, "PARKING_SESSION",
+            session.Id, order, Now);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(settlement, default));
+        Assert.Equal(Now, session.ExitTime);
+        Assert.Equal(SessionFine.StatusPaid, fine.Status);
+        Assert.Single(db.OutboxEvents);
+        Assert.Empty(payment.RefundCalls);
+
+        var newFine = SessionFine.Issue(Guid.NewGuid(), session.TenantId, session.SiteId, session.Id,
+            session.AccountId, "WRONG_BAY", "Later fine", 1000m, Guid.NewGuid(), Now.AddMinutes(1));
+        db.Add(newFine);
+        await db.SaveChangesAsync();
+        payment.Orders.Add(new(order, session.TenantId, session.SiteId, session.Id, Guid.NewGuid(),
+            0, 50000m, 50000m, 50000m, "VND", Now, "PAID"));
+        await handler.Handle(settlement with { OccurredAt = Now.AddSeconds(1) }, default);
+        Assert.Empty(payment.RefundCalls);
+        await handler.Handle(settlement, default);
+        var call = Assert.Single(payment.RefundCalls);
+        Assert.Equal($"appeal-refund:{appeal.Id:N}", call.IdempotencyKey);
+        Assert.Equal("REFUND_REQUESTED", appeal.RefundStatusSnapshot);
+        var refundId = appeal.RefundRequestId!.Value;
+        appeal.AttachRefundOutcome(refundId, "REFUND_COMPLETED", Now.AddMinutes(2));
+        appeal.AttachRefundOutcome(refundId, "REFUND_REQUESTED", Now);
+        await db.SaveChangesAsync();
+
+        await handler.Handle(settlement, default);
+        Assert.Single(payment.RefundCalls);
+        Assert.Single(db.OutboxEvents);
+        Assert.Equal(SessionFine.StatusIssued, newFine.Status);
+        Assert.Equal("REFUND_COMPLETED", appeal.RefundStatusSnapshot);
+    }
+
+    [Fact]
     public async Task CheckoutPrepareReplayReusesOriginalBindingAndCapturesNewEvidence()
     {
         await using var db = CreateInMemoryDb();

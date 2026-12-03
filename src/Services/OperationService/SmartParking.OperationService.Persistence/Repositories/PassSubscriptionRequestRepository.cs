@@ -33,6 +33,35 @@ public sealed class PassSubscriptionRequestRepository(ReservationDbContext db) :
     public Task<PassSubscriptionRequest?> FindOwnAsync(Guid accountId, Guid id, CancellationToken ct) =>
         db.PassSubscriptionRequests.AsNoTracking().SingleOrDefaultAsync(x => x.AccountId == accountId && x.Id == id, ct);
 
+    public async Task<IReadOnlyList<(PassSubscriptionRequest? Request, SubscribedVehicleRow? Entitlement)>> ReadReservationCoverageAsync(
+        Guid tenantId, Guid siteId, string canonicalPlate, DateTimeOffset now, DateTimeOffset start, DateTimeOffset end,
+        CancellationToken ct)
+    {
+        var requests = db.PassSubscriptionRequests.AsNoTracking();
+        var entitlements = db.SubscribedVehicles.AsNoTracking();
+        // Select candidates from either side, then correlate both sides in the same statement.
+        var candidateIds = requests.Where(x => x.TenantId == tenantId && x.SiteId == siteId &&
+                x.LicensePlate == canonicalPlate && x.VehicleType == "CAR" && x.State == "ACTIVE" &&
+                (x.ActiveAt == null || (x.ActiveAt <= now && x.ActiveAt < end)) &&
+                (x.ExpireAt == null || (now < x.ExpireAt && start < x.ExpireAt)))
+            .Select(x => x.Id)
+            .Union(entitlements.Where(x => x.TenantId == tenantId && x.SiteId == siteId &&
+                    x.LicensePlate == canonicalPlate && x.VehicleType == "CAR" &&
+                    x.ActiveAt <= now && now < x.ExpireAt && x.ActiveAt < end && start < x.ExpireAt)
+                .Select(x => x.SubscriptionId));
+        var rows = await (from id in candidateIds
+                          join request in requests on id equals request.Id into matchingRequests
+                          from request in matchingRequests.DefaultIfEmpty()
+                          join entitlement in entitlements on id equals entitlement.SubscriptionId into matchingEntitlements
+                          from entitlement in matchingEntitlements.DefaultIfEmpty()
+                          select new { Request = request, Entitlement = entitlement })
+            .Take(2).ToArrayAsync(ct);
+        var candidates = new List<(PassSubscriptionRequest? Request, SubscribedVehicleRow? Entitlement)>(rows.Length);
+        foreach (var row in rows)
+            candidates.Add((row.Request, row.Entitlement));
+        return candidates;
+    }
+
     public async Task<IReadOnlyList<PassSubscriptionRequest>> ListOwnAsync(
         Guid accountId,
         DateTimeOffset now,

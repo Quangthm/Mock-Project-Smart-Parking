@@ -22,7 +22,8 @@ public sealed class IssueReviewedQuoteHandler(IReviewedTariffRepository tariffs,
         var until = new DateTimeOffset(now.UtcTicks - now.UtcTicks % 10, TimeSpan.Zero).AddMinutes(10);
         var proof = new ReviewedQuoteProof(Guid.NewGuid(), "ISSUED", until, b,
             revision.ToString("D"), booked, covered, booked - covered, breakdown.Currency, "FULL",
-            "Non-refundable deposit applies if cancelled within 15 minutes of reservation start time.", breakdown);
+            b.Coverage.IsCovered ? "Your parking pass covers this reservation. No deposit is due."
+                : "Non-refundable deposit applies if cancelled within 15 minutes of reservation start time.", breakdown);
         var quote = new ReservationQuote
         {
             Id = proof.QuoteId, TermsVersion = null, AccountId = b.AccountId, TenantId = b.TenantId,

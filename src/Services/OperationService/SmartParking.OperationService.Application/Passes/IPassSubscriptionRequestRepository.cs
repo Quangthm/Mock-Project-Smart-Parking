@@ -10,6 +10,9 @@ public interface IPassSubscriptionRequestRepository
     Task<bool> HasCurrentOrPendingCoverageAsync(Guid tenantId, Guid siteId, string licensePlate, DateTimeOffset now, CancellationToken ct);
     Task<PassSubscriptionRequest?> FindByKeyAsync(Guid accountId, Guid key, CancellationToken ct);
     Task<PassSubscriptionRequest?> FindOwnAsync(Guid accountId, Guid id, CancellationToken ct);
+    Task<IReadOnlyList<(PassSubscriptionRequest? Request, SubscribedVehicleRow? Entitlement)>> ReadReservationCoverageAsync(
+        Guid tenantId, Guid siteId, string canonicalPlate, DateTimeOffset now, DateTimeOffset start, DateTimeOffset end,
+        CancellationToken ct);
     Task<IReadOnlyList<PassSubscriptionRequest>> ListOwnAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
     Task<IReadOnlyList<SubscribedVehicleRow>> ListActiveSubscribedVehiclesAsync(
         IReadOnlyCollection<string> canonicalPlates, DateTimeOffset now, CancellationToken ct);

@@ -5,19 +5,20 @@ namespace SmartParking.PaymentService.Persistence.Adapters;
 
 public sealed class DiscoveryPriceSource(PaymentDbContext db) : IDiscoveryPriceSource
 {
-    public async Task<IReadOnlyList<DiscoveryRevision>> Read(DiscoveryPriceQuery query, IReadOnlyDictionary<Guid, Guid> bindings, CancellationToken ct)
+    public async Task<(IReadOnlyList<DiscoveryRevision> Revisions, bool GlobalFallback, IReadOnlySet<Guid> TenantFallbacks)> Read(
+        DiscoveryPriceQuery query, IReadOnlyDictionary<Guid, Guid> bindings, CancellationToken ct)
     {
         var siteIds = bindings.Keys.ToArray();
-        var tenants = bindings.Values.Distinct().ToArray();
-        // One statement observes tariffs and immutable revision payloads together. Include wider-scope
-        // fallback candidates even when their tariff belongs to another site in the tenant.
-        var rows = await (from tariff in db.Tariffs.AsNoTracking()
-                          where tariff.IsActive && tariff.DeletedAt == null && tariff.VehicleType == query.VehicleType
-                          join revision in db.PolicyRevisions.Where(r => r.PolicyType == "TARIFF")
+        var instant = query.StartAt ?? query.At;
+        var end = query.EndAt;
+        var tariffs = db.Tariffs.AsNoTracking().Where(tariff =>
+            tariff.IsActive && tariff.DeletedAt == null && tariff.VehicleType == query.VehicleType);
+        var revisions = db.PolicyRevisions.AsNoTracking().Where(r => r.PolicyType == "TARIFF");
+        var rows = await (from tariff in tariffs
+                          where siteIds.Contains(tariff.SiteId)
+                          join revision in revisions
                               on tariff.Id equals revision.PolicyId into versions
                           from revision in versions.DefaultIfEmpty()
-                          where siteIds.Contains(tariff.SiteId) || revision != null &&
-                              (revision.ScopeType == "GLOBAL" || revision.ScopeType == "TENANT" && tenants.Contains(tariff.TenantId))
                           select new
                           {
                               tariff.SiteId,
@@ -33,7 +34,23 @@ public sealed class DiscoveryPriceSource(PaymentDbContext db) : IDiscoveryPriceS
             .Take(4097).ToArrayAsync(ct);
         if (rows.Length > 4096) throw DiscoveryPriceFailure.InvalidPolicy();
         // Keep the missing-revision marker in memory so PostgreSQL never coerces an empty string to JSONB.
-        return rows.Select(row => new DiscoveryRevision(row.SiteId, row.TenantId, row.TariffId,
+        var siteRevisions = rows.Select(row => new DiscoveryRevision(row.SiteId, row.TenantId, row.TariffId,
             row.Revision, row.Scope, row.ScopeId, row.From, row.To, row.PolicyJson ?? "")).ToArray();
+
+        // A fallback is only an existence check for sites lacking a local revision. Distinct scopes
+        // keep unrelated tariff histories out of the requested-site row budget.
+        var localSites = rows.Where(row => (end.HasValue ? row.From < end : row.From <= instant) &&
+                                           (row.To is null || row.To > instant)).Select(row => row.SiteId).ToHashSet();
+        var fallbackTenants = bindings.Where(pair => !localSites.Contains(pair.Key)).Select(pair => pair.Value).Distinct().ToArray();
+        if (fallbackTenants.Length == 0) return (siteRevisions, false, new HashSet<Guid>());
+        var fallbacks = await (from tariff in tariffs
+                               join revision in revisions on tariff.Id equals revision.PolicyId
+                               where (revision.ScopeType == "GLOBAL" || revision.ScopeType == "TENANT" &&
+                                      revision.ScopeId == tariff.TenantId && fallbackTenants.Contains(tariff.TenantId)) &&
+                                     (end.HasValue ? revision.EffectiveFrom < end : revision.EffectiveFrom <= instant) &&
+                                     (revision.EffectiveTo == null || revision.EffectiveTo > instant)
+                               select revision.ScopeType == "GLOBAL" ? (Guid?)null : tariff.TenantId)
+            .Distinct().ToArrayAsync(ct);
+        return (siteRevisions, fallbacks.Contains(null), fallbacks.OfType<Guid>().ToHashSet());
     }
 }

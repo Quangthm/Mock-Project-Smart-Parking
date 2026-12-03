@@ -81,8 +81,10 @@ public class CheckoutRealtimeTests
         var handler = new SimulatePaidGateDepartureCommandHandler(sessions, Stub<IReservationRepository>(_ => throw new Exception()),
             allocations, guards, work, store);
 
-        await handler.Handle(new(session.TenantId, session.SiteId, "PARKING_SESSION", session.Id,
-            matches ? orderId : Guid.NewGuid(), DateTimeOffset.UtcNow), CancellationToken.None);
+        var settled = new SimulatePaidGateDepartureCommand(session.TenantId, session.SiteId, "PARKING_SESSION",
+            session.Id, matches ? orderId : Guid.NewGuid(), DateTimeOffset.UtcNow);
+        await handler.Handle(settled, CancellationToken.None);
+        await handler.Handle(settled, CancellationToken.None);
 
         if (!matches) { Assert.Empty(calls); Assert.Empty(db.OutboxEvents.Local); return; }
         Assert.Equal(new[] { "save", "commit" }, calls);
@@ -103,6 +105,7 @@ public class CheckoutRealtimeTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["ConnectionStrings:Reservation"] = "Host=127.0.0.1;Port=1;Database=unused",
                 ["ReservationAdmission:BrokerUser"] = "smartpark_test",
                 ["ReservationAdmission:BrokerPassword"] = "not-a-real-secret",
                 ["Messaging:LayoutRelayEnabled"] = layoutRelay ? "true" : "false"
@@ -117,6 +120,8 @@ public class CheckoutRealtimeTests
         Assert.Contains(services, service => service.ServiceType == typeof(IAdmissionMessages));
         Assert.Contains(services, service => service.ServiceType == typeof(ICancellationSagaStarter));
         Assert.Contains(services, service => service.ServiceType == typeof(PaymentSucceededConsumer));
+        Assert.Contains(services, service => service.ServiceType == typeof(AppealRefundStatusSyncedConsumer));
+        Assert.Contains(services, service => service.ServiceType == typeof(ReservationZeroReceiptIssuedConsumer));
         Assert.Equal(layoutRelay, services.Any(service => service.ServiceType == typeof(LayoutInvalidatedConsumer)));
     }
 

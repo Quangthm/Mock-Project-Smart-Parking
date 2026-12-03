@@ -176,6 +176,12 @@ public sealed class FinancialAppeal
     {
         if (Status != StatusAccepted)
             throw new InvalidOperationException("Cannot attach refund outcome unless appeal is accepted.");
+        if (refundRequestId == Guid.Empty || (RefundRequestId.HasValue && RefundRequestId != refundRequestId))
+            throw new InvalidOperationException("Refund identity conflicts with the accepted appeal.");
+        var progress = RefundProgress(refundStatusSnapshot);
+        if (progress == 0)
+            throw new InvalidOperationException("Unknown refund status.");
+        if (progress <= RefundProgress(RefundStatusSnapshot)) return;
         RefundRequestId = refundRequestId;
         RefundStatusSnapshot = refundStatusSnapshot;
         if (ResolutionMode == ResolutionPostCutoffAdjustment &&
@@ -184,8 +190,17 @@ public sealed class FinancialAppeal
             OutstandingAdjustmentAmount = 0m;
             ResolutionMode = ResolutionSettledRefundRequested;
         }
-        UpdatedAt = now;
+        if (now > UpdatedAt) UpdatedAt = now;
     }
+
+    private static int RefundProgress(string? status) => status switch
+    {
+        "REFUND_REQUESTED" => 1,
+        "REFUND_APPROVED" => 2,
+        "REFUND_SUBMITTED" => 3,
+        "REFUND_COMPLETED" or "REJECTED" => 4,
+        _ => 0
+    };
 
     public void LinkPaymentOrder(Guid paymentOrderId, DateTimeOffset now)
     {
@@ -194,7 +209,7 @@ public sealed class FinancialAppeal
         if (!PaymentOrderId.HasValue)
         {
             PaymentOrderId = paymentOrderId;
-            UpdatedAt = now;
+            if (now > UpdatedAt) UpdatedAt = now;
         }
     }
 
