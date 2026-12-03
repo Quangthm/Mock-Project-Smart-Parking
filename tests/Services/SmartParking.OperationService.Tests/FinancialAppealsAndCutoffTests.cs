@@ -322,16 +322,17 @@ public sealed class FinancialAppealsAndCutoffTests
         Assert.Equal((session.Id, "PARKING_SESSION", "CAR", session.EntryTime), payment.LastPricingRequest);
         Assert.Equal("ACTIVE", session.SessionStatus);
         Assert.Empty(db.SessionCheckoutPreparations);
-        PrepareSessionCheckoutCommandHandler Handler(DateTimeOffset time) => new(
+        PrepareReservationCheckoutCommandHandler Handler(DateTimeOffset time) => new(
             new FakeOperatorIdentity(Guid.NewGuid(), tenantId, siteId), payment, new FakeSubscribedVehicleRepository(),
             new ParkingSessionRepository(db), new SessionFineRepository(db), prepRepo,
             new FakeConcurrency(), new TestDbUnitOfWork(db), new StubClock(time));
 
-        var first = await Handler(now).Handle(new PrepareSessionCheckoutCommand(siteId, session.Id, "51A99999", ImageData: "first"), default);
+        var reservationId = session.ReservationId.Value;
+        var first = await Handler(now).Handle(new PrepareReservationCheckoutCommand(siteId, reservationId, "51A99999", ImageData: "first"), default);
         var firstPrep = await prepRepo.GetByOrderIdAsync(first.Order!.OrderId);
         Assert.NotNull(firstPrep);
 
-        var retry = await Handler(now.AddSeconds(2)).Handle(new PrepareSessionCheckoutCommand(siteId, session.Id, "51A99999", ImageData: "retry"), default);
+        var retry = await Handler(now.AddSeconds(2)).Handle(new PrepareReservationCheckoutCommand(siteId, reservationId, "51A99999", ImageData: "retry"), default);
         Assert.Equal(first.Order.OrderId, retry.Order!.OrderId);
         var bindings = await db.SessionCheckoutPreparations.Where(prep => prep.PaymentOrderId == retry.Order.OrderId).ToListAsync();
         Assert.Equal(firstPrep.Id, Assert.Single(bindings).Id);
@@ -339,7 +340,7 @@ public sealed class FinancialAppealsAndCutoffTests
         Assert.Equal("PENDING_PAYMENT", session.SessionStatus);
 
         payment.ReplayOrderId = Guid.NewGuid();
-        var replacement = await Handler(now.AddMinutes(16)).Handle(new PrepareSessionCheckoutCommand(siteId, session.Id, "51A99999"), default);
+        var replacement = await Handler(now.AddMinutes(16)).Handle(new PrepareReservationCheckoutCommand(siteId, reservationId, "51A99999"), default);
         Assert.Equal(replacement.Order!.OrderId, session.CheckoutPaymentOrderId);
         Assert.NotNull(await prepRepo.GetByOrderIdAsync(replacement.Order.OrderId));
     }
