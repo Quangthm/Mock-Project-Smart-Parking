@@ -563,20 +563,8 @@ public sealed class ResourceAvailabilityClientAndCompositionTests
 
     private static JsonNode LoadContractExamples()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var reportCandidate = Path.Combine(
-                dir.FullName,
-                "Report",
-                "SPARK-403-409-Contract-Review-2026-12-01",
-                "08-Contract-Examples.json");
-            if (File.Exists(reportCandidate))
-                return JsonNode.Parse(File.ReadAllText(reportCandidate))!;
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("Could not locate 08-Contract-Examples.json.");
+        var fixturePath = Path.Combine(AppContext.BaseDirectory, "fixtures", "resource-availability-contract-examples.json");
+        return JsonNode.Parse(File.ReadAllText(fixturePath))!;
     }
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
