@@ -7,7 +7,7 @@ public static class AccountRolePolicy
 {
     public static Account? SelectLoginAccount(User user) => user.Accounts
         .Where(a => a.Id is not null && a.UserId == user.Id && a.Status == "ACTIVE" &&
-            a.DeletedOn is null && CurrentRole(a) is not null &&
+            a.DeletedOn is null && a.AdminDisabledAt is null && CurrentRole(a) is not null &&
             (CurrentRole(a) != "operator" || user.EmailVerifiedAt is not null || user.PhoneVerifiedAt is not null))
         .OrderBy(a => a.Id).FirstOrDefault();
 

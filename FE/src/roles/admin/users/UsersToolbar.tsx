@@ -68,6 +68,7 @@ export function UsersToolbar({ model }: { model: UsersViewModel }) {
             <option value="">All Statuses</option>
             <option value="active">Active</option>
             <option value="locked">Locked</option>
+            <option value="disabled">Disabled</option>
             <option value="pendingVerification">Pending Verification</option>
             <option value="pendingApproval">Pending Approval</option>
             <option value="rejected">Rejected</option>

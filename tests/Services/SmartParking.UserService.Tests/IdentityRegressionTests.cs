@@ -16,7 +16,7 @@ public sealed class IdentityRegressionTests
     {
         await using var fixture=await UserServiceDatabaseFixture.CreateAsync();
         var clock=new TestClock();var user=User("logout-race@example.com","DRIVER",clock);
-        var initial=new AuthSession{Id=Guid.NewGuid(),UserId=user.Id!.Value,AccessTokenId=Guid.NewGuid(),TokenHash="first-hash",
+        var initial=new AuthSession{Id=Guid.NewGuid(),UserId=user.Id!.Value,AccountId=user.Accounts.Single().Id,AccessTokenId=Guid.NewGuid(),TokenHash="first-hash",
             CreatedAt=clock.Now,LastRefreshedAt=clock.Now,AccessExpiresAt=clock.Now.AddMinutes(15),ExpiresAt=clock.Now.AddDays(7)};
         await using(var db=fixture.Open()){db.Users.Add(user);db.AuthSessions.Add(initial);await db.SaveChangesAsync();}
         var rotatedId=Guid.NewGuid();
@@ -49,6 +49,8 @@ public sealed class IdentityRegressionTests
         var blocked=User("operator-blocked@example.com","SITE_OPERATOR",clock);
         foreach(var user in new[]{timed,blocked}){user.EmailVerifiedAt=null;user.Status=UserStatus.Locked;}
         timed.LockedUntil=clock.Now.AddMinutes(-1);
+        blocked.AdminLockedAt=clock.Now;
+        blocked.AdminLockedReason="legacy";
         await using(var db=fixture.Open()){db.Users.AddRange(admin,timed,blocked);await db.SaveChangesAsync();}
         await using(var db=fixture.Open())
         {
@@ -62,7 +64,8 @@ public sealed class IdentityRegressionTests
         }
         await using(var db=fixture.Open())
         {
-            await new UserManagementService(db,clock, await TestAuthorization.ForUserAsync(db, clock, admin.Id!.Value)).SetStatusAsync(admin.Id!.Value,blocked.Id!.Value,new(){Status="active"},default);
+            await new UserManagementService(db,clock, await TestAuthorization.ForUserAsync(db, clock, admin.Id!.Value))
+                .SetStatusAsync(admin.Id!.Value,blocked.Id!.Value,new(){Action="UNLOCK_USER",Reason="regression"},null,default);
             var user=await db.Users.Include(u=>u.Accounts).SingleAsync(u=>u.Id==blocked.Id);
             Assert.Equal(UserStatus.PendingVerification,user.Status);
             Assert.Null(AccountRolePolicy.CurrentRole(user));
@@ -71,21 +74,25 @@ public sealed class IdentityRegressionTests
     }
 
     [PostgresFact, Trait("Category", "Postgres")]
-    public async Task RoleDefaultsNeverOverrideExplicitEmptyOrBackupMarkOptIn()
+    public async Task OwnerTenantScopeUsesOnlyActiveSiteLessOwnerMemberships()
     {
         await using var fixture=await UserServiceDatabaseFixture.CreateAsync();var clock=new TestClock();
         var owner=User("defaults@example.com","BUSINESS_OWNER",clock);var tenant=Guid.NewGuid();
         owner.Accounts.Single().TenantId=tenant;
-        await fixture.SeedTenantsAsync(tenant);
+        var otherTenant=Guid.NewGuid();
+        var driver=new Account{Id=Guid.NewGuid(),User=owner,UserId=owner.Id.Value,TenantId=otherTenant,Status="ACTIVE"};
+        driver.RoleCode="DRIVER";
+        var siteScoped=new Account{Id=Guid.NewGuid(),User=owner,UserId=owner.Id.Value,TenantId=otherTenant,
+            SiteId=Guid.NewGuid(),Status="ACTIVE"};
+        siteScoped.RoleCode="BUSINESS_OWNER";
+        owner.Accounts.Add(driver);owner.Accounts.Add(siteScoped);
+        await fixture.SeedTenantsAsync(tenant,otherTenant);
         await using var db=fixture.Open();db.Users.Add(owner);await db.SaveChangesAsync();
         var repository=new IdentityAccessRepository(db);
-        Assert.Equal(new[]{tenant},await repository.OwnerTenantsAsync(owner.Id!.Value,"OPERATOR_MANAGE",default));
-        Assert.Empty(await repository.OwnerTenantsAsync(owner.Id.Value,"BACKUP_MARK",default));
-        await db.Accounts.Where(a=>a.UserId==owner.Id).ExecuteUpdateAsync(s=>s.SetProperty(a=>a.Permissions,new[]{"BACKUP_MARK"}));
-        Assert.Equal(new[]{tenant},await repository.OwnerTenantsAsync(owner.Id.Value,"BACKUP_MARK",default));
-        Assert.Empty(await repository.OwnerTenantsAsync(owner.Id.Value,"OPERATOR_MANAGE",default));
-        await db.Accounts.Where(a=>a.UserId==owner.Id).ExecuteUpdateAsync(s=>s.SetProperty(a=>a.Permissions,Array.Empty<string>()));
-        Assert.Empty(await repository.OwnerTenantsAsync(owner.Id.Value,"BACKUP_MARK",default));
+        Assert.Equal(new[]{tenant},await repository.OwnerTenantsAsync(owner.Id!.Value,default));
+        await db.Accounts.Where(a=>a.UserId==owner.Id && a.RoleCode=="BUSINESS_OWNER" && a.SiteId==null)
+            .ExecuteUpdateAsync(s=>s.SetProperty(a=>a.Status,"INACTIVE"));
+        Assert.Empty(await repository.OwnerTenantsAsync(owner.Id.Value,default));
     }
     private static User User(string email,string role,TestClock clock)
     {

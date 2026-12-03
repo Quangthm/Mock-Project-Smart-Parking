@@ -83,16 +83,18 @@ INSERT INTO users (id, phone, email, password_hash, full_name, status)
 VALUES (uuid_generate_v4(), '0988888888', 'hacker2@test.com', 'hash', 'Hacker 2', 'SUPER_ADMIN');
 
 -- ---------------------------------------------------------
--- TEST 7: Operator Permissions Boundary (Ngăn chặn leo thang đặc quyền)
+-- TEST 7: Operator Grant Foreign-Key Integrity
 -- Target DB: User Service DB
--- Scenario: Cố tình cấp quyền 'DELETE_ALL_DATA' không tồn tại trong danh sách cho phép
--- Expectation: Báo lỗi Check Constraint "operator_grants_check"
+-- Scenario: Cố tình tạo operator grant với account_id/created_by không tồn tại.
+-- SPARK-237: mảng permissions đã bị gỡ bỏ — quyền Operator dựa trên fixed role
+-- SITE_OPERATOR + active site assignment; operator_grants chỉ còn là bản ghi
+-- Operator–Site assignment & creator audit metadata.
+-- Expectation: Báo lỗi Foreign Key constraint của operator_grants.
 -- ---------------------------------------------------------
-INSERT INTO operator_grants (account_id, created_by, permissions) 
+INSERT INTO operator_grants (account_id, created_by) 
 VALUES (
-    '11111111-1111-1111-1111-111111111111', 
-    '00000000-0000-0000-0000-000000000000', 
-    ARRAY['DEVICE_MANAGE', 'DELETE_ALL_DATA']
+    '99999999-9999-9999-9999-999999999999', 
+    '88888888-8888-8888-8888-888888888888'
 );
 
 -- ---------------------------------------------------------

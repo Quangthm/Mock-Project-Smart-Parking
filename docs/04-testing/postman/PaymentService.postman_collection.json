@@ -340,6 +340,26 @@
       "key": "paymentWebhookBody",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "tariffScheduledEffectiveFrom",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tariffPastEffectiveFrom",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tariffId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tariffLatestRevision",
+      "value": "",
+      "type": "string"
     }
   ],
   "auth": {
@@ -5001,7 +5021,708 @@
       ]
     },
     {
-      "name": "06 - Reservation Independent Refund Status (SPARK-336)",
+      "name": "06 - Owner Site Retail Tariffs",
+      "description": "Owner CRUD & Revision History for retail (time-block) parking tariffs per siteId and vehicleType (LotTariffsController). Requires UserService Owner JWT (run 6.0 first).",
+      "item": [
+        {
+          "name": "6.0 Login as Owner (UserService UserJwt)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 OK\", () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Owner token captured\", () => {",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.expect(json.data.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "    pm.collectionVariables.set(\"ownerToken\", json.data.accessToken);",
+                  "    pm.environment.set(\"ownerToken\", json.data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{userBaseUrl}}/api/auth/login",
+              "host": [
+                "{{userBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Authenticates Owner against UserService and stores ownerToken.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6.1 Get Site Tariffs (All Vehicles) — 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response time < 2000ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Envelope and site tariffs array returned\", () => {",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.expect(json.data.siteId).to.eql(pm.collectionVariables.get(\"siteId\"));",
+                  "    pm.expect(json.data.tariffs).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Reads active and scheduled retail tariffs for all vehicle types on the owned site."
+          },
+          "response": []
+        },
+        {
+          "name": "6.2 Upsert Site Tariff (CAR - Immediate) — 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 OK\", () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Immediate revision created and active\", () => {",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.expect(json.data.vehicleType).to.eql(\"CAR\");",
+                  "    pm.expect(json.data.isScheduled).to.be.false;",
+                  "    pm.expect(json.data.revision.revisionNumber).to.be.a(\"number\").and.above(0);",
+                  "    pm.expect(json.data.revision.timeBlocks).to.have.lengthOf(2);",
+                  "    pm.collectionVariables.set(\"tariffId\", json.data.tariffId);",
+                  "    pm.collectionVariables.set(\"tariffLatestRevision\", String(json.data.revision.revisionNumber));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs/CAR",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs",
+                "CAR"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"SmartPark Demo Car Tariff\",\n  \"freeParkingGraceMinutes\": 15,\n  \"timeZoneId\": \"Asia/Ho_Chi_Minh\",\n  \"roundingMode\": \"HALF_UP_THOUSAND\",\n  \"effectiveFrom\": null,\n  \"timeBlocks\": [\n    {\n      \"blockCode\": \"DAY_SHIFT\",\n      \"startTime\": \"06:00\",\n      \"endTime\": \"18:00\",\n      \"ratePerHourVnd\": 20000\n    },\n    {\n      \"blockCode\": \"NIGHT_SHIFT\",\n      \"startTime\": \"18:00\",\n      \"endTime\": \"06:00\",\n      \"ratePerHourVnd\": 30000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Publishes an immediate CAR tariff revision and syncs active pricing."
+          },
+          "response": []
+        },
+        {
+          "name": "6.3 Upsert Site Tariff (CAR - Scheduled Future) — 200 OK",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const future = new Date(Date.now() + 48 * 60 * 60 * 1000);",
+                  "future.setMilliseconds(0);",
+                  "pm.collectionVariables.set(\"tariffScheduledEffectiveFrom\", future.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 OK\", () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Scheduled future revision created without replacing active pricing\", () => {",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.expect(json.data.isScheduled).to.be.true;",
+                  "    pm.expect(json.data.revision.revisionNumber).to.be.above(Number(pm.collectionVariables.get(\"tariffLatestRevision\") || 0));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs/CAR",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs",
+                "CAR"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"SmartPark Demo Car Tariff\",\n  \"freeParkingGraceMinutes\": 15,\n  \"timeZoneId\": \"Asia/Ho_Chi_Minh\",\n  \"roundingMode\": \"HALF_UP_THOUSAND\",\n  \"effectiveFrom\": \"{{tariffScheduledEffectiveFrom}}\",\n  \"timeBlocks\": [\n    {\n      \"blockCode\": \"DAY_SHIFT\",\n      \"startTime\": \"06:00\",\n      \"endTime\": \"18:00\",\n      \"ratePerHourVnd\": 25000\n    },\n    {\n      \"blockCode\": \"NIGHT_SHIFT\",\n      \"startTime\": \"18:00\",\n      \"endTime\": \"06:00\",\n      \"ratePerHourVnd\": 35000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Schedules a future CAR tariff revision (+48h) using {{tariffScheduledEffectiveFrom}} interpolation."
+          },
+          "response": []
+        },
+        {
+          "name": "6.4 Get Site Tariffs (CAR - Verify Active & Scheduled) — 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 OK\", () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Active revision and scheduled revision both returned\", () => {",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.expect(json.data.tariffs).to.have.lengthOf(1);",
+                  "    pm.expect(json.data.tariffs[0].activeRevision).to.not.be.null;",
+                  "    pm.expect(json.data.tariffs[0].scheduledRevisions.length).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs?vehicleType=CAR",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs"
+              ],
+              "query": [
+                {
+                  "key": "vehicleType",
+                  "value": "CAR"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Verifies CAR activeRevision remains current while scheduledRevisions lists the upcoming revision."
+          },
+          "response": []
+        },
+        {
+          "name": "6.5 Get Site Tariff Revision History (CAR) — 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 OK\", () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Revision history ordered descending\", () => {",
+                  "    pm.expect(json.success).to.be.true;",
+                  "    pm.expect(json.data).to.be.an(\"array\").and.not.empty;",
+                  "    if (json.data.length >= 2) {",
+                  "        pm.expect(json.data[0].revisionNumber).to.be.above(json.data[1].revisionNumber);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs/CAR/revisions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs",
+                "CAR",
+                "revisions"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Reads immutable policy_revisions history for CAR on the owned site."
+          },
+          "response": []
+        },
+        {
+          "name": "6.6 Upsert Site Tariff — Overlapping Time Blocks (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422 Unprocessable Entity\", () => pm.response.to.have.status(422));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Error code is OVERLAPPING_TIME_BLOCKS\", () => {",
+                  "    pm.expect(json.code).to.eql(\"OVERLAPPING_TIME_BLOCKS\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs/CAR",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs",
+                "CAR"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Invalid Overlapping Tariff\",\n  \"freeParkingGraceMinutes\": 15,\n  \"timeZoneId\": \"Asia/Ho_Chi_Minh\",\n  \"roundingMode\": \"HALF_UP_THOUSAND\",\n  \"timeBlocks\": [\n    {\n      \"blockCode\": \"DAY_SHIFT\",\n      \"startTime\": \"06:00\",\n      \"endTime\": \"19:00\",\n      \"ratePerHourVnd\": 20000\n    },\n    {\n      \"blockCode\": \"NIGHT_SHIFT\",\n      \"startTime\": \"18:00\",\n      \"endTime\": \"06:00\",\n      \"ratePerHourVnd\": 30000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Negative test: overlapping 24h timeBlocks rejected with 422."
+          },
+          "response": []
+        },
+        {
+          "name": "6.7 Upsert Site Tariff — Past EffectiveFrom (400)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const past = new Date(Date.now() - 10 * 60 * 1000);",
+                  "pm.collectionVariables.set(\"tariffPastEffectiveFrom\", past.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Error code is INVALID_EFFECTIVE_FROM\", () => {",
+                  "    pm.expect(json.code).to.eql(\"INVALID_EFFECTIVE_FROM\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs/CAR",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs",
+                "CAR"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Past Effective Tariff\",\n  \"freeParkingGraceMinutes\": 15,\n  \"timeZoneId\": \"Asia/Ho_Chi_Minh\",\n  \"roundingMode\": \"HALF_UP_THOUSAND\",\n  \"effectiveFrom\": \"{{tariffPastEffectiveFrom}}\",\n  \"timeBlocks\": [\n    {\n      \"blockCode\": \"ALL_DAY\",\n      \"startTime\": \"00:00\",\n      \"endTime\": \"00:00\",\n      \"ratePerHourVnd\": 20000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Negative test: effectiveFrom in the past rejected with 400."
+          },
+          "response": []
+        },
+        {
+          "name": "6.8 Upsert Site Tariff — Unsupported VehicleType (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Error code is UNSUPPORTED_VEHICLE_TYPE\", () => {",
+                  "    pm.expect(json.code).to.eql(\"UNSUPPORTED_VEHICLE_TYPE\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs/TRUCK",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs",
+                "TRUCK"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Unsupported Vehicle Tariff\",\n  \"timeBlocks\": [\n    {\n      \"blockCode\": \"ALL_DAY\",\n      \"startTime\": \"00:00\",\n      \"endTime\": \"00:00\",\n      \"ratePerHourVnd\": 20000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Negative test: unsupported vehicleType rejected with 400."
+          },
+          "response": []
+        },
+        {
+          "name": "6.9 Get Site Tariffs — Unauthenticated (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401 Unauthorized\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/{{siteId}}/tariffs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "{{siteId}}",
+                "tariffs"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Negative test: missing Bearer token rejected with 401."
+          },
+          "response": []
+        },
+        {
+          "name": "6.10 Get Site Tariffs — Non-Existent Site (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404 Not Found\", () => pm.response.to.have.status(404));",
+                  "const json = pm.response.json();",
+                  "pm.test(\"Error code is SITE_NOT_FOUND\", () => {",
+                  "    pm.expect(json.code).to.eql(\"SITE_NOT_FOUND\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pricing/lots/00000000-0000-0000-0000-000000000099/tariffs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "lots",
+                "00000000-0000-0000-0000-000000000099",
+                "tariffs"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{ownerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Negative test: non-existent siteId rejected with 404 SITE_NOT_FOUND."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 - Reservation Independent Refund Status (SPARK-336)",
       "item": [
         {
           "name": "01 - Read Reservation Refund Status (200 OK)",

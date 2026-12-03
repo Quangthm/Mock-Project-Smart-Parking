@@ -55,6 +55,7 @@ public static class PersistenceDependencyInjection
 
         services.AddScoped<Application.Reservations.IReviewedTariffRepository, ReviewedTariffRepository>();
         services.AddScoped<IParkingTariffPort, TariffPersistenceAdapter>();
+        services.AddScoped<ISiteTariffRepository, SiteTariffRepository>();
         services.AddScoped<Application.IDiscoveryPriceSource, DiscoveryPriceSource>();
         services.AddScoped<IPaymentOrderRepository, PaymentOrderRepository>();
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();

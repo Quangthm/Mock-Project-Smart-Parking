@@ -91,7 +91,8 @@ internal sealed class UserServiceDatabaseFixture : IAsyncDisposable
                 ["Jwt:PrivateKeyPem"] = signingKey.ExportRSAPrivateKeyPem(),
                 ["Workflow:KeyDirectory"] = null,
                 ["SeedDemoUser"] = "false",
-                ["DevelopmentAdmin:Email"] = null
+                ["DevelopmentAdmin:Email"] = null,
+                ["Turnstile:Enabled"] = "false"
             });
             configureConfiguration?.Invoke(builder);
         }, builder =>

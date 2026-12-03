@@ -78,7 +78,11 @@ public sealed class ResourceAvailabilityHttpTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.SendRaw(body, host.Token(), "/internal/discovery/other")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.PostAsync("/internal/pass-plans/validate-and-freeze", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync($"/api/v1/lots/{Site}/pass-plans")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"/ws/parking-lots/{Site}/layout/negotiate?negotiateVersion=1", null)).StatusCode);
+        // This host has no consumer JWT configuration; the existing hub must fail closed.
+        using var negotiation = await host.Client.PostAsync($"/ws/parking-lots/{Site}/layout/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, negotiation.StatusCode);
+        var negotiationError = await negotiation.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal("AUTHENTICATION_KEYS_UNAVAILABLE", (string?)negotiationError!["code"]);
         Assert.Equal(0, host.Calls);
     }
 

@@ -15,7 +15,7 @@ public sealed class AccountAuthorizationService(ICurrentAccessService current, I
     {
         logger.LogInformation("Authorization denied for account {AccountId}; decision {Decision}; resource {ResourceId}.",
             actor.Account.Id, decision, resourceId);
-        return new("FORBIDDEN", "Current role, permission and resource access are required.", 403);
+        return new("FORBIDDEN", "Current role and resource access are required.", 403);
     }
 
     private async Task<CurrentAccessContext> RequireRoleAsync(Guid? userId, string role, bool lockRows, CancellationToken ct)
@@ -28,39 +28,28 @@ public sealed class AccountAuthorizationService(ICurrentAccessService current, I
 
     private static bool Eligible(AccountMembership membership, CurrentAccessContext actor) =>
         membership.UserId == actor.User.Id && membership.Status == "ACTIVE" && membership.DeletedAt is null
+        && membership.AdminDisabledAt is null
         && AccessRoles.Map(membership.RoleCode) == actor.Role;
-
-    private static bool HasOwnerPermission(AccountMembership membership, string permission) =>
-        membership.Permissions is null ? permission != "BACKUP_MARK" : membership.Permissions.Contains(permission, StringComparer.Ordinal);
 
     public Task<CurrentAccessContext> RequireAdminAsync(Guid userId, bool lockRows, CancellationToken ct) =>
         RequireRoleAsync(userId, "admin", lockRows, ct);
 
-    public async Task<CurrentAccessContext> RequireOwnerReviewAsync(Guid userId, bool lockRows, CancellationToken ct)
-    {
-        var actor = await RequireRoleAsync(userId, "admin", lockRows, ct);
-        // User management historically requires the Admin role. Owner review additionally
-        // requires ACCOUNT_ADMIN; keep that distinction until its baseline is explicitly changed.
-        if (actor.Account.Permissions is { } permissions
-            && !permissions.Contains("ACCOUNT_ADMIN", StringComparer.Ordinal))
-            throw Denied(actor, "ACCOUNT_ADMIN");
-        return actor;
-    }
+    public Task<CurrentAccessContext> RequireOwnerReviewAsync(Guid userId, bool lockRows, CancellationToken ct) =>
+        RequireAdminAsync(userId, lockRows, ct);
 
-    private async Task<IdentityScope> OwnerAsync(Guid? userId, string permission, bool lockRows, CancellationToken ct)
+    private async Task<IdentityScope> OwnerAsync(Guid? userId, bool lockRows, CancellationToken ct)
     {
         var actor = await RequireRoleAsync(userId, "owner", lockRows, ct);
         var memberships = await scopes.LoadAsync(actor.User.Id!.Value, lockRows, ct);
         var tenants = memberships.Where(m => Eligible(m, actor) && m.RoleCode == "BUSINESS_OWNER"
-                && m.SiteId is null && m.TenantId is not null
-                && HasOwnerPermission(m, permission))
+                && m.SiteId is null && m.TenantId is not null)
             .Select(m => m.TenantId!.Value).Distinct().ToArray();
-        if (tenants.Length == 0) throw Denied(actor, permission);
+        if (tenants.Length == 0) throw Denied(actor, "OWNER_MEMBERSHIP");
         return new(actor.User.Id.Value, tenants);
     }
 
     public Task<IdentityScope> RequireOwnerManagementAsync(Guid userId, bool lockRows, CancellationToken ct) =>
-        OwnerAsync(userId, "OPERATOR_MANAGE", lockRows, ct);
+        OwnerAsync(userId, lockRows, ct);
 
     public async Task<IReadOnlyList<DirectorySite>> RequireManagedSitesAsync(Guid userId, Guid[] siteIds, CancellationToken ct)
     {
@@ -74,17 +63,7 @@ public sealed class AccountAuthorizationService(ICurrentAccessService current, I
         return sites;
     }
 
-    public Task<IdentityScope> OwnerScopeAsync(OwnerScopeAction action, CancellationToken ct)
-    {
-        var permission = action switch
-        {
-            OwnerScopeAction.ParkingManage => "PARKING_MANAGE",
-            OwnerScopeAction.BackupConfigure => "BACKUP_CONFIGURE",
-            OwnerScopeAction.BackupMark => "BACKUP_MARK",
-            _ => throw new AuthException("VALIDATION_FAILED", "Unsupported owner-scope permission.", 400)
-        };
-        return OwnerAsync(null, permission, false, ct);
-    }
+    public Task<IdentityScope> OwnerScopeAsync(CancellationToken ct) => OwnerAsync(null, false, ct);
 
     public async Task<IReadOnlyList<OperatorAssignment>> OperatorAssignmentsAsync(Guid userId, CancellationToken ct)
     {
@@ -96,27 +75,19 @@ public sealed class AccountAuthorizationService(ICurrentAccessService current, I
     {
         var memberships = await scopes.LoadAsync(actor.User.Id!.Value, false, ct);
         var assigned = memberships.Where(m => Eligible(m, actor) && m.RoleCode == "SITE_OPERATOR"
-            && m.TenantId is not null && m.SiteId is not null
-            && m.OperatorPermissions is not null).ToArray();
+            && m.TenantId is not null && m.SiteId is not null && m.HasOperatorGrant).ToArray();
         if (assigned.Length == 0) return [];
         var active = await parking.ActiveSitesAsync(assigned.Select(m => m.SiteId!.Value).Distinct().ToArray(),
             assigned.Select(m => m.TenantId!.Value).Distinct().ToArray(), ct);
         return assigned.Where(m => active.Any(s => s.Id == m.SiteId && s.TenantId == m.TenantId))
-            .Select(m => new OperatorAssignment(m.SiteId!.Value, m.TenantId!.Value, m.OperatorPermissions!)).ToArray();
+            .Select(m => new OperatorAssignment(m.SiteId!.Value, m.TenantId!.Value)).ToArray();
     }
 
-    public async Task<IdentityScope> OperatorScopeAsync(Guid siteId, OperatorScopeAction action, CancellationToken ct)
+    public async Task<IdentityScope> OperatorScopeAsync(Guid siteId, CancellationToken ct)
     {
         var actor = await RequireRoleAsync(null, "operator", false, ct);
-        var permission = action switch
-        {
-            OperatorScopeAction.AssignedSite => null,
-            OperatorScopeAction.SlotOverride => "SLOT_OVERRIDE",
-            _ => throw Denied(actor, "UNSUPPORTED_OPERATOR_PERMISSION", siteId)
-        };
-        var assignment = (await AssignmentsAsync(actor, ct)).SingleOrDefault(a => a.SiteId == siteId
-            && (permission is null || a.Permissions.Contains(permission, StringComparer.Ordinal)));
-        if (assignment is null) throw Denied(actor, permission ?? "SITE_ASSIGNMENT", siteId);
+        var assignment = (await AssignmentsAsync(actor, ct)).SingleOrDefault(a => a.SiteId == siteId);
+        if (assignment is null) throw Denied(actor, "SITE_ASSIGNMENT", siteId);
         return new(actor.User.Id!.Value, [assignment.TenantId]);
     }
 

@@ -38,11 +38,52 @@ public class UserRepository
     public async Task<User?> GetByEmailForLoginAsync(string email, CancellationToken cancellationToken)
     {
         // The caller holds a transaction; row locking serializes failures across API instances.
+        // Lock the users row first, then materialize fresh accounts only after that lock is held.
         var user = await this.dbSet
             .FromSqlInterpolated($"SELECT * FROM users WHERE (lower(email) = lower({email}) OR phone = {email}) AND deleted_at IS NULL FOR UPDATE")
-            .Include(u => u.Accounts).ThenInclude(a => a.Role)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (user is not null) await this.dbContext.Entry(user).ReloadAsync(cancellationToken);
+            .SingleOrDefaultAsync(cancellationToken);
+        if (user is null) return null;
+
+        // Discard any pre-lock values tracked earlier in this context before reading accounts.
+        await this.dbContext.Entry(user).ReloadAsync(cancellationToken);
+
+        // Keep the users -> accounts lock order shared with Administrator mutations.
+        await this.dbContext.Accounts
+            .FromSqlInterpolated($"SELECT * FROM accounts WHERE user_id = {user.Id} ORDER BY id FOR SHARE")
+            .LoadAsync(cancellationToken);
+
+        // A previously tracked Account is not refreshed by FromSql; reload so admin restrictions are current.
+        foreach (var entry in this.dbContext.ChangeTracker.Entries<Account>()
+                     .Where(e => e.Entity.UserId == user.Id).ToList())
+            await entry.ReloadAsync(cancellationToken);
+
+        await this.dbContext.Entry(user).Collection(u => u.Accounts).LoadAsync(cancellationToken);
+        return user;
+    }
+
+    public async Task<User?> LockUserAndAccountsForRefreshAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName != "Npgsql.EntityFrameworkCore.PostgreSQL")
+            return await GetByIdWithRolesAsync(userId, cancellationToken);
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Refresh locks require the use case transaction.");
+        await dbContext.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'", cancellationToken);
+
+        // Lock only the users row; accounts are read after the user lock in the shared lock order.
+        var user = await dbSet
+            .FromSqlInterpolated($"SELECT * FROM users WHERE id = {userId} AND deleted_at IS NULL FOR SHARE")
+            .SingleOrDefaultAsync(cancellationToken);
+        if (user is null) return null;
+
+        await dbContext.Entry(user).ReloadAsync(cancellationToken);
+        await dbContext.Accounts
+            .FromSqlInterpolated($"SELECT * FROM accounts WHERE user_id = {userId} ORDER BY id FOR SHARE")
+            .LoadAsync(cancellationToken);
+        foreach (var entry in dbContext.ChangeTracker.Entries<Account>()
+                     .Where(e => e.Entity.UserId == userId).ToList())
+            await entry.ReloadAsync(cancellationToken);
+
+        await dbContext.Entry(user).Collection(u => u.Accounts).LoadAsync(cancellationToken);
         return user;
     }
 

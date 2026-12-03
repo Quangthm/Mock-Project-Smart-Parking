@@ -24,6 +24,7 @@ namespace UserService.Persistence
         public DbSet<MfaCredential> MfaCredentials { get; set; } = null!;
         public DbSet<MfaRecoveryCode> MfaRecoveryCodes { get; set; } = null!;
         public DbSet<RegisteredVehicle> RegisteredVehicles { get; set; } = null!;
+        public DbSet<UserAccessAuditEvent> UserAccessAuditEvents { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -81,7 +82,6 @@ namespace UserService.Persistence
                 entity.Property(e => e.AccountId).HasColumnName("account_id");
                 entity.Property(e => e.CreatedBy).HasColumnName("created_by");
                 entity.Property(e => e.CreatedAt).HasColumnName("created_at");
-                entity.Property(e => e.Permissions).HasColumnName("permissions").HasColumnType("text[]");
                 entity.HasOne(e => e.Account).WithOne().HasForeignKey<OperatorGrant>(e => e.AccountId);
                 entity.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedBy).OnDelete(DeleteBehavior.Restrict);
             });
@@ -151,6 +151,10 @@ namespace UserService.Persistence
                     value => Enum.Parse<SmartParking.UserService.Domain.Enum.UserStatus>(value.Replace("_", ""), true));
                 entity.Property(e => e.FailedLoginAttempts).HasColumnName("failed_login_attempts");
                 entity.Property(e => e.LockedUntil).HasColumnName("locked_until");
+                entity.Property(e => e.AdminLockedAt).HasColumnName("admin_locked_at");
+                entity.Property(e => e.AdminLockedReason).HasColumnName("admin_locked_reason").HasMaxLength(500);
+                entity.Property(e => e.AdminDisabledAt).HasColumnName("admin_disabled_at");
+                entity.Property(e => e.AdminDisabledReason).HasColumnName("admin_disabled_reason").HasMaxLength(500);
                 
                 entity.Property(e => e.CreatedOn).HasColumnName("created_at");
                 entity.Property(e => e.ModifiedOn).HasColumnName("updated_at");
@@ -173,12 +177,13 @@ namespace UserService.Persistence
                 entity.HasIndex(e => e.RoleCode).HasDatabaseName("idx_accounts_role_code");
                 entity.Property(e => e.SiteId).HasColumnName("site_id");
                 entity.Property(e => e.Status).HasColumnName("status");
-                entity.Property(e => e.Permissions).HasColumnName("permissions").HasColumnType("text[]");
+                entity.Property(e => e.AdminDisabledAt).HasColumnName("admin_disabled_at");
+                entity.Property(e => e.AdminDisabledReason).HasColumnName("admin_disabled_reason").HasMaxLength(500);
                 
                 entity.Property(e => e.CreatedOn).HasColumnName("created_at");
+                entity.Property(e => e.ModifiedOn).HasColumnName("updated_at");
                 entity.Property(e => e.DeletedOn).HasColumnName("deleted_at");
                 
-                entity.Ignore(e => e.ModifiedOn);
                 entity.Ignore(e => e.IsDeleted);
                 entity.Ignore(e => e.CreatedBy);
                 entity.Ignore(e => e.ModifiedBy);
@@ -190,6 +195,31 @@ namespace UserService.Persistence
                     .WithMany(r => r.Accounts)
                     .HasForeignKey(e => e.RoleCode)
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<UserAccessAuditEvent>(entity =>
+            {
+                entity.ToTable("user_access_audit_events");
+                entity.HasKey(e => e.EventId);
+                entity.Property(e => e.EventId).HasColumnName("event_id");
+                entity.Property(e => e.ActorUserId).HasColumnName("actor_user_id");
+                entity.Property(e => e.ActorRole).HasColumnName("actor_role").HasMaxLength(50).IsRequired();
+                entity.Property(e => e.TargetUserId).HasColumnName("target_user_id");
+                entity.Property(e => e.TargetAccountId).HasColumnName("target_account_id");
+                entity.Property(e => e.Scope).HasColumnName("scope").HasMaxLength(20).IsRequired();
+                entity.Property(e => e.Action).HasColumnName("action").HasMaxLength(30).IsRequired();
+                entity.Property(e => e.PriorStateJson).HasColumnName("prior_state").HasColumnType("jsonb").IsRequired();
+                entity.Property(e => e.ResultingStateJson).HasColumnName("resulting_state").HasColumnType("jsonb").IsRequired();
+                entity.Property(e => e.Reason).HasColumnName("reason").HasMaxLength(500).IsRequired();
+                entity.Property(e => e.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(128);
+                entity.Property(e => e.RequestFingerprint).HasColumnName("request_fingerprint").HasMaxLength(128);
+                entity.Property(e => e.CorrelationId).HasColumnName("correlation_id").HasMaxLength(128);
+                entity.Property(e => e.RevokedSessionCount).HasColumnName("revoked_session_count");
+                entity.Property(e => e.OccurredAt).HasColumnName("occurred_at");
+                entity.HasIndex(e => new { e.ActorUserId, e.IdempotencyKey })
+                    .IsUnique()
+                    .HasFilter("idempotency_key IS NOT NULL")
+                    .HasDatabaseName("uq_user_access_audit_idempotency");
             });
 
             modelBuilder.Entity<Role>(entity =>
@@ -213,7 +243,7 @@ namespace UserService.Persistence
                 entity.Property(e => e.AccessTokenId).HasColumnName("access_token_id");
                 entity.Property(e => e.TokenHash).HasColumnName("token_hash").HasMaxLength(255);
                 entity.Property(e => e.AccessExpiresAt).HasColumnName("access_expires_at");
-                entity.Property(e => e.LastRefreshedAt).HasColumnName("last_refreshed_at");
+                entity.Property(e => e.LastRefreshedAt).HasColumnName("last_refreshed_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
                 entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
                 entity.Property(e => e.IsRevoked).HasColumnName("is_revoked");
                 entity.Property(e => e.CreatedAt).HasColumnName("created_at");

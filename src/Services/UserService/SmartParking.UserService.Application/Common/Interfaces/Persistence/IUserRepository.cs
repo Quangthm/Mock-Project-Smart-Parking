@@ -22,5 +22,9 @@ namespace UserService.Application.Common.Interfaces.Persistence
             Guid userId,
             CancellationToken cancellationToken);
 
+        Task<SmartParking.UserService.Domain.Entities.User?> LockUserAndAccountsForRefreshAsync(
+            Guid userId,
+            CancellationToken cancellationToken);
+
     }
 }

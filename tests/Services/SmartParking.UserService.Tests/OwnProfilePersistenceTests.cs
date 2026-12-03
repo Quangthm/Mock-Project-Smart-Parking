@@ -68,7 +68,6 @@ public sealed class OwnProfilePersistenceTests
             Assert.All(user.Accounts, account =>
             {
                 Assert.Equal("ACTIVE", account.Status);
-                Assert.Empty(account.Permissions!);
                 Assert.Equal("DRIVER", account.RoleCode);
             });
             Assert.Equal(2, await db.AuthSessions.CountAsync(s => !s.IsRevoked && s.AccountId != null));
@@ -148,7 +147,7 @@ public sealed class OwnProfilePersistenceTests
             CreatedOn = clock.Now, ModifiedOn = clock.Now,
             Accounts = new[] { accountId, otherAccountId }.Select(id => new Account
             {
-                Id = id, UserId = userId, Status = "ACTIVE", Permissions = [],
+                Id = id, UserId = userId, Status = "ACTIVE",
                 RoleCode = "DRIVER"
             }).ToArray()
         });
