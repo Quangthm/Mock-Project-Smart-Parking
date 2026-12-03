@@ -52,9 +52,7 @@ export function OperatorBackupPanel() {
       .assignments()
       .then((values) => {
         if (active)
-          setSites(
-            values.filter((v) => v.permissions.includes("SLOT_OVERRIDE")),
-          )
+          setSites(values)
       })
       .catch((e) => {
         if (active)
@@ -75,7 +73,6 @@ export function OperatorBackupPanel() {
     if (assignment) {
       registerOperatorSiteMeta(site, {
         tenantId: assignment.tenantId,
-        permissions: assignment.permissions,
       })
     }
     const unsubscribe = subscribeOperatorLayout(site, (snapshot) => {

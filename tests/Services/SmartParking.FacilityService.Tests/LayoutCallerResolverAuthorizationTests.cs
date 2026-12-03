@@ -242,7 +242,7 @@ public sealed class LayoutCallerResolverAuthorizationTests
     }
 
     [Fact]
-    public async Task MutationWriteAuthorization_StillUsesSlotOperatorAuthorizerAndSlotScope()
+    public async Task MutationWriteAuthorization_UsesSlotOperatorAuthorizerAndCurrentSiteScope()
     {
         var requestedPath = string.Empty;
         var handler = new RecordingHttpHandler(req =>
@@ -253,12 +253,12 @@ public sealed class LayoutCallerResolverAuthorizationTests
 
         var slotClient = new SlotOperatorClient(
             new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5035/") },
-            ContextAccessor("Bearer slot-override-jwt"));
+            ContextAccessor("Bearer assigned-operator-jwt"));
 
         var scope = await slotClient.ScopeAsync(SiteId, CancellationToken.None);
         Assert.Equal(UserId, scope.UserId);
         Assert.Equal(TenantId, scope.TenantId);
-        Assert.Equal($"/api/operators/slot-scope?siteId={SiteId}", requestedPath);
+        Assert.Equal($"/api/operators/site-scope?siteId={SiteId}", requestedPath);
 
         Assert.Contains(
             typeof(MarkOperationalBackupCommandHandler).GetConstructors().Single().GetParameters(),

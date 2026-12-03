@@ -22,7 +22,6 @@ import type { Booking, User } from "./types"
 
 export interface OperatorSiteMeta {
   tenantId: string
-  permissions: string[]
   modelUrl?: string
   modelFileName?: string
 }
@@ -79,7 +78,6 @@ function readMeta(siteId: string): OperatorSiteMeta {
   const generation = currentGeneration()
   return siteAssignmentMeta.get(metaKey(generation, siteId)) ?? {
     tenantId: "",
-    permissions: [],
   }
 }
 
@@ -89,9 +87,8 @@ async function fetchOperatorLayoutResource(siteId: string): Promise<OperatorSite
   const loaded = await readAssignedOperatorSite({
     siteId,
     tenantId: meta.tenantId,
-    permissions: meta.permissions,
   })
-  const latestMeta = epochAtStart === cacheEpoch ? readMeta(siteId) : { tenantId: "", permissions: [] }
+  const latestMeta = epochAtStart === cacheEpoch ? readMeta(siteId) : { tenantId: "" }
   const preservedModelUrl = latestMeta.modelUrl ?? loaded.modelUrl
   const preservedModelFileName = latestMeta.modelFileName ?? loaded.modelFileName
   if (epochAtStart === cacheEpoch && preservedModelUrl && !latestMeta.modelUrl) {
@@ -142,7 +139,6 @@ export function registerOperatorSiteMeta(
   const existing = siteAssignmentMeta.get(key)
   siteAssignmentMeta.set(key, {
     tenantId: meta.tenantId ?? existing?.tenantId ?? "",
-    permissions: meta.permissions ?? existing?.permissions ?? [],
     modelUrl: meta.modelUrl ?? existing?.modelUrl,
     modelFileName: meta.modelFileName ?? existing?.modelFileName,
   })
@@ -322,7 +318,6 @@ export async function loadAssignedOperatorSitesCoordinated(
     for (const site of sites) {
       registerOperatorSiteMeta(site.id, {
         tenantId: site.tenantId,
-        permissions: site.assignmentPermissions ?? [],
         modelUrl: site.modelUrl,
         modelFileName: site.modelFileName,
       })
@@ -341,7 +336,6 @@ export async function loadAssignedOperatorSitesCoordinated(
       const savedModelUrl = await loadOwnerModelUrl(assignment.siteId).catch(() => null)
       registerOperatorSiteMeta(assignment.siteId, {
         tenantId: assignment.tenantId,
-        permissions: assignment.permissions,
         modelUrl: savedModelUrl ?? undefined,
       })
       const snapshot = await reconcileOperatorLayout(assignment.siteId, "initial", { force: options.force === true })

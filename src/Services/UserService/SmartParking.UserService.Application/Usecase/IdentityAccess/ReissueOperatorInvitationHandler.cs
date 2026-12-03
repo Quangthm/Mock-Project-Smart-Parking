@@ -1,4 +1,3 @@
-using FluentValidation;
 using MediatR;
 using SmartParking.UserService.Domain.Entities;
 using UserService.Application.Common.Interfaces.Persistence;
@@ -8,15 +7,6 @@ using UserService.Application.DTOs;
 
 namespace UserService.Application.Usecase.IdentityAccess;
 
-public sealed record ReissueOperatorInvitationCommand(Guid Actor, Guid OperatorId) : IRequest<ChallengeResult>;
-public sealed class ReissueOperatorInvitationValidator : AbstractValidator<ReissueOperatorInvitationCommand>
-{
-    public ReissueOperatorInvitationValidator()
-    {
-        RuleFor(request => request.Actor).NotEmpty();
-        RuleFor(request => request.OperatorId).NotEmpty();
-    }
-}
 public sealed class ReissueOperatorInvitationHandler(IIdentityAccessRepository repository, IUnitOfWork unitOfWork,
     IOperatorInvitationFactory invitationFactory, TimeProvider clock)
     : IRequestHandler<ReissueOperatorInvitationCommand, ChallengeResult>
@@ -24,7 +14,7 @@ public sealed class ReissueOperatorInvitationHandler(IIdentityAccessRepository r
     public async Task<ChallengeResult> Handle(ReissueOperatorInvitationCommand request, CancellationToken cancellationToken)
     {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var tenantIds = await repository.OwnerTenantsAsync(request.Actor, "OPERATOR_MANAGE", cancellationToken);
+        var tenantIds = await repository.OwnerTenantsAsync(request.Actor, cancellationToken);
         var user = await repository.GetOperatorForUpdateAsync(request.OperatorId, cancellationToken);
         var grants = await repository.GetOperatorGrantsAsync(request.OperatorId, cancellationToken);
         if (user is null || !OperatorActivation.CanReissueInvitation(user, grants, request.Actor, tenantIds))

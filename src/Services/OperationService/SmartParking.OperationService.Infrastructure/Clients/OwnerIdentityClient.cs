@@ -10,7 +10,7 @@ namespace SmartParking.OperationService.Infrastructure.Clients;
 
 public sealed class OwnerIdentityClient(HttpClient client, IHttpContextAccessor context) : IOwnerIdentityClient
 {
-    public async Task<OwnerIdentityScope> GetOwnerScopeAsync(string permission = "PARKING_MANAGE", CancellationToken ct = default)
+    public async Task<OwnerIdentityScope> GetOwnerScopeAsync(CancellationToken ct = default)
     {
         var bearer = context.HttpContext?.Request.Headers.Authorization.ToString();
         if (string.IsNullOrWhiteSpace(bearer))
@@ -21,14 +21,14 @@ public sealed class OwnerIdentityClient(HttpClient client, IHttpContextAccessor 
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"api/auth/owner-scope?permission={Uri.EscapeDataString(permission)}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "api/auth/owner-scope");
             request.Headers.TryAddWithoutValidation("Authorization", bearer);
 
             using var response = await client.SendAsync(request, ct);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new ReservationGateException(401, "UNAUTHORIZED", "Session is invalid or revoked.");
             if (response.StatusCode == HttpStatusCode.Forbidden)
-                throw new CrossLotAccessException("You do not have parking management permissions.");
+                throw new CrossLotAccessException("You do not have Owner authority for this facility.");
             if (!response.IsSuccessStatusCode)
                 throw new ReservationGateException(503, "IDENTITY_UNAVAILABLE", "Owner authority service is unavailable.");
 

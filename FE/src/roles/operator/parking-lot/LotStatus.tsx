@@ -683,8 +683,7 @@ export function LotStatus({
             <button type="button" className={slotOperations === "maintenance" ? "btn-primary" : "btn-outline"} aria-pressed={slotOperations === "maintenance"} onClick={() => setSlotOperations("maintenance")}>Maintenance</button>
           </div>
           <div hidden={slotOperations !== "backup"}>
-            <SlotManagement key={site.id} siteId={site.id} siteName={site.name} slots={allSlots} slotView={slotView}
-              hasOverridePermission={site.assignmentPermissions?.some(permission => permission === "SLOT_OVERRIDE" || permission === "ADMIN") ?? false} />
+            <SlotManagement key={site.id} siteId={site.id} siteName={site.name} slots={allSlots} slotView={slotView} />
           </div>
           {slotOperations === "maintenance" && <section className="grid gap-3" aria-label="Slots under maintenance">
             <p className="text-sm text-[var(--muted)]">Review bays reported under maintenance. The parking owner manages maintenance schedules.</p>

@@ -41,7 +41,6 @@ public sealed class DomainEntitiesAndUseCasesTests
             TenantId = tenantId,
             SiteId = siteId,
             Status = "ACTIVE",
-            Permissions = ["PARKING:READ", "PARKING:WRITE"],
             User = user,
             CreatedOn = now,
             ModifiedOn = now
@@ -58,7 +57,6 @@ public sealed class DomainEntitiesAndUseCasesTests
         Assert.Equal(tenantId, account.TenantId);
         Assert.Equal(siteId, account.SiteId);
         Assert.Equal("ACTIVE", account.Status);
-        Assert.Equal(2, account.Permissions!.Length);
     }
 
     [Fact]
@@ -72,13 +70,11 @@ public sealed class DomainEntitiesAndUseCasesTests
         {
             AccountId = accountId,
             CreatedBy = userId,
-            CreatedAt = now,
-            Permissions = ["OPERATOR:GATE"]
+            CreatedAt = now
         };
 
         Assert.Equal(accountId, grant.AccountId);
         Assert.Equal(userId, grant.CreatedBy);
-        Assert.Contains("OPERATOR:GATE", grant.Permissions);
 
         var app = new OwnerApplication
         {

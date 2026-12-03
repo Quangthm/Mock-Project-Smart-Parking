@@ -266,7 +266,7 @@ public sealed class MaintenanceEnforcementFlowTests
 
     private sealed class StubScopeResolver : IOwnerScopeResolver
     {
-        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct, string permission = "PARKING_MANAGE") =>
+        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct) =>
             Task.FromResult(Owner);
     }
 

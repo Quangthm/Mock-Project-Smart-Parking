@@ -255,6 +255,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let revoked = false
     const messages: Record<AccessRevokedReason, string> = {
       USER_LOCKED: "Your account has been locked. Please contact support or an administrator if you believe this is incorrect.",
+      USER_DISABLED: "Your account has been disabled by an administrator. Please contact support.",
       ACCOUNT_DISABLED: "This account is no longer available. Please sign in again or contact support.",
       SESSION_REVOKED: "Your session is no longer valid. Please sign in again.",
     }

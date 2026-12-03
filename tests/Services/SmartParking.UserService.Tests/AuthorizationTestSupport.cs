@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -43,7 +42,7 @@ internal static class TestAuthorization
         public Task<IReadOnlyList<AccountMembership>> LoadAsync(Guid userId, bool lockRows, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<AccountMembership>>(fixture.User.Accounts.Where(a => a.UserId == userId)
                 .Select(a => new AccountMembership(a.Id!.Value, a.UserId, a.RoleCode, a.Status, a.DeletedOn,
-                    a.TenantId, a.SiteId, a.Permissions, null)).ToArray());
+                    a.TenantId, a.SiteId, false, null)).ToArray());
     }
 
     public static IAccountAuthorizationService Anonymous(AppDbContext db, TimeProvider clock) =>
@@ -75,11 +74,4 @@ internal static class TestAuthorization
         ICurrentActor actor, IParkingDirectory parking) => new AccountAuthorizationService(
             TestAccess.Service(new CurrentAccessStore(db), actor, clock), new AuthorizationScopeStore(db),
             parking, NullLogger<AccountAuthorizationService>.Instance);
-}
-
-public class UnsupportedFeature : DispatchProxy
-{
-    public static T Create<T>() where T : class => Create<T, UnsupportedFeature>();
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-        throw new NotSupportedException($"Configure the {targetMethod?.DeclaringType?.Name} fixture before using this feature.");
 }

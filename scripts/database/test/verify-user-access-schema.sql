@@ -24,7 +24,31 @@ BEGIN
             ('accounts', 'user_id', 'uuid', true, ''),
             ('accounts', 'role_code', 'character varying(50)', true, ''),
             ('accounts', 'status', 'character varying(50)', true, ''),
+            ('accounts', 'admin_disabled_at', 'timestamp with time zone', false, ''),
+            ('accounts', 'admin_disabled_reason', 'character varying(500)', false, ''),
             ('users', 'access_version', 'bigint', true, ''),
+            ('users', 'admin_locked_at', 'timestamp with time zone', false, ''),
+            ('users', 'admin_locked_reason', 'character varying(500)', false, ''),
+            ('users', 'admin_disabled_at', 'timestamp with time zone', false, ''),
+            ('users', 'admin_disabled_reason', 'character varying(500)', false, ''),
+            ('operator_grants', 'account_id', 'uuid', true, ''),
+            ('operator_grants', 'created_by', 'uuid', true, ''),
+            ('operator_grants', 'created_at', 'timestamp with time zone', true, ''),
+            ('user_access_audit_events', 'event_id', 'uuid', true, ''),
+            ('user_access_audit_events', 'actor_user_id', 'uuid', true, ''),
+            ('user_access_audit_events', 'actor_role', 'character varying(50)', true, ''),
+            ('user_access_audit_events', 'target_user_id', 'uuid', true, ''),
+            ('user_access_audit_events', 'target_account_id', 'uuid', false, ''),
+            ('user_access_audit_events', 'scope', 'character varying(20)', true, ''),
+            ('user_access_audit_events', 'action', 'character varying(30)', true, ''),
+            ('user_access_audit_events', 'prior_state', 'jsonb', true, ''),
+            ('user_access_audit_events', 'resulting_state', 'jsonb', true, ''),
+            ('user_access_audit_events', 'reason', 'character varying(500)', true, ''),
+            ('user_access_audit_events', 'idempotency_key', 'character varying(128)', false, ''),
+            ('user_access_audit_events', 'request_fingerprint', 'character varying(128)', false, ''),
+            ('user_access_audit_events', 'correlation_id', 'character varying(128)', false, ''),
+            ('user_access_audit_events', 'revoked_session_count', 'integer', true, ''),
+            ('user_access_audit_events', 'occurred_at', 'timestamp with time zone', true, ''),
             ('owner_applications', 'lot_setup', 'jsonb', false, ''),
             ('owner_applications', 'setup_token_hash', 'text', false, ''),
             ('owner_applications', 'setup_token_expires_at', 'timestamp with time zone', false, ''),
@@ -129,6 +153,29 @@ BEGIN
         failures := array_append(failures, 'accounts status constraint does not permit PENDING_VERIFICATION');
     END IF;
 
+    -- SPARK-237: granular permission arrays are removed, never shimmed.
+    IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('public.accounts') AND attname = 'permissions'
+          AND attnum > 0 AND NOT attisdropped
+    ) THEN
+        failures := array_append(failures, 'obsolete accounts.permissions column is still present');
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('public.operator_grants') AND attname = 'permissions'
+          AND attnum > 0 AND NOT attisdropped
+    ) THEN
+        failures := array_append(failures, 'obsolete operator_grants.permissions column is still present');
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint c
+        WHERE c.conrelid = to_regclass('public.operator_grants') AND c.contype = 'c'
+          AND (c.conname LIKE '%permissions%' OR pg_get_constraintdef(c.oid) ILIKE '%permissions%')
+    ) THEN
+        failures := array_append(failures, 'obsolete operator_grants permission CHECK constraint is still present');
+    END IF;
+
     -- Validate ownership and deletion semantics, not just constraint names.
     FOR expected IN
         SELECT * FROM (VALUES
@@ -138,6 +185,13 @@ BEGIN
             ('accounts', 'u', ARRAY['id','user_id'], NULL, NULL, NULL),
             ('accounts', 'f', ARRAY['user_id'], 'users', ARRAY['id'], 'c'),
             ('accounts', 'f', ARRAY['role_code'], 'roles', ARRAY['code'], 'r'),
+            ('operator_grants', 'p', ARRAY['account_id'], NULL, NULL, NULL),
+            ('operator_grants', 'f', ARRAY['account_id'], 'accounts', ARRAY['id'], 'c'),
+            ('operator_grants', 'f', ARRAY['created_by'], 'users', ARRAY['id'], 'r'),
+            ('user_access_audit_events', 'p', ARRAY['event_id'], NULL, NULL, NULL),
+            ('user_access_audit_events', 'f', ARRAY['actor_user_id'], 'users', ARRAY['id'], 'r'),
+            ('user_access_audit_events', 'f', ARRAY['target_user_id'], 'users', ARRAY['id'], 'r'),
+            ('user_access_audit_events', 'f', ARRAY['target_account_id','target_user_id'], 'accounts', ARRAY['id','user_id'], 'r'),
             ('user_refresh_tokens', 'p', ARRAY['id'], NULL, NULL, NULL),
             ('user_refresh_tokens', 'f', ARRAY['user_id'], 'users', ARRAY['id'], 'c'),
             ('user_refresh_tokens', 'f', ARRAY['account_id','user_id'], 'accounts', ARRAY['id','user_id'], 'r'),
@@ -177,10 +231,33 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- SPARK-237 administrative restriction pairing and audit scope/action guards.
+    FOR expected IN
+        SELECT * FROM (VALUES
+            ('users', 'chk_users_admin_lock_pair'),
+            ('users', 'chk_users_admin_disable_pair'),
+            ('accounts', 'chk_accounts_admin_disable_pair'),
+            ('user_access_audit_events', 'chk_user_access_audit_scope_target'),
+            ('user_access_audit_events', 'chk_user_access_audit_scope_action')
+        ) AS named_checks(table_name, constraint_name)
+    LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint c
+            WHERE c.conrelid = to_regclass(format('public.%I', expected.table_name))
+              AND c.conname = expected.constraint_name
+              AND c.contype = 'c' AND c.convalidated AND NOT c.condeferrable
+        ) THEN
+            failures := array_append(failures,
+                format('missing/incompatible CHECK constraint %I on %I', expected.constraint_name, expected.table_name));
+        END IF;
+    END LOOP;
+
     -- Token uniqueness is required for exact lookup/replay decisions.
     FOR expected IN
         SELECT * FROM (VALUES
             ('accounts', 'idx_accounts_role_code', ARRAY['role_code'], false),
+            ('operator_grants', 'idx_operator_grants_creator', ARRAY['created_by'], false),
+            ('user_access_audit_events', 'idx_user_access_audit_target_user', ARRAY['target_user_id','occurred_at'], false),
             ('user_refresh_tokens', 'IX_user_refresh_tokens_account_id_user_id', ARRAY['account_id','user_id'], false),
             ('user_refresh_tokens', NULL, ARRAY['token_hash'], true),
             ('user_refresh_tokens', NULL, ARRAY['access_token_id'], true),
@@ -207,6 +284,31 @@ BEGIN
         ) THEN
             failures := array_append(failures,
                 format('missing/incompatible index on %I(%s)', expected.table_name, array_to_string(expected.columns, ',')));
+        END IF;
+    END LOOP;
+
+    -- SPARK-237 partial indexes require a predicate; the generic index loop above
+    -- accepts non-partial indexes only, so verify these separately.
+    FOR expected IN
+        SELECT * FROM (VALUES
+            ('idx_user_access_audit_target_account', ARRAY['target_account_id','occurred_at'], false),
+            ('uq_user_access_audit_idempotency', ARRAY['actor_user_id','idempotency_key'], true)
+        ) AS partial_indexes(index_name, columns, unique_required)
+    LOOP
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_index i JOIN pg_class x ON x.oid = i.indexrelid
+            JOIN pg_am m ON m.oid = x.relam
+            WHERE i.indrelid = to_regclass('public.user_access_audit_events')
+              AND x.relname = expected.index_name
+              AND i.indisvalid AND i.indisready AND i.indisunique = expected.unique_required
+              AND NOT i.indnullsnotdistinct AND i.indpred IS NOT NULL AND i.indexprs IS NULL
+              AND i.indnatts = i.indnkeyatts AND m.amname = 'btree'
+              AND ARRAY(SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY k(num, position)
+                        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.num
+                        ORDER BY k.position) = expected.columns
+        ) THEN
+            failures := array_append(failures,
+                format('missing/incompatible partial index %I on user_access_audit_events', expected.index_name));
         END IF;
     END LOOP;
 

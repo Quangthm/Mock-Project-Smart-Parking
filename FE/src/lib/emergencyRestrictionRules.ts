@@ -175,14 +175,11 @@ function resolveLegacyUnitId(
 }
 
 /**
- * Restriction control requires the site-wide slot override privilege. When the assignment did not
- * carry a permission list the backend stays authoritative, so the controls are left enabled.
+ * The assigned site selects the controls; the backend enforces current Account and site scope.
+ * Operator assignments no longer carry delegable permission arrays.
  */
 export function canManageEmergencyRestrictions(lot: OperatorSite | null | undefined): boolean {
-  if (!lot) return false
-  const permissions = lot.assignmentPermissions
-  if (!Array.isArray(permissions)) return true
-  return permissions.includes("SLOT_OVERRIDE")
+  return Boolean(lot)
 }
 
 export function validateEmergencyRestrictionDraft(

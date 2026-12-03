@@ -29,7 +29,15 @@ CREATE TABLE IF NOT EXISTS users (
     status VARCHAR(50) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL', 'PENDING_VERIFICATION', 'REJECTED')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    -- SPARK-237 administrative restrictions. Independent of auth brute-force
+    -- locked_until/failed_login_attempts and of the onboarding lifecycle status.
+    admin_locked_at TIMESTAMPTZ,
+    admin_locked_reason VARCHAR(500),
+    admin_disabled_at TIMESTAMPTZ,
+    admin_disabled_reason VARCHAR(500),
+    CONSTRAINT chk_users_admin_lock_pair CHECK ((admin_locked_at IS NULL AND admin_locked_reason IS NULL) OR (admin_locked_at IS NOT NULL AND admin_locked_reason IS NOT NULL AND length(btrim(admin_locked_reason)) > 0)),
+    CONSTRAINT chk_users_admin_disable_pair CHECK ((admin_disabled_at IS NULL AND admin_disabled_reason IS NULL) OR (admin_disabled_at IS NOT NULL AND admin_disabled_reason IS NOT NULL AND length(btrim(admin_disabled_reason)) > 0))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_user_phone ON users (phone) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_user_email_normalized ON users (lower(email)) WHERE deleted_at IS NULL AND email IS NOT NULL;
@@ -80,12 +88,15 @@ CREATE TABLE IF NOT EXISTS accounts (
     -- Cross-domain Logical Reference to FacilityDb
     site_id UUID,
 
-    permissions TEXT[],
     status VARCHAR(50) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL', 'PENDING_VERIFICATION')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "AK_accounts_id_user_id" UNIQUE (id, user_id),
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    -- SPARK-237 per-Account administrative restriction, independent of status.
+    admin_disabled_at TIMESTAMPTZ,
+    admin_disabled_reason VARCHAR(500),
+    CONSTRAINT chk_accounts_admin_disable_pair CHECK ((admin_disabled_at IS NULL AND admin_disabled_reason IS NULL) OR (admin_disabled_at IS NOT NULL AND admin_disabled_reason IS NOT NULL AND length(btrim(admin_disabled_reason)) > 0))
 );
 
 
@@ -207,17 +218,43 @@ CREATE INDEX IF NOT EXISTS idx_owner_applications_tenant_id ON owner_application
 CREATE INDEX IF NOT EXISTS idx_owner_applications_terms_id ON owner_applications(terms_id);
 CREATE INDEX IF NOT EXISTS idx_owner_applications_status ON owner_applications(status);
 
--- 11. BẢNG PHÂN QUYỀN VẬN HÀNH BÃI (OPERATOR GRANTS - 7 PERMISSIONS)
+-- 11. BẢNG GÁN OPERATOR–SITE & CREATOR AUDIT (OPERATOR GRANTS)
+-- SPARK-237: granular permission arrays are retired. Operator authority comes from
+-- the fixed SITE_OPERATOR role plus an active site assignment (this row) owned by
+-- an active BUSINESS_OWNER tenant; this table is not a permission catalogue.
 CREATE TABLE IF NOT EXISTS operator_grants (
     account_id UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
     created_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    permissions TEXT[] NOT NULL,
-    CHECK (cardinality(permissions) BETWEEN 1 AND 7),
-    CHECK (array_position(permissions, NULL) IS NULL),
-    CHECK (permissions <@ ARRAY['DEVICE_MANAGE','DEVICE_STATUS_VIEW','CASH_COLLECT','APPEAL_REVIEW','SLOT_OVERRIDE','EMERGENCY_GATE_RELEASE','VIOLATION_REVIEW']::TEXT[])
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_operator_grants_creator ON operator_grants(created_by);
+
+-- 11b. SPARK-237 ORIGINATING ADMIN ACCESS AUDIT FACTS
+-- Written in the same database transaction as the restriction change and the
+-- MassTransit outbox row. This is an originating fact store, not a projection.
+CREATE TABLE IF NOT EXISTS user_access_audit_events (
+    event_id UUID PRIMARY KEY,
+    actor_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    actor_role VARCHAR(50) NOT NULL,
+    target_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    target_account_id UUID NULL,
+    scope VARCHAR(20) NOT NULL CHECK (scope IN ('USER', 'ACCOUNT')),
+    action VARCHAR(30) NOT NULL CHECK (action IN ('LOCK_USER', 'UNLOCK_USER', 'DISABLE_USER', 'RE_ENABLE_USER', 'DISABLE_ACCOUNT', 'RE_ENABLE_ACCOUNT')),
+    prior_state JSONB NOT NULL,
+    resulting_state JSONB NOT NULL,
+    reason VARCHAR(500) NOT NULL CHECK (length(btrim(reason)) > 0),
+    idempotency_key VARCHAR(128),
+    request_fingerprint VARCHAR(128),
+    correlation_id VARCHAR(128),
+    revoked_session_count INT NOT NULL DEFAULT 0 CHECK (revoked_session_count >= 0),
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_user_access_audit_target_account FOREIGN KEY (target_account_id, target_user_id) REFERENCES accounts(id, user_id) ON DELETE RESTRICT,
+    CONSTRAINT chk_user_access_audit_scope_target CHECK ((scope = 'USER' AND target_account_id IS NULL) OR (scope = 'ACCOUNT' AND target_account_id IS NOT NULL)),
+    CONSTRAINT chk_user_access_audit_scope_action CHECK ((scope = 'USER' AND action IN ('LOCK_USER', 'UNLOCK_USER', 'DISABLE_USER', 'RE_ENABLE_USER')) OR (scope = 'ACCOUNT' AND action IN ('DISABLE_ACCOUNT', 'RE_ENABLE_ACCOUNT')))
+);
+CREATE INDEX IF NOT EXISTS idx_user_access_audit_target_user ON user_access_audit_events (target_user_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_user_access_audit_target_account ON user_access_audit_events (target_account_id, occurred_at) WHERE target_account_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_user_access_audit_idempotency ON user_access_audit_events (actor_user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 -- 12. BẢNG XÁC THỰC THÁCH THỨC (AUTH CHALLENGES & MFA)
 CREATE TABLE IF NOT EXISTS auth_challenges (

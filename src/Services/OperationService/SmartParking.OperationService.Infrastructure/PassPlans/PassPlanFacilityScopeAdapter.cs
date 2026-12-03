@@ -32,7 +32,7 @@ public sealed class PassPlanFacilityScopeAdapter(
         OwnerIdentityScope scope;
         try
         {
-            scope = await identityClient.GetOwnerScopeAsync("PARKING_MANAGE", ct);
+            scope = await identityClient.GetOwnerScopeAsync(ct);
         }
         catch (ReservationGateException ex) when (ex.StatusCode == 401)
         {

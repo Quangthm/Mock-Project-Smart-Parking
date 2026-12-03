@@ -247,11 +247,11 @@ test('the legacy fallback drops synthesized ids but follows a synthesized id to 
 // P3.6B — canManageEmergencyRestrictions
 // ---------------------------------------------------------------------------
 
-test('canManageEmergencyRestrictions follows the SLOT_OVERRIDE permission', () => {
+test('canManageEmergencyRestrictions requires a selected site and leaves authorization to the backend', () => {
   assert.equal(rules.canManageEmergencyRestrictions(projectedSite()), true);
   assert.equal(
     rules.canManageEmergencyRestrictions(projectedSite({ assignmentPermissions: ['GATE_OPERATOR'] })),
-    false,
+    true,
   );
   // No permission list means the backend stays authoritative, so controls stay enabled.
   assert.equal(
