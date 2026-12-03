@@ -8,6 +8,7 @@ import { formatStatus } from "../../../lib/formatStatus"
 import { showUiToast } from "../../../lib/uiToast"
 import { formatTicketDecision, ticketPresentation } from "../../../lib/ticketPresentation"
 import { SiteAppealsReviewPanel } from "./SiteAppealsReviewPanel"
+import { ReportedIssuesPanel } from "./ReportedIssuesPanel"
 import "../../../booking-support.css"
 
 type SiteTicket = SupportTicket & Pick<GeneralSupportTicket, "ticketNumber"> & { serverStatus: GeneralSupportTicket["status"] }
@@ -52,6 +53,7 @@ function SiteTicketManagement({ siteId }: { siteId: string }) {
   const [loaded, setLoaded] = useState(false)
   const [loading, setLoading] = useState(true)
   const [showCases, setShowCases] = useState(false)
+  const [showReportedIssues, setShowReportedIssues] = useState(false)
   const [loadError, setLoadError] = useState("")
   const [busyTicketId, setBusyTicketId] = useState<string | null>(null)
 
@@ -235,6 +237,10 @@ function SiteTicketManagement({ siteId }: { siteId: string }) {
         <button type="button" className="btn-outline" disabled={!siteId || loading || busyTicketId !== null}
           onClick={() => { setLoading(true); setRefreshVersion(value => value + 1) }}>Refresh</button>
       } />
+      {siteId && <details className="card p-4" onToggle={event => setShowReportedIssues(event.currentTarget.open)}>
+        <summary className="cursor-pointer font-semibold">Driver incident reports</summary>
+        {showReportedIssues && <div className="mt-4"><ReportedIssuesPanel siteId={siteId} /></div>}
+      </details>}
       {siteId && <details className="card p-4" onToggle={event => setShowCases(event.currentTarget.open)}>
         <summary className="cursor-pointer font-semibold">Financial appeals</summary>
         {showCases && <div className="mt-4"><SiteAppealsReviewPanel siteId={siteId} showSupport={false} /></div>}

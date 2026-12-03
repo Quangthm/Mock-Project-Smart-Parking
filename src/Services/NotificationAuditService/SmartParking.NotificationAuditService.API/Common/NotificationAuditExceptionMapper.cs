@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using SmartParking.NotificationAuditService.Application.Common.Exceptions;
 using SmartParking.NotificationAuditService.Domain.Exceptions;
 
 namespace SmartParking.NotificationAuditService.API.Common;
@@ -74,6 +75,10 @@ public sealed class NotificationAuditExceptionMapper
             [typeof(NotificationConflictException)] = exception => new(NotificationErrorResponse.Error(
                 StatusCodes.Status409Conflict,
                 ((NotificationConflictException)exception).Code,
+                exception.Message)),
+            [typeof(NotificationDependencyUnavailableException)] = exception => new(NotificationErrorResponse.Error(
+                StatusCodes.Status503ServiceUnavailable,
+                ((NotificationDependencyUnavailableException)exception).Code,
                 exception.Message)),
             [typeof(NotificationForbiddenException)] = _ => new(NotificationErrorResponse.Error(
                 StatusCodes.Status403Forbidden,

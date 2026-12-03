@@ -8,6 +8,7 @@ import { reservationsApi, type OwnReservation } from "../../../lib/reservationsA
 import { supportTicketsApi, type GeneralSupportTicket } from "../../../lib/supportTicketsApi"
 import { formatStatus } from "../../../lib/formatStatus"
 import { FinancialAppeals } from "./FinancialAppeals"
+import { ReportedIssues } from "./ReportedIssues"
 import "../../../booking-support.css"
 
 const ticketDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" })
@@ -16,19 +17,26 @@ const bookingDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", time
 export function DriverSupport() {
   const { user } = useApp()
   const generation = useSyncExternalStore(subscribeAuthSession, getSessionGeneration)
-  return user?.role === "driver" ? <DriverSupportContent key={`${user.id}:${generation}`} generation={generation} /> : null
+  return user?.role === "driver"
+    ? <DriverSupportContent key={`${user.id}:${generation}`} generation={generation} reporterName={user.name} reporterPhone={user.phone ?? ""} />
+    : null
 }
 
-function DriverSupportContent({ generation }: { generation: number }) {
-  const [tab, setTab] = useState<"tickets" | "appeals">("tickets")
+function DriverSupportContent({ generation, reporterName, reporterPhone }: { generation: number; reporterName: string; reporterPhone: string }) {
+  const [tab, setTab] = useState<"tickets" | "reports" | "appeals">("tickets")
 
   return <div className="driver-support-page">
     <PageHeader title="Support & Tickets" description="Send an issue to the parking team and track their decision here." variant="compact" />
     <div className="mb-4 flex flex-wrap gap-2">
       <button type="button" className={tab === "tickets" ? "btn-primary" : "btn-outline"} aria-pressed={tab === "tickets"} onClick={() => setTab("tickets")}>Support tickets</button>
+      <button type="button" className={tab === "reports" ? "btn-primary" : "btn-outline"} aria-pressed={tab === "reports"} onClick={() => setTab("reports")}>Incident reports</button>
       <button type="button" className={tab === "appeals" ? "btn-primary" : "btn-outline"} aria-pressed={tab === "appeals"} onClick={() => setTab("appeals")}>Financial appeals</button>
     </div>
-    {tab === "tickets" ? <GeneralSupport generation={generation} /> : <FinancialAppeals generation={generation} />}
+    {tab === "tickets"
+      ? <GeneralSupport generation={generation} />
+      : tab === "reports"
+        ? <ReportedIssues generation={generation} reporterName={reporterName} reporterPhone={reporterPhone} />
+        : <FinancialAppeals generation={generation} />}
   </div>
 }
 

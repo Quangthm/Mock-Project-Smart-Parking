@@ -47,6 +47,15 @@ public class CurrentUserService : ICurrentUserService
         }
     }
 
+    public Guid? AccountId
+    {
+        get
+        {
+            var claim = _httpContextAccessor.HttpContext?.User.FindFirst("account_id")?.Value;
+            return Guid.TryParse(claim, out var accountId) ? accountId : null;
+        }
+    }
+
     public string? UserRole
     {
         get

@@ -108,3 +108,14 @@
 - `GET /api/v1/staff/support-tickets/{id:guid}`: Returns detailed ticket + messages within the caller's authorized staff scope.
 - `PATCH /api/v1/staff/support-tickets/{id:guid}/status`: Transitions `OPEN -> IN_PROGRESS -> WAITING_FOR_CUSTOMER -> RESOLVED -> CLOSED` (invalid transitions return `409 Conflict`).
 - `POST /api/v1/staff/support-tickets/{id:guid}/messages`: Staff reply message + in-app notification (`409 TICKET_CLOSED` if already closed).
+
+### 4.3 Driver Parking Issue Reports (`NotificationAuditService`)
+- Storage: `reported_issues` is owned by Notification & Audit; it is separate from threaded general-support tickets and Operations-owned site incidents.
+- `POST /api/v1/reported-issues` (`[Authorize(Roles = "DRIVER,driver,CUSTOMER")]`)
+  - Request: `{ "siteId": "uuid", "reporterName": "string", "reporterPhone": "string", "issueType": "LOST_VEHICLE_CARD | COMPLAINT | OTHER", "description": "string" }`.
+  - Creates an `OPEN` report; the Driver identity is taken from the authenticated account, not the request body.
+- `GET /api/v1/reported-issues`: Lists only the caller's reports that have not been hidden by that Driver.
+- `DELETE /api/v1/reported-issues/{id:guid}`: Soft-deletes from the Driver's history. The Operator/audit record remains available.
+- `GET /api/v1/staff/reported-issues?siteId={siteId:guid}` (`[Authorize(Policy = "SupportStaff")]`): Lists reports for the requested site only; Operators must have that site assigned. Platform Admin may inspect any site.
+- `PATCH /api/v1/staff/reported-issues/{id:guid}/resolve?siteId={siteId:guid}`: Resolves an open report in the authorized site and records `resolvedById`, an identity-verified `resolvedByName` snapshot, and `resolvedAt`. A second resolution returns `409 ISSUE_ALREADY_RESOLVED`; an unavailable staff identity lookup returns `503 STAFF_IDENTITY_UNAVAILABLE`.
+- Responses use the Notification & Audit `{ "success": true, "data": ... }` envelope. Report names and phone numbers are visible to the Driver who created the report and authorized site staff.

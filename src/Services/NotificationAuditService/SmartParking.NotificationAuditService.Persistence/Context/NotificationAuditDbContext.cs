@@ -14,6 +14,7 @@ public class NotificationAuditDbContext : DbContext
     public DbSet<CentralAuditProjection> CentralAuditProjections => Set<CentralAuditProjection>();
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
     public DbSet<SupportTicketMessage> SupportTicketMessages => Set<SupportTicketMessage>();
+    public DbSet<ReportedIssue> ReportedIssues => Set<ReportedIssue>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

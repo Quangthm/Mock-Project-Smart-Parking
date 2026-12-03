@@ -120,6 +120,24 @@ public class CurrentUserServiceSecurityTests
     }
 
     [Fact]
+    public void AuthenticatedUser_WithAccountIdClaim_ShouldExposeVerifiedAccountId()
+    {
+        var env = new FakeWebHostEnvironment { EnvironmentName = "Production" };
+        var expectedAccountId = Guid.NewGuid();
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("sub", Guid.NewGuid().ToString()),
+            new Claim("account_id", expectedAccountId.ToString()),
+            new Claim("role", "operator")
+        ],
+        "Bearer"));
+        var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = principal } };
+        var currentUserService = new CurrentUserService(accessor, env);
+
+        Assert.Equal(expectedAccountId, currentUserService.AccountId);
+    }
+
+    [Fact]
     public void AuthenticatedUser_WithNameIdentifierAndRoleClaims_ShouldExtractCorrectly()
     {
         // Arrange

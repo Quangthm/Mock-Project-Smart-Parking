@@ -35,6 +35,23 @@ public class DbContextMappingTests
     }
 
     [Fact]
+    public void ReportedIssueConfiguration_ShouldMapReportFieldsAndIndexes()
+    {
+        var options = new DbContextOptionsBuilder<NotificationAuditDbContext>()
+            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .Options;
+
+        using var context = new NotificationAuditDbContext(options);
+        var entityType = context.Model.FindEntityType(typeof(ReportedIssue));
+        Assert.NotNull(entityType);
+        Assert.Equal("reported_issues", entityType.GetTableName());
+        Assert.Equal("resolved_by_id", entityType.FindProperty(nameof(ReportedIssue.ResolvedById))?.GetColumnName());
+        Assert.Equal("deleted_at", entityType.FindProperty(nameof(ReportedIssue.DeletedAt))?.GetColumnName());
+        Assert.Contains(entityType.GetIndexes(), index =>
+            index.GetDatabaseName() == "idx_reported_issues_site_status_created");
+    }
+
+    [Fact]
     public async Task CanAddAndRetrieve_NotificationTemplate_InMemory()
     {
         var options = new DbContextOptionsBuilder<NotificationAuditDbContext>()

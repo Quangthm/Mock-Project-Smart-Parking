@@ -55,6 +55,31 @@ export interface CreateGeneralSupportTicketPayload {
   tenantId?: string | null
 }
 
+export type ReportedIssueType = "LOST_VEHICLE_CARD" | "COMPLAINT" | "OTHER"
+
+export interface ReportedIssue {
+  id: string
+  requesterId: string
+  siteId: string
+  reporterName: string
+  reporterPhone: string
+  issueType: ReportedIssueType
+  description: string
+  status: "OPEN" | "RESOLVED"
+  resolvedById: string | null
+  resolvedByName: string | null
+  createdAt: string
+  resolvedAt: string | null
+}
+
+export interface CreateReportedIssuePayload {
+  siteId: string
+  reporterName: string
+  reporterPhone: string
+  issueType: ReportedIssueType
+  description: string
+}
+
 async function supportCall<T>(path: string, method = "GET", body?: unknown, headers?: Record<string, string>): Promise<T> {
   const response = await request<{ success: boolean; data: T }>(path, method, body, "/api/v1", notificationServer, headers)
   if (!response.success || response.data == null) throw new Error("Notification & Audit Service returned no support ticket result.")
@@ -90,4 +115,23 @@ export const supportTicketsApi = {
     }),
   addStaffMessage: (id: string, message: string) =>
     supportCall<GeneralSupportTicket>(`/staff/support-tickets/${encodeURIComponent(id)}/messages`, "POST", { message }),
+}
+
+export const reportedIssuesApi = {
+  listMine: () => supportCall<ReportedIssue[]>("/reported-issues"),
+  create: (payload: CreateReportedIssuePayload) =>
+    supportCall<ReportedIssue>("/reported-issues", "POST", payload),
+  hideMine: (id: string) =>
+    supportCall<boolean>(`/reported-issues/${encodeURIComponent(id)}`, "DELETE"),
+  listForSite: (siteId: string) => {
+    const query = new URLSearchParams({ siteId })
+    return supportCall<ReportedIssue[]>(`/staff/reported-issues?${query}`)
+  },
+  resolve: (id: string, siteId: string) => {
+    const query = new URLSearchParams({ siteId })
+    return supportCall<ReportedIssue>(
+      `/staff/reported-issues/${encodeURIComponent(id)}/resolve?${query}`,
+      "PATCH",
+    )
+  },
 }
