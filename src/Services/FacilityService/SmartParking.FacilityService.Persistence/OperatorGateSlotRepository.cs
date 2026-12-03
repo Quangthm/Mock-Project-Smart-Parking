@@ -37,13 +37,6 @@ public sealed class OperatorGateSlotRepository(ParkingDbContext context) : IOper
                                WHERE compatibility.slot_id = parking_slots.id
                            )))
                   AND ($4::uuid IS NULL OR id = $4)
-                  AND ($5::uuid IS NULL OR EXISTS (
-                      SELECT 1
-                      FROM spatial_units requested
-                      JOIN spatial_units slot_unit ON slot_unit.id = parking_slots.spatial_unit_id
-                      WHERE requested.id = $5 AND requested.site_id = $2
-                        AND slot_unit.site_id = $2 AND slot_unit.path LIKE requested.path || '%'
-                  ))
                   AND EXISTS (
                       SELECT 1
                       FROM parking_sites site
@@ -52,6 +45,79 @@ public sealed class OperatorGateSlotRepository(ParkingDbContext context) : IOper
                         AND site.tenant_id = parking_slots.tenant_id
                         AND site.status = 'ACTIVE' AND site.deleted_at IS NULL
                         AND tenant.status = 'ACTIVE' AND tenant.deleted_at IS NULL
+                  )
+                  -- Walk-in entry is physical and immediate, so slots covered right now by an
+                  -- active maintenance closure or emergency restriction must not be handed to a
+                  -- vehicle. Ancestry, target-unit scope, and half-open [start, end) temporal bounds
+                  -- match SlotEligibilitySql so gate admission stays in parity without physical state
+                  -- overwrites.
+                  AND EXISTS (
+                      WITH RECURSIVE ancestors AS (
+                          SELECT u.id, u.parent_id, u.site_id, u.tenant_id, u.deleted_at
+                          FROM spatial_units u
+                          WHERE u.id = parking_slots.spatial_unit_id
+                          UNION ALL
+                          SELECT u.id, u.parent_id, u.site_id, u.tenant_id, u.deleted_at
+                          FROM spatial_units u
+                          JOIN ancestors a ON u.id = a.parent_id
+                      ) CYCLE id SET cyclic USING ancestry
+                      SELECT 1
+                      WHERE EXISTS (SELECT 1 FROM ancestors WHERE parent_id IS NULL)
+                        AND NOT EXISTS (
+                            SELECT 1 FROM ancestors
+                            WHERE cyclic
+                               OR deleted_at IS NOT NULL
+                               OR site_id <> parking_slots.site_id
+                               OR tenant_id <> parking_slots.tenant_id
+                        )
+                        AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM ancestors a WHERE a.id = $5))
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM structure_maintenance_windows mw
+                            WHERE mw.site_id = parking_slots.site_id
+                              AND mw.cancelled_at IS NULL
+                              AND mw.service_window @> now()
+                              AND (
+                                  (mw.unit_id IS NULL AND mw.slot_id IS NULL)
+                                  OR mw.slot_id = parking_slots.id
+                                  OR (mw.slot_id IS NULL AND mw.unit_id IS NOT NULL AND (
+                                      EXISTS (SELECT 1 FROM ancestors a WHERE a.id = mw.unit_id)
+                                      OR NOT EXISTS (
+                                          SELECT 1 FROM spatial_units mu
+                                          WHERE mu.id = mw.unit_id
+                                            AND mu.site_id = parking_slots.site_id
+                                            AND mu.tenant_id = parking_slots.tenant_id
+                                      )
+                                  ))
+                              )
+                        )
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM structure_emergency_restrictions restriction
+                            WHERE restriction.site_id = parking_slots.site_id
+                              AND restriction.released_at IS NULL
+                              AND (
+                                  (restriction.effective_until IS NOT NULL AND restriction.effective_until <= restriction.effective_from)
+                                  OR (restriction.effective_from <= now()
+                                      AND (restriction.effective_until IS NULL OR restriction.effective_until > now()))
+                              )
+                              AND (
+                                  restriction.scope = 'SITE'
+                                  OR restriction.slot_id = parking_slots.id
+                                  OR (restriction.scope = 'SLOT' AND restriction.slot_id IS NULL)
+                                  OR (restriction.scope = 'UNIT' AND restriction.slot_id IS NULL AND (
+                                      (restriction.unit_id IS NOT NULL AND EXISTS (SELECT 1 FROM ancestors a WHERE a.id = restriction.unit_id))
+                                      OR restriction.unit_id IS NULL
+                                      OR NOT EXISTS (
+                                          SELECT 1 FROM spatial_units ru
+                                          WHERE ru.id = restriction.unit_id
+                                            AND ru.site_id = parking_slots.site_id
+                                            AND ru.tenant_id = parking_slots.tenant_id
+                                      )
+                                  ))
+                                  OR restriction.scope NOT IN ('SITE', 'UNIT', 'SLOT')
+                              )
+                        )
                   )
                 ORDER BY slot_code
                 LIMIT 1
@@ -79,7 +145,7 @@ public sealed class OperatorGateSlotRepository(ParkingDbContext context) : IOper
         return slot;
     }
 
-    public async Task ReleaseAsync(Guid tenantId, Guid siteId, Guid slotId, CancellationToken ct)
+    public async Task<bool> ReleaseAsync(Guid tenantId, Guid siteId, Guid slotId, CancellationToken ct)
     {
         var (db, tx) = OwningTransaction();
         await PhysicalSiteGuard.RequireAvailableAsync(db, tx, siteId, ct);
@@ -92,7 +158,7 @@ public sealed class OperatorGateSlotRepository(ParkingDbContext context) : IOper
         command.Parameters.AddWithValue(tenantId);
         command.Parameters.AddWithValue(siteId);
         command.Parameters.AddWithValue(slotId);
-        await command.ExecuteNonQueryAsync(ct);
+        return await command.ExecuteNonQueryAsync(ct) > 0;
     }
 
     private (NpgsqlConnection, NpgsqlTransaction) OwningTransaction()

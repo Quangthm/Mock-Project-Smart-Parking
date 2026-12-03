@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
+using SmartParking.FacilityService.Application.Availability;
 using SmartParking.FacilityService.Application.Common.Security;
 using SmartParking.FacilityService.Domain;
 
@@ -8,7 +9,9 @@ namespace SmartParking.FacilityService.Application.Usecases.Layout.Queries.GetOp
 public sealed class GetOperationalLayoutQueryHandler(
     ILayoutCallerResolver callerResolver,
     IOperationalLayoutReader operationalLayouts,
-    ILogger<GetOperationalLayoutQueryHandler> logger)
+    ILogger<GetOperationalLayoutQueryHandler> logger,
+    IResourceAvailabilityClient? resourceAvailabilityClient = null,
+    IModelMappingIdentityResolver? modelMappingIdentityResolver = null)
     : IRequestHandler<GetOperationalLayoutQuery, OperationalLayoutProjectionDto>
 {
     public async Task<OperationalLayoutProjectionDto> Handle(GetOperationalLayoutQuery request, CancellationToken ct)
@@ -20,10 +23,15 @@ public sealed class GetOperationalLayoutQueryHandler(
         var visibility = caller.IsSiteTelemetryGranted
             ? LayoutVisibility.Telemetry
             : LayoutVisibility.Sanitized;
+        var isPrivateAvailabilityAuthorized =
+            caller.Kind == LayoutCallerKind.Operator &&
+            caller.IsSiteTelemetryGranted &&
+            caller.TenantIds.Count == 1 &&
+            caller.TenantIds[0] != Guid.Empty;
         var scope = ScopeFor(caller);
 
         // This read path never takes an edit hold or a ReservationService snapshot; the
-        // projection reads parking_slots.reservation_state directly.
+        // reader closes its RepeatableRead transaction before returning.
         OperationalLayoutReadResult result;
         try
         {
@@ -40,12 +48,93 @@ public sealed class GetOperationalLayoutQueryHandler(
             visibility = LayoutVisibility.Sanitized;
         }
 
+        var layout = result.Layout;
+        if (isPrivateAvailabilityAuthorized && resourceAvailabilityClient is { IsEnabled: true })
+        {
+            layout = await ComposePrivateAvailabilityAsync(
+                layout,
+                caller.TenantIds[0],
+                request.SiteId,
+                resourceAvailabilityClient,
+                modelMappingIdentityResolver,
+                ct);
+        }
+
         // Single choke point: this is the only projection return and it is always redacted.
         return OperationalLayoutRedaction.Apply(
-            result.Layout,
+            layout,
             visibility,
             result.MaskedReservedCount,
-            result.MaskedZoneReservedCounts);
+            result.MaskedZoneReservedCounts,
+            allowPrivateAvailability: isPrivateAvailabilityAuthorized);
+    }
+
+    private static async Task<OperationalLayoutProjectionDto> ComposePrivateAvailabilityAsync(
+        OperationalLayoutProjectionDto layout,
+        Guid tenantId,
+        Guid siteId,
+        IResourceAvailabilityClient client,
+        IModelMappingIdentityResolver? identityResolver,
+        CancellationToken ct)
+    {
+        var viewGeneration = Guid.NewGuid().ToString("N");
+        var snapshot = layout.StructuralSnapshot;
+        if (snapshot is null ||
+            snapshot.TenantId != tenantId ||
+            snapshot.SiteId != siteId ||
+            snapshot.ConfigurationVersion is not { } configurationVersion ||
+            configurationVersion == Guid.Empty ||
+            identityResolver is null)
+        {
+            return OperationalLayoutPrivateAvailabilityComposer.ComposeUnknown(
+                layout,
+                null,
+                viewGeneration,
+                "IDENTITY_UNRESOLVED");
+        }
+
+        var identity = identityResolver.Resolve(new ModelMappingIdentityInput(
+            snapshot.ModelFileName,
+            configurationVersion,
+            snapshot.RegisteredMappings));
+
+        if (identity is null)
+        {
+            return OperationalLayoutPrivateAvailabilityComposer.ComposeUnknown(
+                layout,
+                null,
+                viewGeneration,
+                "IDENTITY_UNRESOLVED");
+        }
+
+        var binding = new ResourceAvailabilityBinding(
+            snapshot.TenantId,
+            snapshot.SiteId,
+            configurationVersion,
+            identity.ModelAssetRevision,
+            identity.RegisteredMappingRevision,
+            "CAR",
+            ResourceAvailabilityEvaluation.Current());
+
+        var readRequest = new ResourceAvailabilityReadRequest(
+            binding,
+            snapshot.StructuralObservedAt,
+            new RegisteredAvailabilityPopulation(
+                snapshot.RegisteredPointComplete,
+                StayComplete: false,
+                snapshot.RegisteredResources),
+            new VisibleAvailabilityPopulation(
+                snapshot.VisibleComplete,
+                snapshot.VisibleResources));
+
+        var availabilityResult = await client.ReadAsync(readRequest, ct);
+
+        return OperationalLayoutPrivateAvailabilityComposer.Compose(
+            layout,
+            binding,
+            viewGeneration,
+            viewGeneration,
+            availabilityResult);
     }
 
     private static LayoutReadScope ScopeFor(LayoutCaller caller) => caller.Kind switch

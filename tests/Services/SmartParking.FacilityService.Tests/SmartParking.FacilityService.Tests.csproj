@@ -13,6 +13,7 @@
     <ProjectReference Include="../../../src/Services/OperationService/SmartParking.OperationService.Persistence/SmartParking.OperationService.Persistence.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Update="Fixtures/resource-availability-contract-examples.json" Link="fixtures/resource-availability-contract-examples.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\FE\src\fixtures\slots-operational-fixture.json" Link="fixtures\slots-operational-fixture.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\FE\src\fixtures\slots-operational-stale-fixture.json" Link="fixtures\slots-operational-stale-fixture.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
