@@ -1,6 +1,23 @@
 # AIChatbot — Nhật ký phát triển và bàn giao
 
-**3 December 2026 · SPARK-272 configuration cutover.** Assistant reads require a trusted HTTPS Operations origin. The Discovery overlay provisioning steps below are superseded.
+## DC-R1 · Bàn giao cho người phụ trách chatbot (03/12/2026)
+
+Discovery và reservation chạy trong app stack chính. Operations gửi cặp site/tenant đã xác định tới Payment bằng JWT dịch vụ. Chatbot không cần khóa Discovery hoặc danh sách ánh xạ giá. Các hướng dẫn khởi tạo Discovery trong nhật ký cũ chỉ còn giá trị lịch sử.
+
+**Triển khai đã bỏ.** Hai overlay `compose.discovery.yml`, `compose.assistant-discovery-trust.yml` và bốn script `scripts/discovery-docker.ps1`, `scripts/initialize-discovery-docker.ps1`, `scripts/run-discovery-docker.ps1`, `scripts/test-discovery-docker.ps1` đã bị xóa. Bỏ các lệnh cũ `pwsh -File scripts/initialize-discovery-docker.ps1` và `pwsh -File scripts/run-discovery-docker.ps1`. Dùng runner hiện hành ở LOCAL-SETUP. Các khóa cũ gồm `SMARTPARK_DISCOVERY_DOCKER_ENABLED`, `SMARTPARK_DISCOVERY_DOCKER_DIRECTORY`, `SMARTPARK_DISCOVERY_DOCKER_CERT_PASSWORD`, `Discovery__Enabled`, `Discovery__UserOrigin`, `Discovery__FacilityOrigin`, `Discovery__PaymentOrigin`, `Discovery__PaymentServiceKey`, các cặp `Key`/`ExpiresAt` trong `DiscoveryPricing__Operations__Current__*` và `Previous`, cùng mọi `DiscoveryPricing__SiteTenants__<site-uuid>` trong .env hoặc `pricing-bindings.env`. Danh sách xóa đầy đủ bao gồm các cờ reservation, audit và outbox. [Cấu hình thủ công](TASK-SPARK-272-SESSION-20261202.md#delete)
+
+| Đọc từ Operations | Lời gọi hiện tại | Danh tính |
+|---|---|---|
+| Tìm bãi | `GET /api/parking-search` qua client `assistant-parking-search` | Endpoint public. Chatbot hiện kiểm tra actor Driver còn hiệu lực trước khi gọi và không chuyển bearer trong request tìm bãi. |
+| Danh sách và chi tiết lịch của Driver | `GET /api/me/reservations?pageSize=20` (tùy chọn khoảng thời gian, phân trang) và `GET /api/me/reservations/{id}` qua `assistant-operations-read` | Chuyển bearer của Driver hiện tại. Operations yêu cầu role Driver và giới hạn dữ liệu theo Account. |
+
+`scripts/setup-assistant-docker.ps1` đọc cấu hình và `compose.assistant.yml` truyền vào IoT. `ReadToolHosting` đăng ký hai client và kiểm tra origin HTTPS cố định. Hai phần của `OwnerReadClient` thực hiện request và đọc phản hồi. [Đăng ký client](../../../src/Services/IoTService/SmartParking.IoTService.API/Http/ReadToolHosting.cs) · [Tìm bãi](../../../src/Services/IoTService/SmartParking.IoTService.Infrastructure/Assistant/ParkingSearchClient.cs) · [Bearer và lịch Driver](../../../src/Services/IoTService/SmartParking.IoTService.Infrastructure/Assistant/OwnerReadClient.cs)
+
+**Việc còn mở của người phụ trách chatbot.** Overlay cũ cung cấp `https://operation-service:8443`. Compose chính cung cấp `http://operation-service:8080`; TLS của User chỉ phục vụ User. Chưa xác định được origin HTTPS Operations thay thế từ cấu hình được theo dõi trong Git. Nếu môi trường đã có origin tương thích, kiểm tra DNS, kết nối từ container Assistant, chứng chỉ đúng hostname và chuỗi CA tin cậy trước khi dùng. Nếu thiếu, phối hợp với chủ môi trường để cung cấp origin đã phê duyệt. Mọi thay đổi chính sách transport cần Technical Lead phê duyệt riêng.
+
+Với từng read đang bật, giữ `Assistant__Reads__Search__Enabled` và `Assistant__Reads__Operations__Enabled` theo cấu hình triển khai. Phối hợp với Technical Lead để đặt `Assistant__Reads__Search__Origin` và `Assistant__Reads__Operations__Origin` thành **origin HTTPS đã xác minh** cho read tương ứng. Search còn dùng `Assistant__Reads__Search__MaxAgeSeconds` (1–3600) và `Assistant__Reads__Search__ClockSkewSeconds` (0–60). Giữ nguyên User TLS, keyring, xác thực quản trị và thông tin nhà cung cấp.
+
+**Nghiệm thu trên môi trường cài đặt.** Kiểm tra tìm bãi public không có bearer, xem danh sách/chi tiết lịch bằng bearer của Driver và từ chối token sai hoặc truy cập khác Account. Qua widget, thử kết quả có bãi, `items=[]` hợp lệ và lỗi dependency/timeout riêng biệt. Đối chiếu envelope, phân trang, độ mới, giá giờ và ước tính cho khoảng đỗ. Kiểm tra số chỗ chính xác, cận dưới và unknown trước khi xác nhận tương thích: adapter hiện kiểm tra `availableCount` và yêu cầu số dương cho `availableOnly`; phản hồi chỉ có cận dưới có thể bị từ chối. Không trình bày cận dưới như số chính xác. Kiểm tra dữ liệu cá nhân, tọa độ, token và mã lịch không rò sang model hoặc log. Người phụ trách chatbot ghi nhận kết quả từng hành trình; kết nối và tiêu thụ thực tế vẫn đang mở. [Ca QA hiện hành](../../../docs/04-testing/assistant-handoff-testing.md#62-tìm-bãi-qua-docker)
 
 Cập nhật tổ chức tài liệu ngày **17/11/2026**. Đây là file duy nhất ghi quá trình triển khai AIChatbot. Hướng dẫn tester và hợp đồng API tiếp tục có tài liệu chuyên biệt.
 

@@ -2,9 +2,21 @@
 
 **3 December 2026 · SPARK-272 configuration cutover.** Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. CAR search uses fresh Facility candidate evidence. For other sites Operations reads active local structure state. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`. Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
 
-### December 3 retirement verification checkpoint
+## DC-R1 closure for Technical Lead review · 3 December 2026
 
-Branch `feature/SPARK-272-operations-local-parking-simulation`, HEAD `c1f141404a0791963f33ffb6814104c0c5e6c96a`. The index is empty. This section describes the uncommitted retirement above PR #131. Earlier test totals and inventories below describe earlier revisions.
+**Current branch and scope.** `feature/SPARK-272-operations-local-parking-simulation` at `6a320bb458fb980ed0192f1524032ebfff032429` matches its local `origin/feature/SPARK-272-operations-local-parking-simulation` reference. DC-R1 started with a clean worktree and index. The previous report captured 97 uncommitted paths at parent `c1f141404a0791963f33ffb6814104c0c5e6c96a`. Before DC-R1, the retirement and independent seed-policy reconciliation were committed together. The 100-path cumulative inventory below includes three additional paths and pre-existing edits to overlapping seed files. DC-R1 preserves that work. Local `origin/develop` is `47f32f381a2f7fa8616e5715695b412b52e802d7`; the branch is six commits ahead and fourteen behind that ref. No remote refresh or develop integration was performed.
+
+- **DC-D12.** Fresh matching CAR candidate evidence supplies tenant identity; a single bounded read per batch covers remaining site IDs with active local structure rows. Publication alone can leave closed CAR, MOTORCYCLE or stale-candidate sites without a row. Search can return 503 before Payment. A scoped site without a tariff returns `not_configured`. The five-site manifest supplies both site and tenant, and the Operations seed synchronizes active rows by site ID. Static inspection verified this identity path at the parent and current HEAD. Installed coverage and availability quality remain separate. The onboarding gap is accepted for this package. [Seed SQL](../../../scripts/database/seeds/mvp/03-operations.sql) · [Local reader](../../../src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs)
+- **DC-D13-R.** Six deleted deployment files remain absent. Setup and runners use the normal stack. Retired input names remain only where needed for cleanup, regression evidence or historical documentation. Enabled Assistant reads require fixed trusted HTTPS origins. The chatbot owner must establish container connectivity and trust, coordinate local settings with the Lead and verify public search, private Driver reads, response quality, privacy and the widget. [Chatbot owner handoff](chatbot-development-progress.md)
+- **DC-D14.** The canonical architecture now describes the published local Scan writer, departure, scoped refresh and guarded read timeout in §§18–20 and the decision trace. Older next actions and working-tree descriptions below are dated evidence. This section governs the next session. [Current architecture](../../../docs/02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md)
+- **DC-A01.** The prior DC-1–DC-4 ledger remains 115 discovered, 108 executed and passed, zero final failures and seven installed PostgreSQL skips. Original failed attempts and their targeted corrections remain in the ledger. DC-R1 changed four Markdown files only. New product cases discovered / executed / passed / failed / skipped: **0 / 0 / 0 / 0 / 0**. Checks were static: seed identity and SQL predicates, retired-file/reference audit, Assistant route and option wiring, AV-24 links and source, cumulative inventory, empty index and diff whitespace. Historical AV-24/F01 counts are separate.
+- **Next actions.** Reviewer checks the four documentation changes against the linked implementations and inventory. Technical Lead accepts DC-R1 and manually publishes the documentation commit. Independently review the resulting published SHA, then authorize develop integration and affected regressions. Qualify installed PostgreSQL guards/rollback and real broker, outbox, Quartz and SignalR delivery. Complete the chatbot-owner checks and manual MVP acceptance on the approved target. The manual DELETE, ADD OR UPDATE and KEEP blocks below still apply. Actual .env, user-secrets and installed infrastructure remain under Lead control.
+
+DC-R1 modified only this continuation, the chatbot progress handoff, the [Assistant QA guide](../../../docs/04-testing/assistant-handoff-testing.md) and the canonical availability architecture. The three earlier manual commit suggestions describe the package already present in `6a320bb45`. Suggested pending commit: `docs(operations): close SPARK-272 retirement and chatbot handoff`.
+
+### Historical DC-1–DC-4 retirement checkpoint
+
+At the previous reporting checkpoint, the branch was at `c1f141404a0791963f33ffb6814104c0c5e6c96a` with an empty index and an uncommitted retirement above PR #131. Its verification ledger follows. The DC-R1 section above supersedes its publication status.
 
 - DC-1/DC-2 source is present. Search uses the tenant from the normal matching, fresh CAR candidate response, even for incomplete capacity evidence. Only sites still missing scope go into a bounded active `structure_site_state` read per batch. Create/publish alone does not write that row. Completed structure edits do. Closed CAR sites, MOTORCYCLE sites and sites with stale candidates can therefore return HTTP 503 before Payment. There is no additional Facility request. Facility catalogue, candidates and validation wire contracts and the public search response are unchanged.
 - Payment accepts `sites: [{siteId, tenantId}]` on the existing POST, plus vehicle type, observation time and optional paired interval. Missing, empty and duplicate site scopes are invalid. Contradictory persisted tenant evidence fails the batch. No applicable revision returns `not_configured`. Current reads return the applicable local-time hourly rate. Interval reads require whole-stay coverage by one revision and use ParkingPricingCalculator with immutable rounding, timezone, time blocks and grace. Explicit discoveryEstimate takes precedence. Unsupported minimums, wider scopes and revision crossings return `not_supported`.
@@ -156,11 +168,11 @@ To synchronize user-secrets on an already provisioned installation, the existing
 2. **SPARK-272 Register the normal reservation workflow and durable publishers.** Retire admission, saga, Facility, reviewed settlement and audit/outbox switches. Preserve deadline recovery, both financial outcomes, optional User projection and fixture-owned delivery controls.
 3. **SPARK-272 Retire Discovery deployment and align setup and handoff.** Use normal service origins and cursor volumes, remove old overlays and helpers, synchronize retired aliases, and document the Assistant TLS prerequisite.
 
-### Complete working-tree and documentation inventory
+### Cumulative file inventory against c1f141404
 
-Tracked diff: 94 files changed, 971 insertions(+), 1251 deletions(-). The 3 untracked source additions contain 58 additional lines. The index is empty. HEAD and branch have not moved.
+The earlier worktree had 84 modified files, 10 deletions and 3 untracked additions (971 tracked insertions, 1,251 deletions and 58 untracked lines). At DC-R1 entry, the committed baseline already contained 100 changed paths (1,627 insertions, 1,404 deletions against its parent). DC-R1 modifies four existing documentation paths. In the cumulative list below A means a tracked addition relative to the parent. The three additional seed/migration paths were present before DC-R1.
 
-Paths are repository-relative. A identifies an untracked addition, M a modified tracked file and D a deleted tracked file. The Markdown entries are the full documentation inventory. ConfiguredSiteBindings and IDiscoverySiteBindings were removed from their containing sources. UnconfiguredOperationsAuditPublisher was removed from OperationsAuditPublisher.cs. The other four obsolete Operations implementations and the six deployment files appear as D below.
+Paths are repository-relative. A identifies an addition relative to the parent, M a modified tracked file and D a deleted tracked file. The Markdown entries are the full documentation inventory. ConfiguredSiteBindings and IDiscoverySiteBindings were removed from their containing sources. UnconfiguredOperationsAuditPublisher was removed from OperationsAuditPublisher.cs. The other four obsolete Operations implementations and the six deployment files appear as D below.
 
 ```text
 M  .env.example
@@ -188,6 +200,9 @@ M  docs/05-project-management/decision-log/deferred-and-implementation-register.
 M  docs/07-skills/SmartParking_Env_Config_SKILL_v1.0.md
 D  scripts/discovery-docker.ps1
 D  scripts/initialize-discovery-docker.ps1
+M  scripts/apply-workflow-migrations.ps1
+M  scripts/database/seeds/03b-reservation-policy-defaults.sql
+M  scripts/database/seeds/mvp/03-operations.sql
 M  scripts/load-env.ps1
 M  scripts/messaging/provision-profile-audit-topology.ps1
 M  scripts/run-app-service.ps1
@@ -264,6 +279,8 @@ A  src/Services/PaymentService/SmartParking.PaymentService.Application/Discovery
 
 
 ## 1. Session Information
+
+The following AV-DOC, AV-E2d, AV-24 and F01 sections retain the original baselines, evidence and next steps for historical reference. Use the DC-R1 closure at the top for current work.
 
 - **Session ID:** TASK-SPARK-272-SESSION-20261202
 - **Date:** 2026-12-02
