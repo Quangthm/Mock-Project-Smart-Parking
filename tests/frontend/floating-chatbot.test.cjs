@@ -26,6 +26,48 @@ test('live guest widget renders a sign-in handoff even with Demo disabled', asyn
   f.button('Sign in').props.onClick();
   assert.deepEqual(signIn, ['Show my reservations']);
 });
+
+for (const signedIn of [false, true]) {
+  for (const [question, content] of [
+    ['Check my last parking refund', 'Use the Driver account that made the payment. Open Payment history.'],
+    ['Show my reservations', 'Use your Driver account. Open Current booking or Booking history.'],
+    ['Show my private records', 'Use the account and workspace authorized for the record. Sign in if needed.'],
+  ]) {
+    test(`public widget preserves ${question} guidance with signedIn=${signedIn}`, async () => {
+      const context = {
+        exports: {},
+        require: name => {
+          if (name === 'react') return { useState: initial => [initial === false, () => {}], useEffect: () => {} };
+          if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }) };
+          if (name === './FloatingChatbot') return { FloatingChatbot: 'FloatingChatbot' };
+          if (name === '../../lib/assistantApi') return { assistantConfigured: true, assistantApi: {
+            guest: async (sent, locale, _signal, operator) => {
+              assert.equal(sent, question);
+              assert.equal(locale, 'auto');
+              // Only the signed-in Operator widget sends its session to the public FAQ.
+              assert.equal(operator, signedIn);
+              return { content, mode: 'system', outcome: 'handoff', actions: [{ type: 'login' }], replyLocale: 'en' };
+            },
+          } };
+          if (name === './AssistantLocationPicker') return { AssistantLocationPicker: 'location-picker' };
+      if (name === '../../lib/assistantPlaceSearch') return { assistantPlaceAction: value => value?.type === 'origin_place_query' ? value : null };
+      if (name === '../../lib/assistantParkingCard') { const cards = { exports: {} }; vm.runInNewContext(compile('lib/assistantParkingCard.ts', env), cards); return cards.exports; }
+      throw new Error(`Unexpected import: ${name}`);
+        },
+      };
+      vm.runInNewContext(compile('components/chat/GuestChatbot.tsx', {}), context);
+      const widget = context.exports.GuestChatbot(signedIn ? { role: 'operator' } : { onSignIn() {} });
+      const f = fixture({ enabled: false });
+      f.render(widget.props);
+      f.button('Open SmartParking AI').props.onClick();
+      f.submit(question);
+      await settle();
+      assert.ok(f.text().includes(content));
+      assert.equal(Boolean(f.button('Sign in')), !signedIn);
+      if (question !== 'Show my reservations') assert.doesNotMatch(f.text(), /Current booking/);
+    });
+  }
+}
 const reply = (text = 'Parking guidance') => ({
   isDemo: true, mode: 'provider', reply: text, notice: 'Public FAQ only', provider: 'gemini', model: 'configured-model',
   sources: [{ articleId: 'parking-guide', version: '1', title: '<b>Guide</b>', excerpt: 'Public guidance' }],
@@ -59,6 +101,8 @@ function fixture({ fetch, send, enabled = true, dev = true, base = 'http://local
   const env = { DEV: dev, VITE_ASSISTANT_DEMO_ENABLED: String(enabled), VITE_ASSISTANT_DEMO_API_BASE_URL: base };
   const api = { exports: {}, fetch, URL, AbortController, Error, TypeError, SyntaxError, setTimeout, clearTimeout };
   vm.runInNewContext(compile('lib/assistantDemoApi.ts', env), api);
+  const places = { exports: {} };
+  vm.runInNewContext(compile('lib/assistantPlaceSearch.ts', env), places);
   const slots = [], effects = [], listeners = new Map(), events = [];
   let cursor = 0, props = { role: 'admin' }, writes = 0;
   const react = {
@@ -90,6 +134,9 @@ function fixture({ fetch, send, enabled = true, dev = true, base = 'http://local
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
       if (name === '../../lib/assistantDemoApi') return { sendDemoMessage: send ?? api.exports.sendDemoMessage };
       if (name === '../icon/UntitledIcon') return { UntitledIcon: 'icon' };
+      if (name === './AssistantLocationPicker') return { AssistantLocationPicker: 'location-picker' };
+      if (name === '../../lib/assistantPlaceSearch') return places.exports;
+      if (name === '../../lib/assistantParkingCard') { const cards = { exports: {} }; vm.runInNewContext(compile('lib/assistantParkingCard.ts', env), cards); return cards.exports; }
       throw new Error(`Unexpected import: ${name}`);
     },
   };
@@ -265,4 +312,50 @@ test('document fallback opens real source text and keeps normal booking availabl
   f.button('Continue booking').props.onClick();
   assert.equal(calls, 1);
   assert.deepEqual(f.events, []);
+});
+
+for (const kind of ['current', 'interval']) test(`Guest ${kind} parking card keeps category, mode, interval and freshness`, async () => {
+  const f = fixture({ enabled: false });
+  const props = { role: 'driver', guest: { send: async () => ({ reply: 'Synthetic parking', mode: 'system', loginRequired: false, cards: [{
+    type: 'parking', vehicleType: 'CAR', asOf: '2032-02-28T00:00:00Z',
+    ...(kind === 'interval' ? { startAt: '2032-02-29T08:00:00+07:00', endAt: '2032-02-29T10:00:00+07:00' } : {}),
+    parking: { siteId: '11111111-1111-4111-8111-111111111111', name: 'Synthetic site', address: 'Synthetic address',
+      availability: { kind, availableCount: 3 }, price: null,
+      fieldStatus: { availability: { freshness: 'fresh' }, price: { freshness: 'unknown' } } },
+  }] }) } };
+  f.render(props); f.button('Open SmartParking AI').props.onClick(); f.submit('find car parking'); await settle();
+  assert.match(f.text(), /CAR/); assert.match(f.text(), /Cập nhật:/); assert.match(f.text(), /Chưa có giá/);
+  assert.match(f.text(), kind === 'interval' ? /Khung giờ/ : /Hiện tại/);
+  if (kind === 'interval') assert.match(f.text(), /29\/2\/2032/);
+});
+
+test('Guest shared composer keeps bare place local and resumes pending filters after a manual choice', async () => {
+  const requests = [], f = fixture({ enabled: false });
+  const resume = 'find car parking radius=2 sort=distance available=true';
+  f.render({ role: 'driver', guest: { send: async (message, _signal, origin) => {
+    requests.push({ message, origin }); return { reply: 'Choose a place', mode: 'system', loginRequired: false, outcome: 'clarification', actions: [
+      { type: 'origin_place_query', query: 'Synthetic first', searchMessage: resume },
+    ] };
+  } } });
+  f.button('Open SmartParking AI').props.onClick(); f.submit('find car parking near Synthetic first'); await settle();
+  const picker = () => f.nodes().find(node => node.type === 'location-picker');
+  assert.equal(f.nodes().filter(node => node.type === 'input').length, 1);
+  assert.equal(picker().props.enteringPlace, true);
+  picker().props.onRequestPlace(); f.submit('Synthetic replacement');
+  assert.equal(picker().props.action.query, 'Synthetic replacement');
+  assert.equal(requests.length, 1, 'Place correction must not reach the Assistant/provider');
+  picker().props.onSelect({ latitude: 11.234567, longitude: 106.765432, source: 'manual' }, 'Synthetic replacement'); await settle();
+  assert.equal(requests.length, 2); assert.equal(requests[1].message, resume);
+  assert.equal(requests[1].origin.source, 'manual');
+});
+
+test('Guest can leave place entry for FAQ; overlong place cannot be dispatched', async () => {
+  const requests = [], f = fixture({ enabled: false });
+  f.render({ role: 'driver', guest: { send: async message => { requests.push(message); return { reply: 'FAQ', mode: 'knowledge', loginRequired: false }; } } });
+  f.button('Open SmartParking AI').props.onClick();
+  const picker = () => f.nodes().find(node => node.type === 'location-picker');
+  picker().props.onRequestPlace(); f.submit('S'.repeat(101));
+  assert.match(f.text(), /100 characters/); assert.equal(picker().props.action, null); assert.equal(requests.length, 0);
+  picker().props.onCancelPlace(); f.submit('SmartPark là gì?'); await settle();
+  assert.deepEqual(requests, ['SmartPark là gì?']);
 });

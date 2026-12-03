@@ -68,8 +68,7 @@ public static class InfrastructureDependencyInjection
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         services.AddScoped<IReservationCommercialOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
-        if (configuration.GetValue<bool>("ReservationIntegration:ReviewedSettlementEnabled"))
-            services.AddScoped<IReservationQuoteOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
+        services.AddScoped<IReservationQuoteOwner>(p => p.GetRequiredService<ReservationCommercialClient>());
         services.AddHttpClient<IPassFinancialTermsOwner, PassFinancialTermsClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
@@ -93,17 +92,6 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IReservationFacilityOwner>(p => p.GetRequiredService<ReservationFacilityClient>());
         services.AddScoped<Application.Discovery.IHistoricalSiteLocationOwner>(
             p => p.GetRequiredService<ReservationFacilityClient>());
-        services.AddHttpClient<ParkingGateSlotClient>(client =>
-        {
-            client.BaseAddress = new(configuration["Services:Parking"]
-                ?? configuration["Services:Facility"]
-                ?? "http://localhost:5045/");
-            client.Timeout = TimeSpan.FromSeconds(10);
-            client.DefaultRequestHeaders.Add("X-Service-Key", serviceKey);
-        });
-        services.AddScoped<IOperatorGateSlotClaims>(provider =>
-            provider.GetRequiredService<ParkingGateSlotClient>());
-
         services.AddHttpClient<CheckoutPaymentClient>(client =>
         {
             client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
@@ -120,7 +108,11 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<ISiteSlotStatusReader>(provider =>
             provider.GetRequiredService<FacilitySlotStatusReader>());
 
-        services.AddScoped<Application.Policies.Ports.ISiteOwnershipValidator, Policies.SiteOwnershipValidator>();
+        services.AddHttpClient<Application.Policies.Ports.ISiteOwnershipValidator, Policies.SiteOwnershipValidator>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Facility"] ?? configuration["Services:Parking"] ?? "http://localhost:5045/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
         services.Configure<PassPlanDefaultsOptions>(configuration.GetSection(PassPlanDefaultsOptions.SectionName));
         services.AddHttpClient<PassPlanFacilityScopeAdapter>(client =>
@@ -157,29 +149,8 @@ public static class InfrastructureDependencyInjection
 
         services.AddScoped<IAppealNotificationPublisher, Messaging.AppealNotificationPublisher>();
 
-        AddOutboxPublisher(services, configuration);
+        services.AddHostedService<OccupancyOutboxWorker>();
 
         return services;
-    }
-
-    private static void AddOutboxPublisher(IServiceCollection services, IConfiguration configuration)
-    {
-        var connectionString = configuration["RabbitMq:ConnectionString"]
-            ?? configuration.GetConnectionString("RabbitMq");
-        var exchange = configuration["RabbitMq:OccupancyExchange"] ?? "smartpark.occupancy";
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            services.AddSingleton<IOutboxEventPublisher, DisabledOutboxEventPublisher>();
-            return;
-        }
-
-        services.Configure<RabbitMqOutboxOptions>(options =>
-        {
-            options.ConnectionString = connectionString;
-            options.Exchange = exchange;
-        });
-        services.AddSingleton<IOutboxEventPublisher, RabbitMqOutboxPublisher>();
-        services.AddHostedService<OccupancyOutboxWorker>();
     }
 }

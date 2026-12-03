@@ -21,17 +21,26 @@ namespace SmartParking.UserService.Tests;
 public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
 {
     [Fact]
-    public async Task DisabledDiscoveryResolvesProductionDependenciesWithoutFixtureDataProtection()
+    public async Task RetiredDiscoveryFlagDoesNotDisableSearch()
     {
         await using var f = await SearchTestHost.Start(enabled: false, ephemeralProtection: false, validateServices: true);
-        await f.Error(Path, 503);
+        await f.Data(Path);
     }
+    [Fact]
+    public async Task ClosedSiteUsesFacilityTenantForPricing()
+    {
+        await using var f = await SearchTestHost.Start(capacityMode: "missingTenant");
+        var rows = (await f.Data(Path)).GetProperty("items");
+        Assert.Equal("closed", rows[0].GetProperty("availability").GetProperty("reason").GetString());
+        Assert.Equal(1, f.Owners.CandidateCalls);
+        Assert.Equal(1, f.Owners.PriceCalls);
+    }
+
     [Theory]
     [InlineData("known", 1)]
     [InlineData("full", 0)]
     [InlineData("empty", 0)]
     [InlineData("partial", -1)]
-    [InlineData("stale", -1)]
     [InlineData("coverage", -1)]
     public async Task CapacityEvidenceFlowsThroughActualSearchDi(string mode, int count)
     {
@@ -63,7 +72,8 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
         Assert.Equal("tariff", rows[0].GetProperty("price").GetProperty("kind").GetString());
         SearchTestHost.AssertAvailability(rows[1], "current", null, null, "unknown", null, "unknown", null);
         SearchTestHost.AssertAvailability(rows[0], "current", 0, 0, "exact", host.Clock.Now, "closed", null);
-        Assert.Equal(0, host.Owners.CandidateCalls);
+        Assert.Empty(host.CapacitySource!.BatchSizes);
+        Assert.Equal(1, host.Owners.CandidateCalls);
     }
 
     [Theory]
@@ -174,7 +184,8 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
         var far = (await host.Data(path)).GetProperty("items")[1];
         SearchTestHost.AssertAvailability(far, "interval", overlaps ? 0 : 2, overlaps ? 0 : 2, "exact",
             overlaps ? observed : now, overlaps ? "closed" : null, overlaps ? null : now);
-        Assert.Equal(overlaps ? 0 : 1, host.Owners.CandidateCalls);
+        Assert.Equal(overlaps ? 0 : 1, host.CapacitySource!.BatchSizes.Count);
+        Assert.Equal(1, host.Owners.CandidateCalls);
     }
 
     [Fact]
@@ -194,8 +205,10 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
     [InlineData("duplicate")]
     [InlineData("tenant")]
     [InlineData("oversized")]
+    [InlineData("contradiction")]
     [InlineData("missingEligibility")]
     [InlineData("outage")]
+    [InlineData("stale")]
     public async Task InvalidOrUnavailableCapacityCannotBecomeEmpty(string mode)
     {
         await using var f = await SearchTestHost.Start(capacityMode: mode);
@@ -319,9 +332,6 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
         await f.Error(Path, 503);
         f.Owners.Empty = true;
         Assert.Empty((await f.Data(Path)).GetProperty("items").EnumerateArray());
-        await using var disabled = await SearchTestHost.Start(false);
-        await disabled.Error(Path, 503);
-        Assert.Equal(0, disabled.Owners.Calls);
     }
 
     [Fact]

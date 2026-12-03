@@ -47,7 +47,7 @@ public static class UserHost
         UserService.Infrastructure.Media.MediaRegistration.AddUserMedia(builder.Services, builder.Configuration);
         builder.Services.AddHostedService<MediaRecoveryWorker>();
         builder.Services.AddProfileMessaging(builder.Configuration,
-            registration => registration.AddProfileOutbox(builder.Configuration),
+            ProfileOutboxRegistration.AddProfileOutbox,
             (endpoint, context) => endpoint.UseEntityFrameworkOutbox<AppDbContext>(context));
         builder.Services.AddJWTAuthentication(builder.Configuration, builder.Environment.IsDevelopment());
         builder.Services.AddSingleton<IPasswordService, BcryptPasswordService>();
@@ -57,8 +57,16 @@ public static class UserHost
             client.BaseAddress = parkingUrl;
             client.Timeout = TimeSpan.FromSeconds(10);
             client.DefaultRequestHeaders.Add("X-Service-Key", serviceKey);
-        });
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddHttpClient("Otp", client => client.Timeout = TimeSpan.FromSeconds(10));
+        var operationsUrl = RequireHttpUrl(
+            builder.Configuration["Services:Reservation"] ?? "http://localhost:5055/",
+            "Services:Reservation");
+        builder.Services.AddHttpClient<IOperationsParkingHistoryClient, OperationsParkingHistoryClient>(client =>
+        {
+            client.BaseAddress = operationsUrl;
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
         var turnstileOptions = builder.Configuration.GetSection(TurnstileOptions.SectionName).Get<TurnstileOptions>() ?? new();
         turnstileOptions.ExpectedHostnames = turnstileOptions.ExpectedHostnames

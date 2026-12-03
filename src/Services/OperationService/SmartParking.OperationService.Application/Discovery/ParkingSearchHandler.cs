@@ -18,14 +18,12 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
     private static readonly TimeSpan MaxSearchStay = TimeSpan.FromDays(1);
     private static readonly TimeSpan MaxSearchAdvance = TimeSpan.FromDays(7);
     private const int MaxCatalogueSites = 1000;
-    private static readonly TimeSpan SearchDeadline = TimeSpan.FromSeconds(5);
 
     public async Task<SearchPage> Handle(SearchParking request, CancellationToken ct)
     {
         var at = clock.GetUtcNow();
         Validate(request.Filter, at);
         var filter = request.Filter with { Keyword = Normalize(request.Filter.Keyword) };
-        if (!policy.Enabled) throw DiscoveryFailure.Unavailable();
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(filter)));
         var after = request.Cursor is null ? null : cursors.Decode(request.Cursor);
         if (after is not null)
@@ -40,7 +38,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             if (at >= after.Anchor.AddMinutes(5)) throw new DiscoveryFailure(409, "CURSOR_EXPIRED");
         }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(SearchDeadline);
+        deadline.CancelAfter(DiscoveryPolicy.Deadline);
         try
         {
             return await Assemble(filter, hash, after, at, deadline.Token);
@@ -97,10 +95,9 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         {
             ct.ThrowIfCancellationRequested();
             var catalogueCheckedAt = clock.GetUtcNow();
-            var requested = batch.Where(site => filter.VehicleType == "CAR" &&
-                site.SupportedVehicleTypes.Contains("CAR") && !Closed(site.ServiceWindow, filter, at, catalogueCheckedAt)).ToArray();
-            var counts = await ReadAvailability(requested, filter, at, facilityTimes, registeredSlots, ct);
-            var prices = await owners.Prices(batch.Select(s => s.SiteId).ToArray(), filter, at, ct);
+            var tenants = new Dictionary<Guid, Guid>();
+            var counts = await ReadAvailability(batch, filter, at, catalogueCheckedAt, facilityTimes, registeredSlots, tenants, ct);
+            var prices = await owners.Prices(batch.Select(s => new PricingSiteScope(s.SiteId, tenants[s.SiteId])).ToArray(), filter, at, ct);
             if (prices.AsOf == default || prices.Items is null || prices.Items.Length != batch.Length)
                 throw DiscoveryFailure.Unavailable();
             var byId = new Dictionary<Guid, SitePrice>();
@@ -170,7 +167,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
 
     private async Task<Dictionary<Guid, Availability>> ReadAvailability(DiscoverySite[] requested, SearchFilter filter,
-        DateTimeOffset at, Dictionary<Guid, DateTimeOffset> facilityTimes, HashSet<Guid> registeredSlots, CancellationToken ct)
+        DateTimeOffset at, DateTimeOffset catalogueCheckedAt, Dictionary<Guid, DateTimeOffset> facilityTimes, HashSet<Guid> registeredSlots, Dictionary<Guid, Guid> tenants, CancellationToken ct)
     {
         var counts = new Dictionary<Guid, Availability>();
         if (requested.Length > 0)
@@ -180,7 +177,7 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
             var interval = filter.StartAt.HasValue;
             var kind = interval ? "interval" : "current";
             var slotsInBatch = 0;
-            if (evidence.AsOf == default || evidence.At != at || evidence.StartAt != filter.StartAt ||
+            if (!Fresh(evidence.AsOf, clock.GetUtcNow()) || evidence.At != at || evidence.StartAt != filter.StartAt ||
                 evidence.EndAt != filter.EndAt || evidence.Items?.Length != requested.Length)
                 throw DiscoveryFailure.Unavailable();
             foreach (var (site, item) in requested.Zip(evidence.Items))
@@ -188,11 +185,14 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                 if (item is null || item.SiteId != site.SiteId || item.TenantId == Guid.Empty ||
                     !Guid.TryParse(site.ConfigurationVersion, out var version) || version != item.ConfigurationVersion ||
                     item.Slots is null) throw DiscoveryFailure.Unavailable();
+                tenants.Add(site.SiteId, item.TenantId);
                 foreach (var slot in item.Slots)
                     if (slot is null || slot.SlotId == Guid.Empty || !registeredSlots.Add(slot.SlotId) ||
                         ++slotsInBatch > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch)
                         throw DiscoveryFailure.Unavailable();
                 facilityTimes.Add(site.SiteId, evidence.AsOf);
+                if (filter.VehicleType != "CAR" || !site.SupportedVehicleTypes.Contains("CAR") ||
+                    Closed(site.ServiceWindow, filter, at, catalogueCheckedAt)) continue;
                 var fresh = Fresh(evidence.AsOf, clock.GetUtcNow());
                 if (!item.RegisteredMembershipComplete || !fresh)
                 {

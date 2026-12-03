@@ -1,10 +1,12 @@
+using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.FacilityService.Application;
 using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
 using SmartParking.FacilityService.Application.DTOs;
 using SmartParking.FacilityService.Domain.Entities;
 namespace SmartParking.FacilityService.Persistence;
-public sealed class FacilityDirectoryStore(ParkingDbContext database, IUnitOfWork unitOfWork) : IFacilityDirectoryStore
+public sealed class FacilityDirectoryStore(ParkingDbContext database, IUnitOfWork unitOfWork, IHostEnvironment? environment = null) : IFacilityDirectoryStore
 {
     public async Task<AdminFacilityDirectoryDto> GetAdminDirectoryAsync(CancellationToken ct)
     {
@@ -50,6 +52,22 @@ public sealed class FacilityDirectoryStore(ParkingDbContext database, IUnitOfWor
     }
     public async Task<IReadOnlyList<ValidatedSite>> ValidateSitesAsync(SiteValidation body, CancellationToken ct)
     {
+        if (body.AdditionalSiteOwnerId.HasValue || body.OwnerReviewedAt.HasValue)
+        {
+            if (environment?.IsDevelopment() != true || body.SiteIds is not [var site] ||
+                body.TenantIds is not [var tenant] || body.AdditionalSiteOwnerId is not { } owner ||
+                owner == Guid.Empty || body.OwnerReviewedAt is not { } reviewedAt || reviewedAt == default)
+                return [];
+            await database.Database.OpenConnectionAsync(ct);
+            try
+            {
+                var lotType = await AdditionalSiteApproval.ReadLotTypeAsync((NpgsqlConnection)database.Database.GetDbConnection(),
+                    null, site, tenant, owner, reviewedAt, ct);
+                return lotType is null ? [] : [new ValidatedSite(site, tenant, lotType)];
+            }
+            finally { await database.Database.CloseConnectionAsync(); }
+        }
+
         return await database.ParkingSites
             .AsNoTracking()
             .Where(site => body.SiteIds.Contains(site.Id) &&

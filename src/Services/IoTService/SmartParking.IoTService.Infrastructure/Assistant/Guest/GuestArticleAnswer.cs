@@ -7,12 +7,12 @@ using SmartParking.IoTService.Infrastructure.Assistant.Knowledge;
 namespace SmartParking.IoTService.Infrastructure.Assistant.Guest;
 
 internal sealed class GuestArticleAnswer(PublicKnowledge knowledge, PublicArticle article, string locale,
-        IHttpClientFactory? clients, Histogram<double>? duration) : IManagedAnswerProvider
+        IHttpClientFactory? clients, Histogram<double>? duration, string? presentationInstruction) : IManagedAnswerProvider
 {
     private GroundedSource Source => new(article.Id, knowledge.Version, locale == "en" ? article.TitleEn : article.TitleVi, locale == "en" ? article.En : article.Vi);
     public async Task<GroundedReply> GenerateAsync(string provider, string model, string secret, string message, CancellationToken ct)
     {
-        return await ProviderTransport.Generate(new("", provider, model, secret, [Source], locale, article.SourceLocale),
+        return await ProviderTransport.Generate(new("", provider, model, secret, [Source], locale, article.SourceLocale, presentationInstruction),
             clients, duration, message, ct);
     }
     public Task<GroundedReply> KnowledgeAsync(string message, CancellationToken ct)

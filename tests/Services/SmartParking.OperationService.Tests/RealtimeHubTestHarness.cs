@@ -51,6 +51,7 @@ internal sealed class RealtimeHubTestHarness : IAsyncDisposable
     public static async Task<RealtimeHubTestHarness> StartAsync(
         Func<Guid, string, (int StatusCode, Guid UserId, Guid TenantId)>? siteScopeHandler = null,
         bool configureJwt = true,
+        bool jwksAvailable = true,
         int clockSkewSeconds = 30,
         Func<string, (int StatusCode, Guid UserId, Guid[] TenantIds, (Guid SiteId, Guid TenantId)[] FacilitySites)>? ownerScopeHandler = null,
         Func<Guid, string, int>? driverLayoutHandler = null,
@@ -85,7 +86,9 @@ internal sealed class RealtimeHubTestHarness : IAsyncDisposable
         });
         identityBuilder.WebHost.UseUrls("http://127.0.0.1:0");
         var identityApp = identityBuilder.Build();
-        identityApp.MapGet("/.well-known/jwks.json", () => Results.Text(jwksJson, "application/json"));
+        identityApp.MapGet("/.well-known/jwks.json", () => jwksAvailable
+            ? Results.Text(jwksJson, "application/json")
+            : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
         identityApp.MapGet("/api/operators/site-scope", (HttpContext context, Guid siteId) =>
         {
             var auth = context.Request.Headers.Authorization.ToString();
@@ -135,42 +138,54 @@ internal sealed class RealtimeHubTestHarness : IAsyncDisposable
         await identityApp.StartAsync(ct);
         var identityBaseUrl = identityApp.Urls.First().TrimEnd('/');
 
-        var operationApp = OperationHost.Build(["--environment", "Testing"], builder =>
+        WebApplication operationApp;
+        try
         {
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
-            var settings = new Dictionary<string, string?>
+            operationApp = OperationHost.Build(["--environment", "Testing"], builder =>
             {
-                ["Services:Key"] = "realtime-test-service-key-at-least-32-chars",
-                ["Services:User"] = identityBaseUrl + "/",
-                ["Services:Facility"] = identityBaseUrl + "/",
-                ["Services:Parking"] = identityBaseUrl + "/",
-                ["ConnectionStrings:Reservation"] = "Host=127.0.0.1;Port=1;Database=unused_realtime_test;Username=unused;Password=unused",
-                ["ReservationAdmission:Enabled"] = "false",
-                ["Messaging:Enabled"] = "false",
-                ["Messaging:AuditEnabled"] = "false",
-                ["Realtime:SharedMultiSiteHubEnabled"] = enableSharedHub ? "true" : "false",
-                ["JwtValidation:ClockSkewSeconds"] = clockSkewSeconds.ToString()
-            };
-            if (configureJwt)
-            {
-                settings["JwtValidation:Issuer"] = Issuer;
-                settings["JwtValidation:Audience"] = Audience;
-                settings["JwtValidation:JwksUri"] = $"{identityBaseUrl}/.well-known/jwks.json";
-                settings["JwtValidation:AllowInsecureTransport"] = "true";
-            }
-            else
-            {
-                settings["JwtValidation:Issuer"] = null;
-                settings["JwtValidation:Audience"] = null;
-                settings["JwtValidation:JwksUri"] = null;
-                settings["JwtValidation:AllowInsecureTransport"] = "false";
-            }
-            builder.Configuration.AddInMemoryCollection(settings);
-        });
-        await operationApp.StartAsync(ct);
-        var operationBaseUrl = operationApp.Urls.First().TrimEnd('/');
+                builder.Configuration.Sources.Clear();
+                var settings = new Dictionary<string, string?>
+                {
+                    ["Services:Key"] = "realtime-test-service-key-at-least-32-chars",
+                    ["Services:User"] = identityBaseUrl + "/",
+                    ["ConnectionStrings:Reservation"] = "Host=127.0.0.1;Port=1;Database=unused_realtime_test;Username=unused;Password=unused",
+                    ["ReservationAdmission:Enabled"] = "false",
+                    ["Messaging:Enabled"] = "false",
+                    ["Messaging:AuditEnabled"] = "false",
+                    ["Realtime:SharedMultiSiteHubEnabled"] = enableSharedHub ? "true" : "false",
+                    ["JwtValidation:ClockSkewSeconds"] = clockSkewSeconds.ToString()
+                };
+                if (configureJwt)
+                {
+                    settings["JwtValidation:Issuer"] = Issuer;
+                    settings["JwtValidation:Audience"] = Audience;
+                    settings["JwtValidation:JwksUri"] = $"{identityBaseUrl}/.well-known/jwks.json";
+                    settings["JwtValidation:AllowInsecureTransport"] = "true";
+                }
+                else
+                {
+                    settings["JwtValidation:Issuer"] = null;
+                    settings["JwtValidation:Audience"] = null;
+                    settings["JwtValidation:JwksUri"] = null;
+                    settings["JwtValidation:AllowInsecureTransport"] = "false";
+                }
+                builder.Configuration.AddInMemoryCollection(settings);
+                builder.WebHost.UseUrls("http://127.0.0.1:0");
+                OperationsHttpTestInfrastructure.Configure(builder);
+                builder.Services.PostConfigure<Microsoft.Extensions.Http.HttpClientFactoryOptions>("RealtimeFacilityAuthority",
+                    options => options.HttpClientActions.Add(client => client.BaseAddress = new Uri(identityBaseUrl)));
+            });
+            await operationApp.StartAsync(ct);
+            var operationBaseUrl = operationApp.Urls.Single().TrimEnd('/');
+            return new RealtimeHubTestHarness(rsa, identityApp, operationApp, operationBaseUrl, scopeCallback);
+        }
+        catch
+        {
+            await identityApp.DisposeAsync();
+            rsa.Dispose();
+            throw;
+        }
 
-        return new RealtimeHubTestHarness(rsa, identityApp, operationApp, operationBaseUrl, scopeCallback);
     }
 
     public string CreateToken(Guid userId, Guid accountId, string role, TimeSpan? lifetime = null)

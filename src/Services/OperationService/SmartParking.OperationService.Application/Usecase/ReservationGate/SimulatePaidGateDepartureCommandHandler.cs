@@ -1,11 +1,9 @@
 using MediatR;
+using SmartParking.OperationService.Application.Usecase.Appeals;
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
 using SmartParking.OperationService.Application.Common.Interfaces.Services;
 
 namespace SmartParking.OperationService.Application.Usecase.ReservationGate;
-
-public sealed record SimulatePaidGateDepartureCommand(
-    Guid TenantId, Guid SiteId, string ReferenceType, Guid ReferenceId, Guid PaymentOrderId, DateTimeOffset OccurredAt) : IRequest;
 
 public sealed class SimulatePaidGateDepartureCommandHandler(
     IParkingSessionRepository sessions,
@@ -13,7 +11,6 @@ public sealed class SimulatePaidGateDepartureCommandHandler(
     ISlotAllocationRepository allocations,
     IOperationsConcurrency guards,
     IUnitOfWork work,
-    IOperatorGateSlotClaims gateSlots,
     IOccupancyOutboxStore realtimeOutbox,
     ISessionFineRepository? fines = null,
     IFinancialAppealRepository? appeals = null,
@@ -38,32 +35,41 @@ public sealed class SimulatePaidGateDepartureCommandHandler(
             await guards.LockVehicleAsync(observed.NormalizedPlate!, ct);
             await guards.LockSiteAsync(request.SiteId, ct);
             var session = await sessions.FindForUpdateAsync(request.TenantId, request.SiteId, observed.Id, ct);
-            if (session is null || !session.RecordCheckoutSettlement(request.PaymentOrderId, request.OccurredAt))
+            if (session is null || session.CheckoutPaymentOrderId != request.PaymentOrderId ||
+                request.OccurredAt < session.EntryTime)
                 return;
-
-            settledAccountId = session.AccountId;
-            if (fines is not null)
+            if (session.CheckoutPaidAt is { } recorded)
             {
-                var openFines = await fines.ListOpenBySessionAsync(session.Id, ct);
-                foreach (var fine in openFines)
-                    fine.MarkPaid(request.OccurredAt);
+                // PostgreSQL stores timestamps at microsecond precision.
+                if (recorded.UtcTicks / 10 != request.OccurredAt.UtcTicks / 10) return;
             }
-
-            if (session.ExitTime is null)
+            else
             {
-                if (session.ReservationId is { } reservationId)
+                if (!session.RecordCheckoutSettlement(request.PaymentOrderId, request.OccurredAt)) return;
+                if (fines is not null)
                 {
-                    var reservation = await reservations.FindForUpdateAsync(request.TenantId, request.SiteId, reservationId, ct)
-                        ?? throw new InvalidOperationException("The paid parking session has no reservation.");
-                    reservation.CompleteParking();
+                    var openFines = await fines.ListOpenBySessionAsync(session.Id, ct);
+                    foreach (var fine in openFines)
+                        fine.MarkPaid(request.OccurredAt);
                 }
-                await GateDeparture.RecordAsync(session, allocations, session.CheckoutPaidAt!.Value, null, ct);
+
+                var departed = session.ExitTime is null;
+                if (departed)
+                {
+                    if (session.ReservationId is { } reservationId)
+                    {
+                        var reservation = await reservations.FindForUpdateAsync(request.TenantId, request.SiteId, reservationId, ct)
+                            ?? throw new InvalidOperationException("The paid parking session has no reservation.");
+                        reservation.CompleteParking();
+                    }
+                    await GateDeparture.RecordAsync(session, allocations, session.CheckoutPaidAt!.Value, null, ct);
+                }
+                realtimeOutbox.AddSnapshotRequired(request.SiteId, request.OccurredAt,
+                    departed ? ["bookings", "full-layout", "capacity-summary"] : ["bookings"]);
+                await work.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
             }
-            // Invalidate booking and session views after settlement commits, independently of slot release.
-            realtimeOutbox.AddSnapshotRequired(request.SiteId, request.OccurredAt, ["bookings"]);
-            await work.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            await GateDeparture.ReleaseScannedSlotAsync(session, gateSlots, ct);
+            settledAccountId = session.AccountId;
         }
 
         // Post-commit trigger for any post-cutoff appeals waiting on this settled order (AC-133 / AC-135).
@@ -73,35 +79,23 @@ public sealed class SimulatePaidGateDepartureCommandHandler(
             var bySession = await appeals.ListAcceptedPostCutoffBySessionAsync(observed.Id, ct);
             var pendingPostCutoffAppeals = byOrder
                 .Concat(bySession.Where(a => !a.PaymentOrderId.HasValue || a.PaymentOrderId == request.PaymentOrderId))
+                .Where(a => a.RefundRequestId is null && a.TenantId == request.TenantId &&
+                    a.SiteId == request.SiteId && a.SessionId == observed.Id && a.DriverAccountId == settledAccountId)
                 .DistinctBy(a => a.Id)
                 .ToArray();
-            if (pendingPostCutoffAppeals.Length > 0)
+            var refunds = new SettledFineAppealRefund(appealPaymentClient, appeals, guards, work);
+            SettledOrderForAppeal? collection = null;
+            foreach (var appeal in pendingPostCutoffAppeals)
             {
-                var settledOrders = await appealPaymentClient.ListEligibleSettledOrdersAsync(settledAccountId.Value, ct);
-                var matched = settledOrders.FirstOrDefault(o => o.OrderId == request.PaymentOrderId);
-                if (matched is not null)
+                var current = appeal;
+                if (!appeal.PaymentCollectionId.HasValue)
                 {
-                    foreach (var appeal in pendingPostCutoffAppeals)
-                    {
-                        appeal.LinkPaymentOrder(request.PaymentOrderId, request.OccurredAt);
-                        var refund = await appealPaymentClient.RequestAppealRefundAsync(
-                            new AppealRefundCreationRequest(
-                                appeal.Id,
-                                appeal.TenantId,
-                                appeal.SiteId,
-                                appeal.DriverAccountId,
-                                matched.OrderId,
-                                matched.CollectionId,
-                                appeal.OutstandingAdjustmentAmount,
-                                Domain.Entities.FinancialAppeal.TargetPaidCheckoutFine,
-                                appeal.DecisionNote ?? "Post-cutoff appeal adjustment refund",
-                                appeal.EvidenceUrl,
-                                $"appeal-refund:{appeal.Id:N}"),
-                            ct);
-                        appeal.AttachRefundOutcome(refund.RefundRequestId, refund.Status, request.OccurredAt);
-                    }
-                    await work.SaveChangesAsync(ct);
+                    collection ??= await refunds.FindCollectionAsync(settledAccountId.Value, request.TenantId,
+                        request.SiteId, observed.Id, request.PaymentOrderId, ct)
+                        ?? throw new InvalidOperationException("Payment has not supplied the settled collection for this appeal refund.");
+                    current = await refunds.BindForSettlementAsync(appeal, collection, ct);
                 }
+                await refunds.RequestAsync(current, ct);
             }
         }
     }

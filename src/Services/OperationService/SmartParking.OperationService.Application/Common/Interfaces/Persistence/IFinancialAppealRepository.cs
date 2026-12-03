@@ -5,6 +5,7 @@ namespace SmartParking.OperationService.Application.Common.Interfaces.Persistenc
 public interface IFinancialAppealRepository
 {
     Task<FinancialAppeal?> GetByIdAsync(Guid appealId, CancellationToken ct = default);
+    Task<FinancialAppeal?> GetCurrentAsync(Guid appealId, CancellationToken ct = default);
     Task<FinancialAppeal?> GetByIdForDriverAsync(Guid appealId, Guid driverAccountId, CancellationToken ct = default);
     Task<FinancialAppeal?> FindByIdempotencyKeyAsync(Guid driverAccountId, string idempotencyKey, CancellationToken ct = default);
     Task<bool> HasExistingForTargetAsync(Guid driverAccountId, string targetType, Guid targetId, CancellationToken ct = default);

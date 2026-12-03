@@ -28,61 +28,45 @@ public static class OperationHost
         builder.Services.AddInfrastructureServices(builder.Configuration);
         builder.AddParkingSearch();
         builder.AddOwnReservationReadDependencies();
-        var admissionEnabled = builder.Configuration.GetValue<bool>("ReservationAdmission:Enabled");
         var sharedHubEnabled = builder.Configuration.GetValue<bool>("Realtime:SharedMultiSiteHubEnabled");
-        var allowLoopbackHttp = !admissionEnabled && builder.Environment.IsEnvironment("Testing");
-        var consumerAuthEnabled = admissionEnabled || ConsumerAuthenticationRegistration.IsConfigured(builder.Configuration, allowLoopbackHttp);
         builder.Services.AddAuthorization();
         builder.Services.AddPassPlanOwnerPolicy();
         builder.Services.AddScoped<ICurrentActor, HttpCurrentActor>();
-        if (consumerAuthEnabled)
-        {
-            builder.Services.AddConsumerAuthentication(
-                builder.Configuration,
-                allowLoopbackHttp: allowLoopbackHttp);
-            builder.Services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
-                Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme, options =>
+        builder.Services.AddConsumerAuthentication(
+            builder.Configuration,
+            allowLoopbackHttp: builder.Environment.IsEnvironment("Testing"));
+        builder.Services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
+            Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme, options =>
+            {
+                var receiveToken = options.Events.OnMessageReceived;
+                options.Events.OnMessageReceived = context =>
                 {
-                    options.Events.OnChallenge = async context =>
+                    // Anonymous discovery never needs the caller's credentials or a JWKS lookup.
+                    if (context.Request.Path == "/api/parking-search" || context.Request.Path == "/api/parking-search/")
                     {
-                        context.HandleResponse();
-                        context.Response.Headers.WWWAuthenticate = "Bearer";
-                        var unavailable = ConsumerAuthenticationRegistration.KeysUnavailable(context.HttpContext);
-                        await ApiErrors.WriteAsync(context.HttpContext, unavailable ? 503 : 401,
-                            unavailable ? "AUTHENTICATION_KEYS_UNAVAILABLE" : "UNAUTHENTICATED",
-                            unavailable ? "Authentication is temporarily unavailable." : "Authentication is required.",
-                            ct: context.HttpContext.RequestAborted);
-                    };
-                    options.Events.OnForbidden = async context =>
-                    {
-                        await ApiErrors.WriteAsync(context.HttpContext, 403, "FORBIDDEN", "Access is denied.",
-                            ct: context.HttpContext.RequestAborted);
-                    };
-                });
-        }
-        else
-        {
-            builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
-                .AddJwtBearer(options =>
+                        context.NoResult();
+                        return Task.CompletedTask;
+                    }
+                    return receiveToken(context);
+                };
+                options.Events.OnChallenge = async context =>
                 {
-                    options.Events = new Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerEvents
-                    {
-                        OnChallenge = async context =>
-                        {
-                            context.HandleResponse();
-                            context.Response.Headers.WWWAuthenticate = "Bearer";
-                            await ApiErrors.WriteAsync(context.HttpContext, 401, "UNAUTHENTICATED",
-                                "Authentication is required.", ct: context.HttpContext.RequestAborted);
-                        },
-                        OnForbidden = async context =>
-                        {
-                            await ApiErrors.WriteAsync(context.HttpContext, 403, "FORBIDDEN", "Access is denied.",
-                                ct: context.HttpContext.RequestAborted);
-                        }
-                    };
-                });
-        }
+                    context.HandleResponse();
+                    context.Response.Headers.WWWAuthenticate = "Bearer";
+                    var unavailable = ConsumerAuthenticationRegistration.KeysUnavailable(context.HttpContext);
+                    await ApiErrors.WriteAsync(context.HttpContext, unavailable ? 503 : 401,
+                        unavailable ? "AUTHENTICATION_KEYS_UNAVAILABLE" : "UNAUTHENTICATED",
+                        unavailable ? "Authentication is temporarily unavailable." : "Authentication is required.",
+                        ct: context.HttpContext.RequestAborted);
+                };
+                options.Events.OnForbidden = async context =>
+                {
+                    await ApiErrors.WriteAsync(context.HttpContext, 403, "FORBIDDEN", "Access is denied.",
+                        ct: context.HttpContext.RequestAborted);
+                };
+            });
         builder.Services.AddPassPlanServiceAuthentication(builder.Configuration);
+        builder.Services.AddUserServiceParkingHistoryAuthentication(builder.Configuration);
         var availability = ResourceAvailabilityOptions.Load(builder.Configuration);
         builder.Services.AddSingleton(availability);
         builder.Services.AddFacilityDiscovery(availability);
@@ -135,29 +119,10 @@ public static class OperationHost
         app.Use(async (context, next) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!consumerAuthEnabled && context.Request.Path.StartsWithSegments("/ws/parking-lots"))
-            {
-                await ApiErrors.WriteAsync(context, 503, "AUTHENTICATION_KEYS_UNAVAILABLE",
-                    "Realtime authentication is not configured.", ct: context.RequestAborted);
-                return;
-            }
             if (!sharedHubEnabled && context.Request.Path.StartsWithSegments("/ws/parking-lots/layout"))
             {
                 await ApiErrors.WriteAsync(context, 503, "REALTIME_SHARED_HUB_DISABLED",
                     "Shared multi-site realtime hub is not enabled.", ct: context.RequestAborted);
-                return;
-            }
-            var passSubscriptionPost = HttpMethods.IsPost(context.Request.Method) &&
-                context.Request.Path.StartsWithSegments("/api/v1/pass-subscriptions");
-            if (!admissionEnabled && (context.Request.Path.StartsWithSegments("/api/reservation-requests") ||
-                context.Request.Path.StartsWithSegments("/api/cancellation-requests") ||
-                context.Request.Path.StartsWithSegments("/api/reservation-price-previews") ||
-                context.Request.Path.StartsWithSegments("/api/reservation-quotes") ||
-                context.Request.Path.StartsWithSegments("/api/me/reservations") ||
-                passSubscriptionPost))
-            {
-                await ApiErrors.WriteAsync(context, 503, "RESERVATION_ADMISSION_DISABLED",
-                    "Reservation admission is not enabled.", ct: context.RequestAborted);
                 return;
             }
             await next(context);
@@ -169,25 +134,20 @@ public static class OperationHost
         app.MapControllers();
         app.MapParkingSearch();
         ResourceAvailabilityEndpoint.Map(app);
-        if (admissionEnabled)
-            app.MapHub<ReservationProgressHub>("/hubs/reservation-progress", options =>
+        app.MapHub<ReservationProgressHub>("/hubs/reservation-progress", options =>
                 options.CloseOnAuthenticationExpiration = true);
         var singleSiteHub = app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/{siteId}/layout", options =>
         {
             options.CloseOnAuthenticationExpiration = true;
         });
-        if (consumerAuthEnabled)
-        {
-            singleSiteHub.RequireAuthorization();
-        }
+        singleSiteHub.RequireAuthorization();
         if (sharedHubEnabled)
         {
             var sharedHub = app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/layout", options =>
             {
                 options.CloseOnAuthenticationExpiration = true;
             });
-            if (consumerAuthEnabled)
-                sharedHub.RequireAuthorization();
+            sharedHub.RequireAuthorization();
         }
         return app;
     }

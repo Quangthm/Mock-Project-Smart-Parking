@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using SmartParking.IoTService.Application.Assistant;
+using SmartParking.IoTService.Application.Assistant.Knowledge;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SmartParking.IoTService.Infrastructure.Assistant.Knowledge;
 
 namespace SmartParking.IoTService.API.Http;
@@ -9,6 +11,8 @@ public static class AssistantHttpExtensions
     public static IServiceCollection AddAssistantHttp(this IServiceCollection services)
     {
         services.AddSingleton<AssistantStageMetrics>();
+        services.TryAddSingleton(sp => new DemoKnowledgeContainmentOptions(
+            sp.GetRequiredService<IConfiguration>().GetValue("Assistant:Faq:ContainOutdatedBooking", true)));
         services.AddLogging(logging =>
         {
             // Framework request/auth diagnostics may include raw URLs, token details or exception messages.

@@ -15,6 +15,7 @@ $assistantMigrations = @(
     'scripts/database/migrations/20261105_iot_assistant_s02.sql'
     'scripts/database/migrations/20261105_iot_assistant_s05.sql',
     'scripts/database/migrations/20261110_iot_assistant_current_chat.sql'
+    'scripts/database/migrations/20261201_iot_assistant_history.sql'
 )
 
 function Invoke-TestSchema([string[]]$SqlFiles, [string]$DatabaseName = $database) {
@@ -69,14 +70,16 @@ try {
 SELECT to_regclass('public.assistant_management_state') IS NOT NULL
     AND to_regclass('public.assistant_connection_tests') IS NOT NULL
     AND to_regclass('public.assistant_requests') IS NOT NULL
-    AND to_regclass('public.ux_assistant_conversation_current') IS NOT NULL
+    AND to_regclass('public.ix_assistant_conversation_history') IS NOT NULL
+    AND to_regclass('public.ux_assistant_conversation_current') IS NULL
+    AND to_regclass('public.ux_assistant_conversation_client') IS NOT NULL
     AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
         AND table_name='assistant_conversations' AND column_name='chat_role')
     AND (SELECT count(*)=1 FROM assistant_management_state);
 '@
     $freshReady = $freshCheck | docker exec -i $container psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d $freshDatabase
     if ($LASTEXITCODE -ne 0 -or $freshReady -cne 't') { throw 'Fresh canonical Assistant schema is incomplete.' }
-    Write-Host 'PASS: fresh canonical Assistant schema includes management, S02, S05 and current chat without overlays.'
+    Write-Host 'PASS: fresh canonical Assistant schema includes management, S02, S05 and conversation history without overlays.'
 
     $canonical = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root $baseSchema)
     $assistantStart = $canonical.IndexOf('-- BEGIN canonical Assistant schema', [StringComparison]::Ordinal)
@@ -110,7 +113,7 @@ VALUES ('10000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-00000000
 '@
     $legacy | docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $database
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed the disposable S05 upgrade fixture.' }
-    Invoke-TestSchema @($assistantMigrations[-1])
+    Invoke-TestSchema @($assistantMigrations[3])
     $upgradeCheck = @'
 SELECT
     (SELECT chat_role='driver' AND expires_at IS NULL FROM assistant_conversations WHERE title='Latest eligible')
@@ -121,6 +124,22 @@ SELECT
     $upgraded = $upgradeCheck | docker exec -i $container psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d $database
     if ($LASTEXITCODE -ne 0 -or $upgraded -cne 't') { throw 'The current-chat migration did not preserve the expected S05 data.' }
     Write-Host 'PASS: populated S05 upgrade keeps the latest eligible chat, legacy deadlines, hold and message.'
+
+    # History changes only indexes: keep the current-chat upgrade assertions above
+    # separate, then prove all existing rows survive the history transition.
+    $beforeHistory = Get-AssistantDataFingerprint $database
+    Invoke-TestSchema @($assistantMigrations[4])
+    if ((Get-AssistantDataFingerprint $database) -ne $beforeHistory) {
+        throw 'The history migration modified existing Assistant rows.'
+    }
+    $historyCheck = @'
+SELECT to_regclass('public.ix_assistant_conversation_history') IS NOT NULL
+    AND to_regclass('public.ux_assistant_conversation_current') IS NULL
+    AND to_regclass('public.ux_assistant_conversation_client') IS NOT NULL;
+'@
+    $historyReady = $historyCheck | docker exec -i $container psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d $database
+    if ($LASTEXITCODE -ne 0 -or $historyReady -cne 't') { throw 'The history migration did not establish the reviewed indexes.' }
+    Write-Host 'PASS: history migration preserves every existing Assistant row and replaces only the single-current index.'
 
     $mapping = @(docker port $container '5432/tcp')
     if ($LASTEXITCODE -ne 0 -or $mapping.Count -ne 1 -or $mapping[0] -notmatch '^127\.0\.0\.1:(\d+)$') {
@@ -138,7 +157,7 @@ SELECT
     $dump = '/tmp/assistant-test.dump'
     docker exec $container pg_dump -Fc -U postgres -d $database -f $dump
     if ($LASTEXITCODE -ne 0) { throw 'Backup of the disposable PostgreSQL fixture failed.' }
-    Invoke-TestSchema @($assistantMigrations[-1])
+    Invoke-TestSchema @($assistantMigrations[4])
     if ((Get-AssistantDataFingerprint $database) -ne $before) {
         throw 'Reapplying Assistant migrations modified the test Settings or conversation data.'
     }

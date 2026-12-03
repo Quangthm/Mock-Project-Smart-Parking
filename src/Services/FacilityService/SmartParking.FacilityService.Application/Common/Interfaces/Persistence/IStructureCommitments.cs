@@ -5,7 +5,7 @@ namespace SmartParking.FacilityService.Application.Common.Interfaces.Persistence
 public sealed record CommitmentSnapshot(
     Guid[] ProtectedSlots,
     bool HasLiveCommitments,
-    CapacityClaim[]? Capacities = null);
+    CapacityClaim[]? Capacities = null, Guid[]? OccupiedSlots = null);
 
 public sealed record PoolCapacity(Guid? UnitId, string VehicleType, int Capacity, int Backup = 0);
 

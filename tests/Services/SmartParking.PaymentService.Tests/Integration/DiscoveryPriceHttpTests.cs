@@ -1,3 +1,8 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Microsoft.IdentityModel.Tokens;
+using SmartParking.PaymentService.API.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -7,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.PaymentService.API;
 using SmartParking.PaymentService.API.Controllers;
@@ -23,8 +29,10 @@ public sealed class DiscoveryPriceHttpTests
     private static readonly Guid Site = Guid.Parse("11111111-1111-4111-8111-111111111111");
     private static readonly Guid NoTariff = Guid.Parse("22222222-2222-4222-8222-222222222222");
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    private const string Good = "synthetic-current-discovery-only-key";
-    private const string Old = "synthetic-rotated-discovery-only-key";
+    private static readonly RSA SigningKey = RSA.Create(2048);
+    private const string Good = "discovery:prices:read";
+    private static object[] Sites(params Guid[] ids) => ids.Select(siteId => new { siteId, tenantId = Tenant }).ToArray();
+
     private const string Instant = "2026-11-06T11:00:00Z"; // 18:00 locally
     private const string Policy = """
         {"timeZoneId":"Asia/Ho_Chi_Minh","roundingMode":"HALF_UP_THOUSAND",
@@ -42,21 +50,105 @@ public sealed class DiscoveryPriceHttpTests
             Add(db, Policy.Replace("20000", "0"), 2, "2026-11-10T00:00:00Z", null);
         });
         using var client = app.GetTestClient();
-        var current = await Success(client, new { siteIds = new[] { Site, NoTariff }, vehicleType = "CAR", at = Instant });
+        var current = await Success(client, new { sites = Sites(Site, NoTariff), vehicleType = "CAR", at = Instant });
         Assert.Equal(20000, current[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
         Assert.Equal("hour", current[0].GetProperty("price").GetProperty("billingUnit").GetString());
         Assert.Equal("not_configured", current[1].GetProperty("reason").GetString());
         Assert.Equal(JsonValueKind.Null, current[1].GetProperty("price").ValueKind);
-        var next = await Success(client, new { siteIds = new[] { Site }, vehicleType = "CAR", at = "2026-11-10T00:00:00Z" });
+        var next = await Success(client, new { sites = Sites(Site), vehicleType = "CAR", at = "2026-11-10T00:00:00Z" });
         Assert.Equal(2, next[0].GetProperty("price").GetProperty("policyVersion").GetInt32());
         Assert.Equal(10000, next[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
-        var zero = await Success(client, new { siteIds = new[] { Site }, vehicleType = "CAR", at = "2026-11-10T11:00:00Z" });
+        var zero = await Success(client, new { sites = Sites(Site), vehicleType = "CAR", at = "2026-11-10T11:00:00Z" });
         Assert.Equal(0, zero[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
         var interval = await Success(client, Window("2026-11-06T10:30:00Z", "2026-11-06T11:30:00Z"));
         Assert.Equal(15000, interval[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
         Assert.Equal("estimate", interval[0].GetProperty("price").GetProperty("kind").GetString());
         var crossing = await Success(client, Window("2026-11-09T10:00:00Z", "2026-11-10T10:00:00Z"));
         Assert.Equal("not_supported", crossing[0].GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task OwnerSiteTariffWinsOverOffSiteFallbackAndFallbackIsTimeBound()
+    {
+        await using var app = await Host(db =>
+        {
+            Add(db, Policy, 1, "2026-01-01T00:00:00Z", null);
+            Add(db, Policy, 1, "2026-11-01T00:00:00Z", "2026-11-07T00:00:00Z", "GLOBAL", Guid.NewGuid(), Guid.NewGuid());
+            Add(db, Policy, 1, "2026-11-01T00:00:00Z", "2026-11-07T00:00:00Z", "TENANT", Tenant, Guid.NewGuid());
+            Add(db, Policy, 1, "2026-11-07T00:00:00Z", null, "TENANT", Guid.NewGuid(), Guid.NewGuid());
+        });
+        using var client = app.GetTestClient();
+        var current = await Success(client, new { sites = Sites(Site, NoTariff), vehicleType = "CAR", at = Instant });
+        Assert.Equal(20000, current[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+        Assert.Equal("not_supported", current[1].GetProperty("reason").GetString());
+
+        var interval = await Success(client, Window("2026-11-06T10:30:00Z", "2026-11-06T11:30:00Z"));
+        Assert.Equal(15000, interval[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+
+        var later = await Success(client, new { sites = Sites(Site, NoTariff), vehicleType = "CAR", at = "2026-11-07T00:00:00Z" });
+        Assert.Equal("not_configured", later[1].GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task SeedAllDayRevisionRetainsHourlyAndFreeStayTerms()
+    {
+        const string seedTerms = """
+            {"timeZoneId":"Asia/Ho_Chi_Minh","roundingMode":"HALF_UP_THOUSAND",
+             "timeBlocks":[{"blockCode":"ALL_DAY","startTime":"00:00","endTime":"00:00","ratePerHourVnd":12000}],
+             "discoveryEstimate":{"graceMinutes":15,"minimumVnd":0}}
+            """;
+        await using var app = await Host(db => Add(db, seedTerms, 1, "2026-01-01T00:00:00Z", null));
+        using var client = app.GetTestClient();
+        var current = await Success(client, new { sites = Sites(Site), vehicleType = "CAR", at = Instant });
+        Assert.Equal(12000, current[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+        var interval = await Success(client, Window(Instant, "2026-11-06T11:15:00Z"));
+        Assert.Equal(0, interval[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+    }
+
+    [Theory]
+    [InlineData("Development", true, "127.0.0.1", 200)]
+    [InlineData("Development", false, "127.0.0.1", 401)]
+    [InlineData("Development", true, "203.0.113.7", 401)]
+    [InlineData("Production", true, "127.0.0.1", 401)]
+    public async Task PlainHttpRequiresDevelopmentOptInAndLocalPeer(string environment, bool allowHttp, string peer, int expected)
+    {
+        await using var app = await Host(_ => { }, environment, allowHttp, peer);
+        using var client = app.GetTestClient();
+        using var reply = await Send(client, new { sites = Sites(Site), vehicleType = "CAR", at = Instant }, https: false);
+        Assert.Equal(expected, (int)reply.StatusCode);
+    }
+
+    [Fact]
+    public async Task OwnerRevisionUsesVersionedGraceAndRounding()
+    {
+        var terms = Policy.Replace("\"discoveryEstimate\":{\"graceMinutes\":0,\"minimumVnd\":0}", "\"freeParkingGraceMinutes\":15")
+            .Replace("HALF_UP_THOUSAND", "CEILING_WHOLE_VND");
+        await using var app = await Host(db => Add(db, terms, 1, "2026-01-01T00:00:00Z", null));
+        using var client = app.GetTestClient();
+        var current = await Success(client, new { sites = Sites(Site), vehicleType = "CAR", at = Instant });
+        Assert.Equal(20000, current[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+        var free = await Success(client, Window(Instant, "2026-11-06T11:15:00Z"));
+        Assert.Equal(0, free[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+    }
+
+    [Fact]
+    public async Task SuppliedPairsUseTheirOwnTariffsAndExplicitEstimateTakesPrecedence()
+    {
+        var secondTenant = Guid.NewGuid();
+        var explicitTerms = Policy.Replace("\"timeBlocks\"", "\"freeParkingGraceMinutes\":45,\"timeBlocks\"");
+        await using var app = await Host(db =>
+        {
+            Add(db, explicitTerms, 1, "2026-01-01T00:00:00Z", null);
+            Add(db, Policy.Replace("20000", "40000"), 1, "2026-01-01T00:00:00Z", null, tenant: secondTenant, site: NoTariff);
+        });
+        using var client = app.GetTestClient();
+        var items = await Success(client, new
+        {
+            sites = new[] { new { siteId = Site, tenantId = Tenant }, new { siteId = NoTariff, tenantId = secondTenant } },
+            vehicleType = "CAR", at = Instant, startAt = Instant, endAt = "2026-11-06T11:30:00Z"
+        });
+        Assert.Equal(10000, items[0].GetProperty("price").GetProperty("amountVnd").GetInt64());
+        Assert.Equal(20000, items[1].GetProperty("price").GetProperty("amountVnd").GetInt64());
     }
 
     [Theory]
@@ -94,36 +186,37 @@ public sealed class DiscoveryPriceHttpTests
     {
         await using var app = await Host(_ => { });
         using var client = app.GetTestClient();
-        object valid = new { siteIds = new[] { Site }, vehicleType = "CAR", at = Instant };
+        object valid = new { sites = Sites(Site), vehicleType = "CAR", at = Instant };
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, valid, key: null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, valid, key: Old)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, valid, bearer: Good)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, valid, key: "expired")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, valid, bearer: "invalid")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, valid, https: false)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Send(client, new { siteIds = new[] { Guid.NewGuid() }, vehicleType = "CAR", at = Instant })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, new { siteIds = new[] { Site, Site }, vehicleType = "CAR", at = Instant })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, new { siteIds = new[] { Site }, vehicleType = "CAR", at = "2026-11-06T12:00:00" })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, new { siteIds = new[] { Site }, vehicleType = "CAR", at = Instant, startAt = Instant })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send(client, new { sites = Sites(Guid.NewGuid()), vehicleType = "CAR", at = Instant })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, new { sites = Sites(Site, Site), vehicleType = "CAR", at = Instant })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, new { sites = Sites(Site), vehicleType = "CAR", at = "2026-11-06T12:00:00" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, new { sites = Sites(Site), vehicleType = "CAR", at = Instant, startAt = Instant })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, Window("2026-11-06T00:00:00Z", "2026-11-07T00:00:00.0000001Z"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, Window("2026-11-13T00:00:00.0000001Z", "2026-11-13T01:00:00Z"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Send(client, Window("2026-11-13T00:00:00Z", "2026-11-14T00:00:00Z"))).StatusCode);
-        foreach (var route in new[] { "/api/v1/pricing/calculate", "/api/v1/payments/orders" })
-        {
-            using var protectedRequest = new HttpRequestMessage(HttpMethod.Post, "https://synthetic.local" + route) { Content = JsonContent.Create(new { }) };
-            protectedRequest.Headers.Add(DiscoveryPriceHosting.Header, Good);
-            protectedRequest.Headers.Authorization = new("Bearer", "synthetic-operator");
-            Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(protectedRequest)).StatusCode);
-        }
-        app.Configuration["DiscoveryPricing:Operations:Previous:ExpiresAt"] = "2090-01-01T00:00:00Z";
-        Assert.Equal(HttpStatusCode.OK, (await Send(client, valid, key: Old)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(client, valid, key: "reservation:quote")).StatusCode);
     }
 
-    private static object Window(string startAt, string endAt) => new { siteIds = new[] { Site }, vehicleType = "CAR", at = Instant, startAt, endAt };
+    private static object Window(string startAt, string endAt) => new { sites = Sites(Site), vehicleType = "CAR", at = Instant, startAt, endAt };
 
     private static Task<HttpResponseMessage> Send(HttpClient client, object body, string? key = Good, string? bearer = null, bool https = true)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, (https ? "https" : "http") + "://synthetic.local" + DiscoveryPriceHosting.Route)
         { Content = JsonContent.Create(body) };
-        if (key != null) request.Headers.Add(DiscoveryPriceHosting.Header, key);
+        if (key != null)
+        {
+            const string issuer = "SmartParking.OperationService";
+            var now = DateTime.UtcNow;
+            var token = new JwtSecurityToken(issuer, "SmartParking.PaymentService",
+                [new Claim("sub", issuer), new Claim("sender", issuer), new Claim("permission", key)],
+                now.AddMinutes(-3), key == "expired" ? now.AddMinutes(-1) : now.AddMinutes(1),
+                new SigningCredentials(new RsaSecurityKey(SigningKey), SecurityAlgorithms.RsaSha256));
+            request.Headers.Authorization = new("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
+        }
         if (bearer != null) request.Headers.Authorization = new("Bearer", bearer);
         return client.SendAsync(request);
     }
@@ -136,15 +229,16 @@ public sealed class DiscoveryPriceHttpTests
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("items");
     }
 
-    private static async Task<WebApplication> Host(Action<PaymentDbContext> seed)
+    private static async Task<WebApplication> Host(Action<PaymentDbContext> seed, string environment = "Testing", bool allowHttp = false, string? peer = null)
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
+        // This focused host supplies only the dependencies of discovery handlers.
+        builder.Host.UseDefaultServiceProvider(options => { options.ValidateScopes = true; options.ValidateOnBuild = false; });
         builder.WebHost.UseTestServer();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["DiscoveryPricing:Operations:Current:Key"] = Good, ["DiscoveryPricing:Operations:Current:ExpiresAt"] = "2090-01-01T00:00:00Z",
-            ["DiscoveryPricing:Operations:Previous:Key"] = Old, ["DiscoveryPricing:Operations:Previous:ExpiresAt"] = "2000-01-01T00:00:00Z",
-            [$"DiscoveryPricing:SiteTenants:{Site}"] = Tenant.ToString(), [$"DiscoveryPricing:SiteTenants:{NoTariff}"] = Tenant.ToString()
+            ["ReservationIntegration:AllowHttp"] = allowHttp.ToString(),
+            ["ReservationIntegration:OperationsPublicKeyPem"] = SigningKey.ExportSubjectPublicKeyInfoPem()
         });
         var name = Guid.NewGuid().ToString();
         builder.Services.AddDbContext<PaymentDbContext>(o => o.UseInMemoryDatabase(name));
@@ -154,9 +248,15 @@ public sealed class DiscoveryPriceHttpTests
         builder.Services.AddSingleton<TimeProvider>(new FixedClock());
         builder.Services.AddAuthentication(DevAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, DevAuthenticationHandler>(DevAuthenticationHandler.SchemeName, null);
-        builder.Services.AddAuthorization();
+        builder.Services.AddOperationsServiceAuthentication(builder.Configuration);
         builder.Services.AddControllers().AddApplicationPart(typeof(PricingController).Assembly);
         var host = builder.Build();
+        if (peer is not null)
+            host.Use(async (ctx, next) =>
+            {
+                ctx.Connection.RemoteIpAddress = IPAddress.Parse(peer);
+                await next();
+            });
         host.UseDiscoveryPriceReads();
         host.UseAuthentication();
         host.UseAuthorization();
@@ -175,15 +275,22 @@ public sealed class DiscoveryPriceHttpTests
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.Parse("2026-11-06T00:00:00Z");
     }
 
-    private static void Add(PaymentDbContext db, string json, int version, string from, string? to, string scope = "SITE", Guid? tenant = null)
+    private static void Add(PaymentDbContext db, string json, int version, string from, string? to, string scope = "SITE", Guid? tenant = null, Guid? site = null)
     {
-        var tariff = new Tariff { Id = Guid.NewGuid(), TenantId = tenant ?? Tenant, SiteId = Site, Name = "Synthetic", VehicleType = "CAR" };
+        var tariff = new Tariff { Id = Guid.NewGuid(), TenantId = tenant ?? Tenant, SiteId = site ?? Site, Name = "Synthetic", VehicleType = "CAR" };
         db.Tariffs.Add(tariff);
         db.PolicyRevisions.Add(new PolicyRevision
         {
             Id = Guid.NewGuid(), PolicyId = tariff.Id, EffectiveFrom = DateTimeOffset.Parse(from),
             EffectiveTo = to is null ? null : DateTimeOffset.Parse(to), RevisionNumber = version,
-            ScopeType = scope, ScopeId = scope == "SITE" ? Site : Guid.NewGuid(), PolicyValuesJson = json
+            ScopeType = scope, ScopeId = scope switch
+            {
+                "SITE" => site ?? Site,
+                "TENANT" => tenant ?? Tenant,
+                "GLOBAL" => null,
+                _ => Guid.NewGuid()
+            },
+            PolicyValuesJson = json
         });
     }
 }

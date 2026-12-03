@@ -67,10 +67,6 @@ public sealed class PaymentPassTermsHttpAdapter(
 
     private string CreateServiceToken()
     {
-        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled"))
-        {
-            throw Unavailable();
-        }
 
         if (client.BaseAddress is null ||
             (client.BaseAddress.Scheme != Uri.UriSchemeHttps &&

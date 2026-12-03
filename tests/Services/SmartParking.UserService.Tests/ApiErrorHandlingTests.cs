@@ -237,6 +237,7 @@ public sealed class ApiErrorHandlingTests
     [InlineData("MFA_ALREADY_ENABLED", 409)]
     [InlineData("MFA_INVALID", 400)]
     [InlineData("DELIVERY_NOT_FOUND", 404)]
+    [InlineData("RESOURCE_NOT_FOUND", 404)]
     [InlineData("APPLICATION_NOT_FOUND", 404)]
     [InlineData("APPLICATION_CLOSED", 409)]
     [InlineData("SITE_ACCESS_DENIED", 403)]

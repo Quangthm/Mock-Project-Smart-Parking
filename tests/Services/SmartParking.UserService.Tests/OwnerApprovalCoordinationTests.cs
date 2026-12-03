@@ -74,6 +74,8 @@ public sealed class OwnerApprovalCoordinationTests
 
     private sealed class Fixture : IParkingDirectory
     {
+        public Task<DirectorySite?> ReadAdditionalSiteAsync(Guid siteId, Guid tenantId, Guid ownerId, DateTimeOffset reviewedAt, CancellationToken ct) =>
+            Task.FromResult<DirectorySite?>(null);
         public readonly StoreProxy Store;
         private readonly OwnerRegistrationService service;
         private readonly Guid admin = Guid.NewGuid();

@@ -54,4 +54,5 @@ public sealed record ParkingSessionHistoryEntry(
     string Status,
     int Version,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? LocationScannedAt = null);
+    DateTimeOffset? LocationScannedAt = null,
+    Guid? CurrentSpatialUnitId = null);

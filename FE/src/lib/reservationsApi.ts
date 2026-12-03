@@ -34,6 +34,7 @@ export interface ReviewedReservationQuote extends Omit<ReviewedReservationIntent
   canonicalPlate: string
   siteId: string
   validUntil: string
+  isCovered: boolean
   bookedAmount: number
   coveredAmount: number
   depositAmount: number

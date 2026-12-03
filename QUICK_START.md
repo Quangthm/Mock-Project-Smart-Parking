@@ -1,5 +1,9 @@
 # Quick start — SmartParking
 
+**3 December 2026 · SPARK-272 configuration cutover.** Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
+
+Run `.\setup.ps1` to prepare the normal database and broker project. Configure broker permissions and durable bindings. For an authorized MVP seed, follow the seed guide to bootstrap the Admin, verify policy history, build the seed dependencies and disconnect other database clients. Use PowerShell 7.6 for `pwsh -NoProfile -File .\scripts\seed-mvp-data.ps1 -Preview` and then `pwsh -NoProfile -File .\scripts\seed-mvp-data.ps1`. Start the application with `.\scripts\run-app-service.ps1 -Service All`.
+
 Hướng dẫn onboarding cho dev mới. Làm theo thứ tự: **Prerequisites → First-time Setup → Run Application → Verify Setup**. Các phần **Optional Features**, **Troubleshooting**, **Advanced Options** có thể bỏ qua ở lần chạy đầu.
 
 > Đã có checkout cũ và vừa `git pull` về branch mới? Đọc [mục 8](#8-pull-branch-mới--cập-nhật-image-service-và-schema-db) trước khi test — Docker không tự cập nhật image và DB volume không tự nhận SQL mới.
@@ -11,7 +15,7 @@ Hướng dẫn onboarding cho dev mới. Làm theo thứ tự: **Prerequisites �
 ```powershell
 git branch --show-current          # xác nhận đang ở branch làm việc
 .\setup.ps1                        # dựng DB + cấu hình credential + SonarQube
-# Cấu hình RSA/JWT ổn định theo mục 2 bên dưới trước khi chạy shared JWT
+# Assistant local tự chuẩn bị JWT/TLS/keyring mới hoặc giữ khóa ký đã cấu hình.
 .\scripts\run-app-service.ps1 -Service All   # chạy 6 container app (BE + FE)
 # Mở http://localhost:5173
 ```
@@ -26,7 +30,7 @@ Chi tiết từng bước và cách xử lý lỗi nằm ở các mục bên dư
 
 Tester chatbot đọc [hướng dẫn setup và test theo role](docs/04-testing/assistant-handoff-testing.md): có initializer local dùng đường dẫn root-relative và hai nhánh máy mới/máy đã chạy hệ thống.
 
-Khi tạo volume mới, Docker khởi tạo sẵn schema **AI Chatbot** trong `smartpark_iot`. Để chạy Assistant cùng app stack, chuẩn bị public key JWT, certificate cho keyring và bộ knowledge đã duyệt, rồi đặt `SMARTPARK_ASSISTANT_DOCKER_ENABLED=true` trong `.env`. Chạy setup và runner `All` như trên. Nếu volume đã chạy chatbot S05, xem bước nâng cấp trong [hướng dẫn Assistant Docker](LOCAL-SETUP.md#ai-chatbot-bằng-docker).
+Assistant và các cờ Guest/Chat/read mặc định bật trong cấu hình mới. Repo có sẵn knowledge 0.4.1 cho Docker local/QA. Chạy setup và runner `All`; setup tự thêm biến Assistant còn thiếu, mặc định pipeline `llm` và chuẩn bị JWT/TLS/keyring cho máy mới. Admin thêm API và **Test → Enable** như hiện tại. Cấu hình đã có (kể cả `legacy`/`false`) được giữ. Setup hoàn tất history index cho dữ liệu Assistant còn nguyên trạng; DB đã dùng cần backup/nâng cấp riêng. Các lựa chọn `false`, credential và setting đã có được giữ. Xem lệnh cụ thể và phụ thuộc User/Operations/discovery trong [hướng dẫn Assistant Docker](LOCAL-SETUP.md#ai-chatbot-bằng-docker).
 
 ## 1. Prerequisites
 
@@ -89,6 +93,12 @@ Template mới khai báo `SMARTPARK_JWT_ISSUER`, `SMARTPARK_JWT_AUDIENCE`, `SMAR
 `.env` đã có không được tự merge key mới: tự thêm các dòng cần thiết. Có `KeyId` nhưng key thiếu/placeholder/sai khiến UserService fail startup, kể cả Development. Chỉ standalone Development không có cả key lẫn KeyId mới dùng ephemeral key; restart làm JWT cũ mất hiệu lực. Private key chỉ tới UserService; các consumer chỉ nhận issuer/audience/JWKS URI và chưa có JWT middleware trong SPARK-327.
 
 > Ghi chú: `setup.ps1` **không** tự chạy API/FE. Sau khi setup xong, chuyển sang [mục 3](#3-run-application).
+
+### UserService → OperationService parking-history JWT (SPARK-241)
+
+Driver parking-session history uses a dedicated RS256 service JWT (`SmartParking.UserService` issuer/subject/sender, `SmartParking.OperationService` audience, `parking-sessions:history:read` permission, 60-second lifetime). There is no `ParkingHistoryIntegration:Enabled` switch. Keep the existing Driver JWT settings and key ID unchanged; add `SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH` and `SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH` to an existing `.env` manually because setup does not merge template additions. These independent settings may point to the existing Driver RSA pair or to a separate pair. UserService owns the private key; OperationService receives only the matching public key.
+
+Run `.\setup.ps1 -SkipDatabase -SkipRestore` to sync Visual Studio/direct `dotnet run` user-secrets, then restart User and Operation. For Docker, use `.\scripts\run-app-service.ps1 -Service User` and `.\scripts\run-app-service.ps1 -Service Operation`; the runner resolves paths from the repository root and mounts only the recipient's key read-only. Missing/invalid service-key configuration fails closed for history without making unrelated endpoints unavailable. Do not recreate databases for JWT configuration changes. See [LOCAL-SETUP §5.8](LOCAL-SETUP.md#58-userservice-to-operationservice-parking-history-jwt-spark-241) for same-pair/separate-pair examples, Base64 reuse and key derivation.
 
 ## 3. Run Application
 
@@ -383,6 +393,7 @@ DB đều bind loopback. Giao tiếp API xuyên máy cần URL host truy cập �
 | Giá trị container dùng (`SMARTPARK_SERVICE_KEY`, password admin/owner/operator) | `.\scripts\run-app-service.ps1 -Service All -NoBuild` — recreate container với env mới, không cần build image |
 | Giá trị runner host dùng theo phạm vi service | Restart `.\scripts\run-schema-service.ps1 -Service X` (private JWT settings chỉ tới UserService) |
 | Signing key / kid / issuer / audience / JWKS path | User-secrets: `./setup.ps1 -SkipDatabase -SkipRestore`, rồi restart UserService; container: `./scripts/run-app-service.ps1 -Service User -NoBuild`. Đổi trust settings thì recreate consumer liên quan. Giữ key qua restart thông thường; rotation có giới hạn ở LOCAL-SETUP §5.5. |
+| Parking-history service JWT key paths | `.\setup.ps1 -SkipDatabase -SkipRestore`, restart User and Operation host processes; Docker: `.\scripts\run-app-service.ps1 -Service User -NoBuild` and `.\scripts\run-app-service.ps1 -Service Operation -NoBuild`. No database recreation. |
 | Chạy Visual Studio/`dotnet run` (user-secrets) | `.\setup.ps1 -SkipDatabase -SkipRestore` — bước `[5/7]` ghi đè user-secrets lệch |
 | `SMARTPARK_PAYOS_*` (PaymentService) | `.\scripts\run-app-service.ps1 -Service Payment
 .\scripts\run-app-service.ps1 -Service Notification -NoBuild` (container) hoặc rerun `.\setup.ps1 -SkipDatabase -SkipRestore` (user-secrets). Rỗng = sandbox emulation. |

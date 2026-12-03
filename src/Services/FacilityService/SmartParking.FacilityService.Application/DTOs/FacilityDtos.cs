@@ -2,8 +2,6 @@ using SmartParking.FacilityService.Domain;
 
 namespace SmartParking.FacilityService.Application.DTOs;
 
-public sealed record GateSlotClaim(Guid TenantId, string VehicleType, Guid? PreferredSlotId = null, Guid? TargetUnitId = null, bool AllowReservedSlot = false);
-public sealed record GateSlotRelease(Guid TenantId);
 public sealed record BackupMarkBody(string Reason);
 public sealed record OperationBody(Guid IdempotencyKey, StructureEdit Edit, Guid? TenantId = null);
 public sealed record CreateSite(string Code, string Name, string Address, decimal? Latitude, decimal? Longitude, Guid? TenantId = null, string? LotType = null, string? ModelFileName = null, int? MaxFloors = null);

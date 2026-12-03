@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using SmartParking.OperationService.Persistence;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -12,18 +14,27 @@ namespace SmartParking.OperationService.Infrastructure.Clients;
 public sealed class SiteAppealAuthorizer(
     HttpClient userClient,
     IHttpContextAccessor httpContextAccessor,
-    ISiteOwnershipValidator ownerSiteValidator) : ISiteAppealAuthorizer
+    ISiteOwnershipValidator ownerSiteValidator,
+    IOwnerIdentityClient identity, ReservationDbContext db) : ISiteAppealAuthorizer
 {
-    public Task<AppealSiteActor> RequireSiteAppealReviewerAsync(Guid siteId, CancellationToken ct = default) =>
-        AuthorizeSiteAccessAsync(siteId, requireAppealReviewPermission: true, ct);
+    public Task<IReadOnlyList<AppealSiteActor>> ListAppealReviewerScopesAsync(Guid siteId, CancellationToken ct = default) =>
+        AuthorizeSiteAccessAsync(siteId, true, db.FinancialAppeals.Where(a => a.SiteId == siteId)
+            .Select(a => a.TenantId), allowActiveSite: true, ct);
 
-    public Task<AppealSiteActor> RequireSiteOperatorOrOwnerAsync(Guid siteId, CancellationToken ct = default) =>
-        AuthorizeSiteAccessAsync(siteId, requireAppealReviewPermission: false, ct);
+    public async Task<AppealSiteActor> RequireSiteAppealReviewerAsync(Guid siteId, Guid appealId, CancellationToken ct = default) =>
+        (await AuthorizeSiteAccessAsync(siteId, true, db.FinancialAppeals.Where(a => a.SiteId == siteId && a.Id == appealId)
+            .Select(a => a.TenantId), allowActiveSite: false, ct)).Single();
 
-    private async Task<AppealSiteActor> AuthorizeSiteAccessAsync(
-        Guid siteId,
-        bool requireAppealReviewPermission,
-        CancellationToken ct)
+    public async Task<AppealSiteActor> RequireSessionFineReaderAsync(Guid siteId, Guid sessionId, CancellationToken ct = default) =>
+        (await AuthorizeSiteAccessAsync(siteId, false, db.ParkingSessions.Where(s => s.SiteId == siteId && s.Id == sessionId)
+            .Select(s => s.TenantId), allowActiveSite: false, ct)).Single();
+
+    public async Task<AppealSiteActor> RequireSiteOperatorOrOwnerAsync(Guid siteId, CancellationToken ct = default) =>
+        (await AuthorizeSiteAccessAsync(siteId, false, null, allowActiveSite: true, ct)).Single();
+
+    private async Task<IReadOnlyList<AppealSiteActor>> AuthorizeSiteAccessAsync(
+        Guid siteId, bool requireAppealReviewPermission, IQueryable<Guid>? recordTenants,
+        bool allowActiveSite, CancellationToken ct)
     {
         var user = httpContextAccessor.HttpContext?.User;
         if (user?.Identity?.IsAuthenticated != true)
@@ -34,10 +45,23 @@ public sealed class SiteAppealAuthorizer(
         if (string.Equals(role, "owner", StringComparison.OrdinalIgnoreCase)
             || string.Equals(role, "BUSINESS_OWNER", StringComparison.OrdinalIgnoreCase))
         {
-            var tenantId = await ownerSiteValidator.ValidateOwnershipAsync(null, siteId, ct);
             var userId = ReadGuid(user, "sub") ?? ReadGuid(user, ClaimTypes.NameIdentifier)
                 ?? throw new ReservationGateException(401, "UNAUTHENTICATED", "User identity is missing.");
-            return new AppealSiteActor(userId, tenantId, siteId, "OWNER");
+            if (recordTenants is not null)
+            {
+                var scope = await identity.GetOwnerScopeAsync(ct);
+                if (scope.UserId != userId || scope.TenantIds.Contains(Guid.Empty))
+                    throw new ReservationGateException(403, "FORBIDDEN", "Owner scope could not be verified.");
+                var tenantIds = scope.TenantIds.ToArray();
+                var matches = await recordTenants.Where(id => tenantIds.Contains(id)).Distinct().ToListAsync(ct);
+                if (matches.Count != 0)
+                    return matches.Select(id => new AppealSiteActor(userId, id, siteId, "OWNER")).ToArray();
+                if (!allowActiveSite)
+                    throw new ReservationGateException(404, requireAppealReviewPermission ? "APPEAL_NOT_FOUND" : "PARKING_SESSION_NOT_FOUND",
+                        requireAppealReviewPermission ? "Appeal was not found." : "Parking session was not found.");
+            }
+            var tenantId = await ownerSiteValidator.ValidateOwnershipAsync(userId, siteId, ct);
+            return [new AppealSiteActor(userId, tenantId, siteId, "OWNER")];
         }
 
         if (string.Equals(role, "operator", StringComparison.OrdinalIgnoreCase)
@@ -74,7 +98,7 @@ public sealed class SiteAppealAuthorizer(
                     throw new ReservationGateException(403, "MISSING_APPEAL_REVIEW_PERMISSION", "Operator lacks APPEAL_REVIEW permission for this site.");
                 }
 
-                return new AppealSiteActor(userId, assignment.TenantId, siteId, "OPERATOR");
+                return [new AppealSiteActor(userId, assignment.TenantId, siteId, "OPERATOR")];
             }
             catch (ReservationGateException)
             {

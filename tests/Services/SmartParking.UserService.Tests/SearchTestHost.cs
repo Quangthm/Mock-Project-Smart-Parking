@@ -42,23 +42,29 @@ internal sealed class SearchTestHost : IAsyncDisposable
             b.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
                 ["Services:Key"] = new('k', 32), ["ConnectionStrings:Reservation"] = operationsConnection ?? "Host=synthetic.invalid;Database=synthetic",
                 ["ReservationIntegration:OperationsPrivateKeyPem"] = rsa.ExportRSAPrivateKeyPem(),
-                ["Discovery:Enabled"] = enabled.ToString(), ["Discovery:FacilityOrigin"] = "https://facility.invalid",
-                ["Discovery:PaymentOrigin"] = "https://payment.invalid", ["Discovery:PaymentServiceKey"] = Secret,
+                ["Discovery:Enabled"] = enabled.ToString(), ["Services:Parking"] = "https://facility.invalid",
+                ["Services:Payment"] = "https://payment.invalid", ["ReservationAdmission:BrokerUser"] = "synthetic", ["ReservationAdmission:BrokerPassword"] = "synthetic",
+                ["JwtValidation:Issuer"] = "synthetic", ["JwtValidation:Audience"] = "synthetic",
+                ["JwtValidation:JwksUri"] = "https://user.invalid/jwks",
                 ["Discovery:MaxAgeSeconds"] = "60", ["Discovery:ClockSkewSeconds"] = "1"
             });
             b.WebHost.UseTestServer();
             b.Services.AddSingleton<TimeProvider>(f.Clock);
-            if (capacityMode is not null && operationsConnection is null)
+            if (operationsConnection is null)
             {
-                f.CapacitySource = new SearchTestCapacity(f.Clock, capacityMode);
+                f.CapacitySource = new SearchTestCapacity(f.Clock, capacityMode ?? "default");
                 b.Host.ConfigureContainer<IServiceCollection>((_, services) => services.AddSingleton<IDiscoveryCapacityBatchReader>(f.CapacitySource));
             }
+            b.Host.ConfigureContainer<IServiceCollection>((_, services) =>
+            {
+                foreach (var hosted in services.Where(x => x.ServiceType == typeof(IHostedService) &&
+                    x.ImplementationType?.FullName != "Microsoft.AspNetCore.Hosting.GenericWebHostService").ToArray()) services.Remove(hosted);
+            });
             if (ephemeralProtection) b.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
             b.Logging.AddProvider(f.Logs);
             foreach (var name in new[] { "discovery-facility", "discovery-payment" })
                 b.Services.PostConfigure<HttpClientFactoryOptions>(name, o => o.HttpMessageHandlerBuilderActions.Add(x => x.PrimaryHandler = f.Owners));
         });
-        f.app.Configuration["ReservationIntegration:Enabled"] = "true";
         await f.app.StartAsync();
         f.Client = f.app.GetTestClient();
         f.Client.DefaultRequestHeaders.Authorization = new("Bearer", "SYNTHETIC-DRIVER");

@@ -8,7 +8,7 @@ import { PageHeader } from "../../../components/ui/PageHeader"
 import { getDrivingRoute, type DrivingRoute } from "../../../lib/routingApi"
 import { ParkingDetailsPanel } from "./ParkingDetailsPanel"
 import { useApp } from "../../../context/AppContext"
-import { DiscoveryError, discoveryAvailabilityLabel, discoveryPriceLabel, getLastBookedLocation, searchDiscoveryLots, type DiscoveryLotItem, type DiscoveryLotType, type DiscoverySearchParams, type DiscoverySort, type DiscoveryVehicleType } from "../../../lib/driverDiscoveryApi"
+import { DiscoveryError, discoveryAvailabilityLabel, discoveryAvailabilityPresentation, discoveryPriceLabel, getLastBookedLocation, searchDiscoveryLots, type DiscoveryLotItem, type DiscoveryLotType, type DiscoverySearchParams, type DiscoverySort, type DiscoveryVehicleType } from "../../../lib/driverDiscoveryApi"
 import type { BookingEntryIntent } from "../booking/bookingEntry"
 import { validCoordinates, type LatLng } from "../../../lib/parkingCoordinates"
 
@@ -356,9 +356,7 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true, guest
       const element = markersRef.current.get(lot.id)?.getElement()
       const button = element?.querySelector(".parking-map-label")
       if (!element || !button) continue
-      const label = discoveryAvailabilityLabel(lot)
-      const available = lot.fieldStatus.availability.freshness === "stale" ? null : lot.availability.availableCount
-      const level = available === null ? "unknown" : available > 0 ? "open" : "full"
+      const { label, marker, level } = discoveryAvailabilityPresentation(lot)
       const count = button.querySelector(".parking-map-label-count")
       const meta = button.querySelector(".parking-map-label-meta")
       const hover = element.querySelector(".parking-map-hover-status")
@@ -366,7 +364,7 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true, guest
       button.className = `parking-map-label is-${level}`
       button.classList.toggle("is-selected-parking-marker", detailsOpen && lot.id === selectedId)
       button.setAttribute("aria-label", lot.name + ", " + label + ". View parking details")
-      if (count) count.textContent = available === null ? "?" : String(available)
+      if (count) count.textContent = marker
       if (meta) meta.textContent = label
       if (hover) {
         hover.className = "parking-map-hover-status is-" + level

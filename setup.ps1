@@ -16,19 +16,56 @@ if ($AssistantCheck) {
         throw '-AssistantCheck cannot be combined with provisioning options.'
     }
     if (!$AssistantEnvPath) { $AssistantEnvPath = Join-Path $PSScriptRoot '.env' }
-    & (Join-Path $PSScriptRoot 'scripts/check-assistant-setup.ps1') -EnvPath $AssistantEnvPath
+    . (Join-Path $PSScriptRoot 'scripts/jwt-environment.ps1')
+    $previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
+    try {
+        Clear-ParkingHistoryEnvironment
+        & (Join-Path $PSScriptRoot 'scripts/check-assistant-setup.ps1') -EnvPath $AssistantEnvPath
+    } finally {
+        Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
+    }
     return
 }
 if ($AssistantEnvPath) { throw '-AssistantEnvPath requires -AssistantCheck.' }
 if ($RebuildAi -and !$WithAiCamera) { throw '-RebuildAi requires -WithAiCamera.' }
 $envFile = Join-Path $PSScriptRoot '.env'
+. (Join-Path $PSScriptRoot 'scripts/assistant-env.ps1')
+. (Join-Path $PSScriptRoot 'scripts/jwt-environment.ps1')
+$assistantInheritedSigningConfigured = @( (Get-JwtSigningEnvironment).Values | Where-Object { Test-JwtConfiguredValue $_ } ).Count -gt 0
 if (!$WithAssistant -and !$SkipDatabase -and !$RecreateDb -and (Test-Path -LiteralPath $envFile -PathType Leaf)) {
     $localSettings = & (Join-Path $PSScriptRoot 'scripts/load-env.ps1') -EnvPath $envFile -NoExport
+    . (Join-Path $PSScriptRoot 'scripts/assistant-defaults.ps1')
+    Set-AssistantDefaults $localSettings
     $WithAssistant = $localSettings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true'
 }
+function Confirm-AssistantSetup {
+    # Existing signing sources and custom protected material are never replaced.
+    $assistantSettings = & (Join-Path $PSScriptRoot 'scripts/load-env.ps1') -EnvPath $envFile -NoExport
+    if (!$assistantSettings['Assistant__Jwt__PublicKeyFile'] -and !$assistantSettings['Assistant__Jwt__PublicKeyPem'] -and
+        !$assistantSettings['Assistant__Management__KeyDirectory'] -and !$assistantSettings['Assistant__Management__KeyEncryptionCertificatePath'] -and
+        !$assistantSettings['SMARTPARK_USER_DOCKER_TLS_CERTIFICATE_PATH']) {
+        $existingSigning = @('SMARTPARK_JWT_PRIVATE_KEY_FILE','SMARTPARK_JWT_PRIVATE_KEY_PEM','SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64') |
+            Where-Object { $assistantSettings[$_] -and $assistantSettings[$_] -notlike 'replace-with-*' }
+        if (!$existingSigning -and $assistantInheritedSigningConfigured) {
+            throw 'Existing process JWT signing configuration found. Preserve/export that source into .env before initializing Assistant; no replacement key was generated.'
+        }
+        & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -Initialize -UseExistingSigningKey:([bool]$existingSigning)
+    }
+    & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -ValidateOnly
+}
+$assistantPreflightComplete = $false
 if ($WithAssistant) {
     if ($SkipDatabase -or $RecreateDb) { throw '-WithAssistant cannot be combined with -SkipDatabase or -RecreateDb.' }
-    & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -ValidateOnly
+    if (Test-Path -LiteralPath $envFile -PathType Leaf) {
+        $previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
+        try {
+            Clear-ParkingHistoryEnvironment
+            Confirm-AssistantSetup
+            $assistantPreflightComplete = $true
+        } finally {
+            Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
+        }
+    }
 }
 # SonarQube credentials are always prepared (like the database passwords); the
 # stack starts on a full run. -SkipSonarQube disables both; -SkipDatabase still
@@ -645,7 +682,17 @@ if (!$envExists -or $generated.Count) {
     [IO.File]::WriteAllLines($envFile, $lines, (New-Object Text.UTF8Encoding($false)))
     Write-Host 'Filled missing local credentials; existing configured values were preserved.' -ForegroundColor Green
 }
+Sync-AssistantEnvironment $envFile (Join-Path $taskRoot '.env.example')
 $settings = & (Join-Path $taskRoot 'scripts/load-env.ps1') -EnvPath $envFile
+if (!$SkipDatabase -and !$RecreateDb -and $settings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true') {
+    $WithAssistant = $true
+}
+if ($WithAssistant -and !$assistantPreflightComplete) {
+    Confirm-AssistantSetup
+    # Initializer may have written the signing file and cleared the Base64 placeholder.
+    # Secrets synchronization must use the finalized file rather than the template snapshot.
+    $settings = & (Join-Path $taskRoot 'scripts/load-env.ps1') -EnvPath $envFile
+}
 if ($settings['SMARTPARK_SERVICE_KEY'].Length -lt 32) { throw 'SMARTPARK_SERVICE_KEY must contain at least 32 characters.' }
 foreach ($name in @('SMARTPARK_ADMIN_PASSWORD','SMARTPARK_OWNER_PASSWORD','SMARTPARK_OPERATOR_PASSWORD')) {
     Assert-DevelopmentPassword $name $settings[$name]
@@ -748,17 +795,23 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         if ($settings['SMARTPARK_JWT_PRIVATE_KEY_FILE']) {
             $desired['Jwt:PrivateKeyPem'] = Read-JwtPrivateKeyFile $settings['SMARTPARK_JWT_PRIVATE_KEY_FILE'] $taskRoot
         }
+        $historyPrivateKeyPath = Resolve-LocalKeyFilePath `
+            $settings['SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'
+        if ($historyPrivateKeyPath) {
+            $desired['ParkingHistoryIntegration:UserServicePrivateKeyPath'] = $historyPrivateKeyPath
+        }
         $desired['DevelopmentAdmin:Email'] = $settings['SMARTPARK_ADMIN_EMAIL']
         $desired['DevelopmentAdmin:Password'] = $settings['SMARTPARK_ADMIN_PASSWORD']
         $desired['DevelopmentOwner:Email'] = $settings['SMARTPARK_OWNER_EMAIL']
         $desired['DevelopmentOwner:Password'] = $settings['SMARTPARK_OWNER_PASSWORD']
-        $desired['DevelopmentOperator:Email'] = $settings['SMARTPARK_OPERATOR_EMAIL']
+        $desired['DevelopmentOperator:Email'] = if ($settings.ContainsKey('DevelopmentOperator__Email')) {
+            [string]$settings['DevelopmentOperator__Email']
+        } else { $settings['SMARTPARK_OPERATOR_EMAIL'] }
         $desired['DevelopmentOperator:Password'] = $settings['SMARTPARK_OPERATOR_PASSWORD']
         $keyDirectory = $settings['SMARTPARK_WORKFLOW_KEY_DIRECTORY']
         if (!$keyDirectory) { $keyDirectory = '.cache/workflow-keys' }
         if (![IO.Path]::IsPathRooted($keyDirectory)) { $keyDirectory = Join-Path $taskRoot $keyDirectory }
         $desired['Workflow:KeyDirectory'] = $keyDirectory
-        $desired['Messaging:OutboxDeliveryEnabled'] = if ($settings['Messaging__OutboxDeliveryEnabled']) { $settings['Messaging__OutboxDeliveryEnabled'] } else { 'false' }
         $desired['Messaging:Enabled'] = if ($settings['SMARTPARK_MESSAGING_ENABLED']) { $settings['SMARTPARK_MESSAGING_ENABLED'] } else { 'false' }
         $desired['SMARTPARK_RABBITMQ_HOST'] = '127.0.0.1'
         $desired['SMARTPARK_RABBITMQ_PORT'] = $settings['SMARTPARK_RABBITMQ_PORT']
@@ -775,7 +828,19 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         $desired['JwtValidation:Audience'] = $jwtAudience
         $desired['JwtValidation:JwksUri'] = ([Uri]::new([Uri]$desired['Services:User'], $jwtPath)).AbsoluteUri
     }
+    if ($service -eq 'Reservation') {
+        $historyPublicKeyPath = Resolve-LocalKeyFilePath `
+            $settings['SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'
+        if ($historyPublicKeyPath) {
+            $desired['ParkingHistoryIntegration:UserServicePublicKeyPath'] = $historyPublicKeyPath
+        }
+    }
     if ($service -eq 'Payment') {
+        $desired['RabbitMQ:Host'] = '127.0.0.1'
+        foreach ($entry in @{ Port='PORT'; Username='USER'; Password='PASSWORD'; VirtualHost='VHOST' }.GetEnumerator()) {
+            $desired['RabbitMQ:' + $entry.Key] = $settings['SMARTPARK_RABBITMQ_' + $entry.Value]
+        }
+        $desired['JwtValidation:AllowInsecureTransport'] = [string]$settings['SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS']
         # PaymentService resolves the reservation API through Services:ReservationService:BaseUrl.
         $reservationUrl = $settings['SMARTPARK_SERVICE_RESERVATION_URL']
         if (!$reservationUrl) { $reservationUrl = 'http://localhost:5055/' }
@@ -786,27 +851,27 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         if ($settings['SMARTPARK_PAYOS_CHECKSUM_KEY']) { $desired['PayOs:ChecksumKey'] = $settings['SMARTPARK_PAYOS_CHECKSUM_KEY'] }
         if ($settings['SMARTPARK_PAYOS_BASE_URL']) { $desired['PayOs:BaseUrl'] = $settings['SMARTPARK_PAYOS_BASE_URL'] }
     }
-    if ($service -in @('User', 'Reservation')) {
-        $desired['ReservationAdmission:Enabled'] = if ($settings['SMARTPARK_RESERVATION_ADMISSION_ENABLED']) { $settings['SMARTPARK_RESERVATION_ADMISSION_ENABLED'] } else { 'false' }
-        $brokerPrefix = if ($service -eq 'User') { 'SMARTPARK_RESERVATION_USER' } else { 'SMARTPARK_RESERVATION_OPERATION' }
+    if ($service -in @('User', 'Parking', 'Reservation')) {
+        $brokerPrefix = if ($service -eq 'User') { 'SMARTPARK_RESERVATION_USER' } elseif ($service -eq 'Parking') { 'SMARTPARK_RESERVATION_FACILITY' } else { 'SMARTPARK_RESERVATION_OPERATION' }
         $desired['ReservationAdmission:BrokerUser'] = if ($settings[$brokerPrefix + '_BROKER_USER']) { $settings[$brokerPrefix + '_BROKER_USER'] } else { '' }
         $desired['ReservationAdmission:BrokerPassword'] = if ($settings[$brokerPrefix + '_BROKER_PASSWORD']) { $settings[$brokerPrefix + '_BROKER_PASSWORD'] } else { '' }
         if ($service -eq 'Reservation') {
             $desired['JwtValidation:AllowInsecureTransport'] = if ($settings['SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS']) { $settings['SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS'] } else { 'false' }
             $desired['Cors:AllowedOrigins'] = $settings['SMARTPARK_OPERATION_CORS_ORIGINS']
-            $desired['Messaging:AuditEnabled'] = if ($settings['SMARTPARK_OPERATION_AUDIT_ENABLED']) { $settings['SMARTPARK_OPERATION_AUDIT_ENABLED'] } else { 'false' }
-            $desired['Messaging:OutboxDeliveryEnabled'] = if ($settings['Messaging__OutboxDeliveryEnabled']) { $settings['Messaging__OutboxDeliveryEnabled'] } else { 'false' }
             $desired['SMARTPARK_RABBITMQ_HOST'] = '127.0.0.1'
             $desired['SMARTPARK_RABBITMQ_PORT'] = $settings['SMARTPARK_RABBITMQ_PORT']
             $desired['SMARTPARK_RABBITMQ_VHOST'] = $settings['SMARTPARK_RABBITMQ_VHOST']
         }
     }
     if ($service -in @('Parking', 'Payment', 'Reservation')) {
-        $desired['ReservationIntegration:Enabled'] = if ($settings['SMARTPARK_RESERVATION_FACILITY_ENABLED']) { $settings['SMARTPARK_RESERVATION_FACILITY_ENABLED'] } else { 'false' }
         if ($service -eq 'Reservation') {
+            $desired['ReservationAdmission:OverallTimeoutSeconds'] = [string]$settings['SMARTPARK_RESERVATION_ADMISSION_TIMEOUT_SECONDS']
+            $desired['Discovery:MaxAgeSeconds'] = if ($settings['Discovery__MaxAgeSeconds']) { $settings['Discovery__MaxAgeSeconds'] } else { '60' }
+            $desired['Discovery:ClockSkewSeconds'] = if ($settings['Discovery__ClockSkewSeconds']) { $settings['Discovery__ClockSkewSeconds'] } else { '5' }
             $desired['ReservationIntegration:AllowHttp'] = if ($settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP']) { $settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP'] } else { 'false' }
             $desired['ReservationIntegration:OperationsPrivateKeyPath'] = if ($settings['SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH']) { $settings['SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH'] } else { '' }
         } else {
+            $desired['ReservationIntegration:AllowHttp'] = if ($settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP']) { $settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP'] } else { 'false' }
             $desired['ReservationIntegration:OperationsPublicKeyPath'] = if ($settings['SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH']) { $settings['SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH'] } else { '' }
         }
     }
@@ -819,9 +884,19 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
     # Optional keys (JWT PEM, SMTP fields) that are no longer configured in .env are removed.
     $removable = @()
     $optionalNames = @('Jwt:PrivateKeyPem','Jwt:PrivateKeyPemBase64','Jwt:KeyId','Otp:Smtp:Host','Otp:Smtp:Port','Otp:Smtp:Username','Otp:Smtp:Password','Otp:Smtp:From')
+    $optionalNames += @('ParkingHistoryIntegration:Enabled')
+    if ($service -eq 'User') {
+        $optionalNames += @('ParkingHistoryIntegration:UserServicePrivateKeyPath')
+    }
+    if ($service -eq 'Reservation') {
+        $optionalNames += @('ParkingHistoryIntegration:UserServicePublicKeyPath')
+    }
     $optionalNames += @('MediaStorage:Cloudinary:CloudName','MediaStorage:Cloudinary:ApiKey','MediaStorage:Cloudinary:ApiSecret','MediaStorage:Enabled')
     # Remove any old private-signing aliases accidentally stored by other services.
     if ($service -ne 'User') { $optionalNames += @($existingByService[$service].Keys | Where-Object { Test-JwtSigningSecretName $_ }) }
+    $optionalNames += @('ReservationAdmission:Enabled','ReservationAdmission:SagaConsumersEnabled','ReservationIntegration:Enabled','ReservationIntegration:ReviewedSettlementEnabled','Messaging:AuditEnabled','Messaging:OutboxDeliveryEnabled','Discovery:Enabled','Discovery:FacilityOrigin','Discovery:PaymentOrigin','Discovery:UserOrigin','Discovery:PaymentServiceKey')
+    $optionalNames += @($existingByService[$service].Keys | Where-Object { $_ -match '^DiscoveryPricing:(SiteTenants:|Operations:(Current|Previous):(Key|ExpiresAt)$)' })
+    if ($service -ne 'User') { $optionalNames += 'Messaging:Enabled' }
     foreach ($name in ($optionalNames | Select-Object -Unique)) {
         if (!$desired.Contains($name) -and $existingByService[$service].ContainsKey($name)) { $removable += $name }
     }

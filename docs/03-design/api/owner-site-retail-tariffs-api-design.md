@@ -1,5 +1,7 @@
 # Owner Site Retail Parking Tariffs — API Design Specification
 
+**3 December 2026 · SPARK-272 configuration cutover.** Discovery reads the effective immutable SITE revision for hourly tariffs and whole-stay estimates. Explicit discoveryEstimate terms take precedence over versioned Owner grace.
+
 > **Status:** `Implemented` (Backend in `PaymentService`; FE wiring pending)  
 > **Owning Service:** `SmartParking.PaymentService` (Port `5065`)  
 > **Business Rules:** `BR-PAY-01`, `BR-PAY-06`, `UC-POL-01`  

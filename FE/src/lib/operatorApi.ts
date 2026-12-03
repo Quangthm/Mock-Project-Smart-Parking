@@ -61,24 +61,7 @@ export interface OperatorSlot extends ParkingSlot {
   reservationState: ReservationState
   physicalState: PhysicalState
   isBookable: boolean
-  demoPlate?: string
-  demoImageUrl?: string
-  demoCheckedInAt?: string
-  demoSession?: DemoSlotSession
-}
-
-export interface DemoSlotSession {
-  id: string
-  reservationId?: string | null
-  originalPlate: string
-  normalizedPlate: string
-  vehicleType: string
-  ticketReference: string
-  entryTime: string
-  exitTime: string | null
-  status: string
-  entryImageUrl: string | null
-  exitImageUrl: string | null
+  parkingSession?: ParkingSessionHistoryEntry
 }
 
 /**
@@ -229,6 +212,7 @@ export interface ParkingSessionHistoryEntry {
   status: string
   version: number
   createdAt: string
+  currentSpatialUnitId?: string | null
   locationScannedAt?: string | null
 }
 
@@ -841,11 +825,10 @@ export const reservationApi = {
     )
   },
 
-  scanParkingSession(siteId: string, referenceId: string, slotId: string) {
+  scanParkingSession(siteId: string, referenceId: string) {
     return parkingSessionRequest<ParkingSessionHistoryEntry>(
       `/${encodeURIComponent(referenceId)}/scan?siteId=${encodeURIComponent(siteId)}`,
       "POST",
-      { slotId },
     )
   },
 
@@ -880,11 +863,11 @@ export const reservationApi = {
     )
   },
 
-  walkInCheckIn(siteId: string, plateNumber: string, imageData?: string, vehicleType?: string, slotId?: string) {
+  walkInCheckIn(siteId: string, plateNumber: string, imageData?: string, vehicleType?: string) {
     return parkingSessionRequest<WalkInParkingSession>(
       `/walk-in/check-in?siteId=${encodeURIComponent(siteId)}`,
       "POST",
-      { plateNumber, imageData, vehicleType, slotId },
+      { plateNumber, imageData, vehicleType },
     )
   },
 

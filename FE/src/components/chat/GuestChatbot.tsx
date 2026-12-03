@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
-import { assistantApi, assistantConfigured } from "../../lib/assistantApi"
+import { assistantApi, assistantConfigured, type AssistantOrigin } from "../../lib/assistantApi"
 import type { Role } from "../../lib/types"
 import { FloatingChatbot, type GuestChatTransport } from "./FloatingChatbot"
 
-async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean): ReturnType<GuestChatTransport["send"]> {
+async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean, operator: boolean, origin?: AssistantOrigin): ReturnType<GuestChatTransport["send"]> {
   let data
   try {
-    data = await assistantApi.guest(message, "auto", signal)
+    data = await assistantApi.guest(message, "auto", signal, operator, origin)
   } catch (error) {
     if (signal.aborted) throw error
     if (error instanceof DOMException && error.name === "TimeoutError")
@@ -22,16 +22,10 @@ async function sendGuest(message: string, signal: AbortSignal, signedIn: boolean
   if (mode !== "provider" && mode !== "knowledge" && mode !== "system") throw new Error("SmartParking couldn't return guidance right now.")
   const loginRequired = data.outcome === "handoff" && Array.isArray(data.actions) &&
     data.actions.some(action => action?.type === "login")
-  let reply = data.content
-  if (loginRequired && signedIn) {
-    reply = data.replyLocale === "en"
-      ? "Use the assistant on the Driver dashboard to view a Driver account’s vehicles and reservations."
-      : "Dùng trợ lý trong dashboard Driver để xem xe và lịch đặt của tài khoản Driver."
-  }
-  return { reply, mode, loginRequired: loginRequired && !signedIn }
+  return { reply: data.content, mode, loginRequired: loginRequired && !signedIn, cards: Array.isArray(data.cards) ? data.cards : [], actions: Array.isArray(data.actions) ? data.actions : [], outcome: data.outcome }
 }
 
-export function GuestChatbot({ role = "driver", onSignIn, keepVisible = false }: { role?: Role; onSignIn?: (question: string) => void; keepVisible?: boolean }) {
+export function GuestChatbot({ role = "driver", onSignIn }: { role?: Role; onSignIn?: (question: string) => void }) {
   const [ready, setReady] = useState(false)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -63,23 +57,8 @@ export function GuestChatbot({ role = "driver", onSignIn, keepVisible = false }:
       document.removeEventListener("visibilitychange", refresh)
     }
   }, [open])
-  return ready || keepVisible ? <FloatingChatbot role={role} onOpenChange={setOpen} guest={{
-    send: async (message, signal) => {
-      if (!assistantConfigured) throw new Error("SmartParking AI is not configured yet. Please try again later.")
-      if (!ready) {
-        let status
-        try {
-          status = await assistantApi.status(signal)
-        } catch {
-          throw new Error("SmartParking AI is temporarily unavailable. Please try again later.")
-        }
-        if (!status.enabled || !status.guestFaq) {
-          throw new Error("SmartParking AI is not ready to answer questions yet. Please try again later.")
-        }
-        setReady(true)
-      }
-      return sendGuest(message, signal, !onSignIn)
-    },
+  return ready ? <FloatingChatbot role={role} onOpenChange={setOpen} guest={{
+    send: (message, signal, origin) => sendGuest(message, signal, !onSignIn, role === "operator", origin),
     onSignIn,
   }} /> : null
 }

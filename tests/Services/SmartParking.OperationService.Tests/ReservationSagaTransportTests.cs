@@ -30,7 +30,7 @@ public sealed class ReservationSagaTransportTests : IReservationQuoteOwner
     public Task<PaymentReservationQuote> ReadProofAsync(Guid accountId, Guid quoteId, CancellationToken ct)
     {
         if (Interlocked.Increment(ref proofReads) == 1) throw new IOException("Transient quote read failure.");
-        return new UnavailableReservationQuoteOwner().ReadProofAsync(accountId, quoteId, ct);
+        throw new InvalidOperationException("No proof configured for this test.");
     }
     private readonly Guid account = Guid.NewGuid();
     private readonly Guid key = Guid.NewGuid();
@@ -96,26 +96,14 @@ public sealed class ReservationSagaTransportTests : IReservationQuoteOwner
     }
 
     [Fact]
-    public async Task DisabledAdmissionFailsClosedAndDoesNotRecognizeRetiredTermsRoute()
+    public void MissingConfigurationFailsAtStartupWithRetiredFlags()
     {
-        await using var host = OperationHost.Build([], builder =>
+        Assert.Throws<InvalidOperationException>(() => OperationHost.Build([], builder =>
         {
             builder.Configuration.Sources.Clear();
-            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Reservation"] = "Host=127.0.0.1;Port=1;Database=unused",
-                ["Services:Key"] = "test-only-placeholder-key-for-isolated-host"
-            });
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
-        });
-        await host.StartAsync();
-        using var http = new HttpClient { BaseAddress = new Uri(host.Urls.Single()) };
-        using var disabled = await http.PostAsJsonAsync("/api/reservation-requests", new { });
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, disabled.StatusCode);
-        var failure = await disabled.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("RESERVATION_ADMISSION_DISABLED", failure.GetProperty("code").GetString());
-        using var retired = await http.PostAsJsonAsync("/api/reservation-terms", new { });
-        Assert.Equal(HttpStatusCode.NotFound, retired.StatusCode);
+            builder.Configuration["Services:Key"] = "test-only-placeholder-key-for-isolated-host";
+            builder.Configuration["ReservationAdmission:Enabled"] = "false";
+        }));
     }
 
     private static async Task AssertInvalid(HttpResponseMessage response)
@@ -264,7 +252,7 @@ public sealed class ReservationSagaTransportTests : IReservationQuoteOwner
         }
         // A new process has no ambient MassTransit logging scope from the stopped host.
         LogContext.Current = null;
-        await using var recovered = Build(enableTestCapture: false);
+        await using var recovered = Build();
         await recovered.StartAsync();
         await WaitFor(recovered, pending, "Final");
         using var reader = new HttpClient { BaseAddress = new Uri(recovered.Urls.Single()) };
@@ -277,8 +265,8 @@ public sealed class ReservationSagaTransportTests : IReservationQuoteOwner
         Assert.NotEqual(pending, replay);
         reader.DefaultRequestHeaders.Remove("Idempotency-Key");
         reader.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
-        using var gated = await reader.PostAsJsonAsync("/api/reservation-requests", intent);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, gated.StatusCode);
+        var acceptedAfterRestart = await Submit(reader, intent);
+        Assert.NotEqual(replay, acceptedAfterRestart);
         await recovered.StopAsync();
     }
 
@@ -315,7 +303,7 @@ public sealed class ReservationSagaTransportTests : IReservationQuoteOwner
             await Task.Delay(100, timeout.Token);
     }
 
-    private WebApplication Build(bool enableTestCapture = true) => OperationHost.Build([], builder =>
+    private WebApplication Build() => OperationHost.Build([], builder =>
     {
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection();
@@ -325,9 +313,12 @@ public sealed class ReservationSagaTransportTests : IReservationQuoteOwner
         builder.Configuration["SMARTPARK_RABBITMQ_PORT"] = Environment.GetEnvironmentVariable("SMARTPARK_SAGA_TEST_BROKER_PORT");
         builder.Configuration["SMARTPARK_RABBITMQ_VHOST"] = Environment.GetEnvironmentVariable("SMARTPARK_SAGA_TEST_VHOST");
         builder.Configuration["Services:Key"] = "test-only-placeholder-key-for-isolated-host";
-        builder.Configuration["ReservationAdmission:Enabled"] = "true";
-        builder.Configuration["ReservationAdmission:SagaConsumersEnabled"] = "true";
-        builder.Configuration["Messaging:OutboxDeliveryEnabled"] = "true";
+        using var serviceKey = System.Security.Cryptography.RSA.Create(2048);
+        builder.Configuration["ReservationIntegration:OperationsPrivateKeyPem"] = serviceKey.ExportPkcs8PrivateKeyPem();
+        builder.Configuration["Services:Parking"] = "https://facility.invalid";
+        builder.Configuration["Services:Payment"] = "https://payment.invalid";
+        builder.Configuration["Discovery:MaxAgeSeconds"] = "60";
+        builder.Configuration["Discovery:ClockSkewSeconds"] = "5";
         builder.Configuration["JwtValidation:Issuer"] = "urn:test";
         builder.Configuration["JwtValidation:Audience"] = "urn:test";
         builder.Configuration["JwtValidation:JwksUri"] = "https://localhost/unused";
@@ -336,7 +327,6 @@ public sealed class ReservationSagaTransportTests : IReservationQuoteOwner
         {
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<IReservationQuoteOwner>(this);
-            if (enableTestCapture) services.AddScoped<IQuoteAdmissionStarter, AdmissionMessages>();
             services.AddAuthentication(options => options.DefaultScheme = "test")
                 .AddScheme<AuthenticationSchemeOptions, AdmissionTestAuthentication>("test", _ => { });
         });

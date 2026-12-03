@@ -1090,7 +1090,7 @@ SET LOCAL search_path = public, pg_catalog;
 SET LOCAL lock_timeout = '5s';
 CREATE TABLE IF NOT EXISTS outbox_events (
     event_id        UUID PRIMARY KEY,
-    event_type      TEXT NOT NULL,        -- 'SlotStateChanged' | 'OccupancyReleased' | 'OccupancyChanged' | 'ZoneCapacityChanged'
+    event_type      TEXT NOT NULL,
     occurred_at     TIMESTAMPTZ NOT NULL,
     sequence_number BIGINT NOT NULL,
     site_id         UUID NOT NULL,
@@ -1119,12 +1119,31 @@ CREATE INDEX IF NOT EXISTS ix_outbox_events_claimable
 CREATE INDEX IF NOT EXISTS ix_outbox_events_site_sequence
     ON outbox_events (site_id, sequence_number);
 
--- Per-site outbox sequence allocator (AUD-SAGA-01).
--- Row-level UPSERT makes sequence allocation atomic; no MAX()+1 read-modify-write race.
-CREATE TABLE IF NOT EXISTS site_event_sequences (
-    site_id UUID PRIMARY KEY,
-    last_sequence BIGINT NOT NULL DEFAULT 0,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+-- A same-named table can still be unreadable by the claim/broadcast worker.
+DO $verify_realtime$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM (VALUES
+            ('event_id', 'uuid', true), ('event_type', 'text', true),
+            ('occurred_at', 'timestamptz', true), ('sequence_number', 'bigint', true),
+            ('site_id', 'uuid', true), ('payload', 'jsonb', true),
+            ('published_at', 'timestamptz', false), ('locked_until', 'timestamptz', false)
+        ) AS expected(name, type_name, required)
+        WHERE NOT EXISTS (
+            SELECT FROM pg_attribute a
+            WHERE a.attrelid = 'public.outbox_events'::regclass
+              AND a.attname = expected.name AND NOT a.attisdropped
+              AND a.atttypid = expected.type_name::regtype AND a.attnotnull = expected.required
+        )
+    ) OR NOT EXISTS (
+        SELECT FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attname = 'event_id'
+        WHERE c.conrelid = 'public.outbox_events'::regclass AND c.contype = 'p'
+          AND c.conkey = ARRAY[a.attnum]
+    ) THEN
+        RAISE EXCEPTION 'Incompatible Operations realtime outbox columns or event key. Preserve pending events for reviewed migration.';
+    END IF;
+END
+$verify_realtime$;
 COMMIT;
 -- END SPARK-244 realtime-outbox

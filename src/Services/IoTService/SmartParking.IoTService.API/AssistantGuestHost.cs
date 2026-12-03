@@ -6,6 +6,7 @@ using SmartParking.IoTService.API.Http;
 using SmartParking.IoTService.API.Management;
 using SmartParking.IoTService.Application.Assistant;
 using SmartParking.IoTService.Application.Assistant.Guest;
+using SmartParking.IoTService.Application.Assistant.Knowledge;
 using SmartParking.IoTService.Infrastructure.Assistant.Guest;
 namespace SmartParking.IoTService.API;
 
@@ -24,6 +25,9 @@ public static class AssistantGuestHost
             builder.Services.AddAssistantProviderTransport();
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.TryAddSingleton(new GuestOptions(builder.Configuration.GetValue<bool>("Assistant:Guest:ReleaseEnabled")));
+        builder.Services.TryAddSingleton(new FaqPipelineOptions(builder.Configuration["Assistant:Faq:Pipeline"] ?? new FaqPipelineOptions().Pipeline));
+        builder.Services.TryAddSingleton(sp => FaqLlm(builder.Configuration.GetSection("Assistant:Faq:Llm"),
+            sp.GetRequiredService<GuestOptions>(), sp.GetService<Application.Assistant.Chat.ChatOptions>()));
         builder.Services.TryAddSingleton<IPublicKnowledge>(sp => new PublicKnowledgeFile(
             builder.Configuration["Assistant:Guest:KnowledgeDirectory"] ?? "", sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<IMeterFactory>()));
@@ -47,11 +51,16 @@ public static class AssistantGuestHost
                     ? RateLimitPartition.GetConcurrencyLimiter("guest", _ => new() { PermitLimit = 2, QueueLimit = 0 })
                     : RateLimitPartition.GetNoLimiter("other"));
             // Trust socket address only. Proxy forwarding requires separately reviewed KnownProxies setup.
-            o.AddPolicy("guest-message", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            // A verified Operator has its own window per account, so staff behind one address do not share the guest window.
+            o.AddPolicy("guest-message", ctx => RateLimitPartition.GetFixedWindowLimiter(
+                GuestEndpoints.VerifiedOperator(ctx) is { } actor ? "operator:" + actor.AccountId
+                    : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             o.AddPolicy("chat-read", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.FindFirst("account_id")?.Value ?? "anonymous", _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             o.AddPolicy("guest-status", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
         var app = builder.Build();
+        app.Services.GetRequiredService<FaqLlmOptions>();
         app.UseMiddleware<AssistantRequestMetrics>();
         app.UseAssistantHttp();
         app.UseRouting();
@@ -64,5 +73,32 @@ public static class AssistantGuestHost
         if (chatAvailable) app.MapChat();
         app.MapGet("/health/live", () => Results.NoContent());
         return app;
+    }
+
+    private static FaqLlmOptions FaqLlm(IConfiguration section, GuestOptions guest, Application.Assistant.Chat.ChatOptions? chat)
+    {
+        var defaults = new FaqLlmOptions();
+        static TimeSpan? Seconds(IConfiguration config, string key) =>
+            config.GetValue<int?>(key) is { } value ? TimeSpan.FromSeconds(value) : null;
+        var options = new FaqLlmOptions
+        {
+            MaximumAttempts = section.GetValue("MaximumAttempts", defaults.MaximumAttempts),
+            AttemptTimeout = Seconds(section, "AttemptTimeoutSeconds") ?? defaults.AttemptTimeout,
+            AiTimeout = Seconds(section, "AiTimeoutSeconds") ?? defaults.AiTimeout,
+            TotalTimeout = Seconds(section, "TotalTimeoutSeconds"),
+            ThinkingLevel = section["ThinkingLevel"] ?? defaults.ThinkingLevel,
+            Cooldown = Seconds(section, "CooldownSeconds") ?? defaults.Cooldown,
+            CooldownAfterFailures = section.GetValue("CooldownAfterFailures", defaults.CooldownAfterFailures),
+            // -1 turns the retry off; other negative values fail validation.
+            RetryDelay = section.GetValue<int?>("RetryDelayMilliseconds") switch
+            {
+                null => defaults.RetryDelay,
+                -1 => null,
+                var delay => TimeSpan.FromMilliseconds(delay.Value)
+            }
+        };
+        // Fail at startup instead of on the first llm request.
+        return chat is null ? options.Validated(guest.TimeoutMilliseconds)
+            : options.Validated(guest.TimeoutMilliseconds, chat.DeadlineMilliseconds);
     }
 }

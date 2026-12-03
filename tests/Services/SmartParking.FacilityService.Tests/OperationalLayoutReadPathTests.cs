@@ -8,9 +8,8 @@ namespace SmartParking.FacilityService.Tests;
 public sealed class OperationalLayoutReadPathTests
 {
     [Fact]
-    public async Task ReadOperationalAsyncDoesNotCallStructureCommitments()
+    public async Task SanitizedCallerReceivesMaskedCountsAndReservationState()
     {
-        var commitments = new RecordingCommitments();
         var readResult = new OperationalLayoutReadResult(
             BuildProjection(),
             14,
@@ -24,25 +23,10 @@ public sealed class OperationalLayoutReadPathTests
         var layout = await handler.Handle(
             new GetOperationalLayoutQuery(Guid.NewGuid(), null, null), CancellationToken.None);
 
-        Assert.Equal(0, commitments.ReadSnapshotCalls);
-
         // The reader's full-site masked counts flow through the single redaction choke point.
         Assert.Equal(14, layout.Metrics.ReservedCount);
         Assert.Equal(10, layout.Metrics.ZoneCapacities[0].ZoneOnlyReservedCount);
         Assert.Equal(ReservationState.RESERVED, layout.Slots[0].ReservationState);
-    }
-
-    private sealed class RecordingCommitments : IStructureCommitments
-    {
-        public int ReadSnapshotCalls { get; private set; }
-
-        public Task<CommitmentSnapshot> ReadSnapshotAsync(
-            Guid tenantId, Guid siteId, CancellationToken cancellationToken)
-        {
-            ReadSnapshotCalls++;
-            throw new InvalidOperationException(
-                "ReadOperationalAsync must not read a structure commitment snapshot.");
-        }
     }
 
     private sealed class StubReader(OperationalLayoutReadResult result) : IOperationalLayoutReader

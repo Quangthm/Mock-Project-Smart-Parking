@@ -98,8 +98,10 @@ CREATE TABLE assistant_conversations (
 );
 CREATE INDEX idx_assistant_conversations_user ON assistant_conversations(user_id, updated_at DESC);
 CREATE UNIQUE INDEX ux_assistant_conversation_client ON assistant_conversations(owner_account_id,chat_role,client_conversation_id);
-CREATE UNIQUE INDEX ux_assistant_conversation_current ON assistant_conversations(owner_account_id,chat_role)
-    WHERE chat_role IS NOT NULL AND deleted_at IS NULL;
+-- Final history state matches the reviewed 20261201 Assistant history upgrade.
+CREATE INDEX ix_assistant_conversation_history
+    ON assistant_conversations(owner_account_id,chat_role,(COALESCE(last_message_at,created_at)) DESC,id DESC)
+    WHERE chat_role IS NOT NULL;
 CREATE INDEX ix_assistant_conversation_activity ON assistant_conversations(owner_account_id,(COALESCE(last_message_at,created_at)) DESC,id DESC);
 CREATE INDEX ix_assistant_conversation_expiry ON assistant_conversations(expires_at) WHERE NOT retention_hold;
 

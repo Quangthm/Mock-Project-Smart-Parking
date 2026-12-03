@@ -8,8 +8,6 @@ using SmartParking.IoTService.Application.Assistant.Knowledge;
 
 namespace SmartParking.IoTService.Infrastructure.Assistant.Knowledge;
 
-public sealed record DemoGroundedOptions(string KnowledgeDirectory, string Provider, string Model, string ApiKey, IReadOnlyList<GroundedSource>? PublicSources = null, string? Locale = null, string? SourceLocale = null);
-
 // Stateless demo only. One provider request, no retries, tools, account data or conversation history.
 public sealed class DemoGroundedGenerator : IDemoGroundedGenerator, IDisposable
 {
@@ -107,11 +105,12 @@ public sealed class DemoGroundedGenerator : IDemoGroundedGenerator, IDisposable
     };
     private HttpRequestMessage Request(string input)
     {
+        var instructions = options.PresentationInstruction is { } presentation ? Instructions + "\n" + presentation : Instructions;
         if (options.Provider == "openai")
         {
             var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
-            request.Content = JsonContent.Create(new { model = options.Model, instructions = Instructions, input, store = false, stream = false,
+            request.Content = JsonContent.Create(new { model = options.Model, instructions, input, store = false, stream = false,
                 max_output_tokens = 2048, text = new { format = new { type = "json_schema", name = "smartpark_demo_faq", strict = true, schema = Schema } } });
             return request;
         }
@@ -121,7 +120,7 @@ public sealed class DemoGroundedGenerator : IDemoGroundedGenerator, IDisposable
             request.Headers.Add("x-goog-api-key", options.ApiKey);
             request.Content = JsonContent.Create(new
             {
-                systemInstruction = new { parts = new[] { new { text = Instructions } } },
+                systemInstruction = new { parts = new[] { new { text = instructions } } },
                 contents = new[] { new { role = "user", parts = new[] { new { text = input } } } },
                 generationConfig = new { maxOutputTokens = 2048,
                     thinkingConfig = new { thinkingLevel = "LOW", includeThoughts = false },

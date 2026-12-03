@@ -30,8 +30,6 @@ public sealed class GetOperationalLayoutQueryHandler(
             caller.TenantIds[0] != Guid.Empty;
         var scope = ScopeFor(caller);
 
-        // This read path never takes an edit hold or a ReservationService snapshot; the
-        // reader closes its RepeatableRead transaction before returning.
         OperationalLayoutReadResult result;
         try
         {

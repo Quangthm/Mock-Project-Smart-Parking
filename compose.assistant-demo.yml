@@ -29,7 +29,7 @@ services:
       Assistant__Management__KeyEncryptionCertificatePath: /app/management-keys/admin.pfx
       Assistant__Management__KeyEncryptionCertificatePassword: ${ASSISTANT_MANAGEMENT_CERT_PASSWORD:-}
     volumes:
-      - ./docs/03-design/ai/p1/knowledge:/app/demo-knowledge:ro
+      - ./docs/03-design/ai/smartparkdocker/knowledge/0.4.1:/app/demo-knowledge:ro
       - assistant-management-keys:/app/management-keys
     ports:
       - "127.0.0.1:5095:8080"

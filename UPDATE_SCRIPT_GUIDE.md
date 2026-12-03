@@ -1,5 +1,7 @@
 # Bảo trì setup SmartParking
 
+**3 December 2026 · SPARK-272 configuration cutover.** Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
+
 `setup.ps1` được tracked trong Git. Đây là implementation hiện tại; script in progress lines `[1/7]`…`[7/7]` (cộng dòng con `[n/6]` cho từng DB service) để xác định nhanh bước lỗi — mapping bước ↔ lỗi thường gặp ở [QUICK_START.md](QUICK_START.md).
 
 ## Luồng và tham số
@@ -29,11 +31,11 @@ AI camera dùng các helper trong `setup.ps1`: `Test-AiModelAssets`/`Assert-AiMo
 
 ## Assistant local initializer và đường dẫn cấu hình
 
-`./scripts/initialize-assistant-docker.ps1` là thao tác opt-in riêng cho checkout local mới; khác `setup.ps1` tự giữ credential cũ. Nó tạo RSA JWT, certificate bảo vệ keyring và TLS User riêng, ghi các path `.cache/assistant-docker/...` tương đối theo thư mục chứa `.env`, từ chối cấu hình signing/keyring đang có. Switch `-UseExistingSigningKey` dành cho add-on: dùng private key đã cấu hình trong `.env` (FILE/PEM/Base64), giữ nguyên nguồn và xuất matching public PEM; từ chối nguồn thiếu/lệch/placeholder, không thay key User. Không xuất bản knowledge hoặc tự bật provider. Các file có secret kế thừa quyền filesystem của checkout và không được commit.
+`./scripts/setup-assistant-docker.ps1 -Initialize` là thao tác opt-in riêng cho checkout local mới; khác `setup.ps1` tự giữ credential cũ. Nó tạo RSA JWT, certificate bảo vệ keyring và TLS User riêng, ghi các path `.cache/assistant-docker/...` tương đối theo thư mục chứa `.env`, từ chối cấu hình signing/keyring đang có. Switch `-UseExistingSigningKey` dành cho add-on: dùng private key đã cấu hình trong `.env` (FILE/PEM/Base64), giữ nguyên nguồn và xuất matching public PEM; từ chối nguồn thiếu/lệch/placeholder, không thay key User. Không xuất bản knowledge hoặc tự bật provider. Các file có secret kế thừa quyền filesystem của checkout và không được commit.
 
 `Read-JwtPrivateKeyFile` trong `scripts/jwt-environment.ps1` thống nhất path resolution cho setup user-secrets, host User runner và Docker User runner. `SMARTPARK_JWT_PRIVATE_KEY_FILE` ưu tiên inline PEM; Base64 nếu còn cấu hình phải cùng cặp khóa. `SMARTPARK_SERVICE_*_LISTEN_URLS` của host chỉ chấp nhận loopback HTTP(S) và cổng tường minh. Docker dùng DNS/service TLS overlay, không dùng listener host để thay DNS nội bộ.
 
-Test sửa setup: `test-setup.ps1`, `test-owner-listeners.ps1`, `test-assistant-docker-initializer.ps1`, `test-assistant-check.ps1`, `test-assistant-runner.ps1`; Docker fixture: `test-assistant-docker-setup.ps1`. FAQ fixture `publication.json` dùng UTF-8 không BOM, request tiếng Việt gửi bytes UTF-8 rõ ràng để PowerShell 5.1/7 có cùng kết quả. Tài liệu QA và `.env.example` phải cập nhật cùng bridge mới.
+Test sửa setup: `test-setup.ps1`, `test-owner-listeners.ps1`, `test-assistant.ps1 -Suite Offline`; Docker fixture: `test-assistant.ps1 -Suite Docker`. FAQ fixture `publication.json` dùng UTF-8 không BOM, request tiếng Việt gửi bytes UTF-8 rõ ràng để PowerShell 5.1/7 có cùng kết quả. Tài liệu QA và `.env.example` phải cập nhật cùng bridge mới.
 
 ## JWT signing và public trust (SPARK-327)
 
@@ -44,6 +46,16 @@ Giữ nguyên workflow `.env` duy nhất: missing → template; existing → Ove
 - Host JWKS URI derive từ UserService URL đã cấu hình; Docker dùng internal `http://user-service:8080` + JWKS path. Compose chỉ đưa signing key vào `user-service.environment`, không build args hay FE. Không copy public PEM sang consumer.
 - `KeyId` nonempty yêu cầu key ổn định. Chỉ Development không key/no kid được ephemeral. Legacy PEM vẫn hợp lệ, hai input cùng lúc phải cùng key. Non-Development/malformed configuration fail startup; không fallback âm thầm.
 - Khi sửa mapping, kiểm tra [matrix trong environment skill](docs/07-skills/SmartParking_Env_Config_SKILL_v1.0.md#8-jwt-signing-and-public-trust-spark-327), script harness có parent-shell leakage, PS 5.1 parser, Compose `config --quiet`, và UserService JWT/JWKS tests. Không dump Compose config hoặc user-secrets vào log.
+
+## UserService → OperationService parking-history JWT (SPARK-241)
+
+The history request always uses the dedicated RS256 service identity: issuer, subject and sender `SmartParking.UserService`; audience `SmartParking.OperationService`; permission `parking-sessions:history:read`; 60-second lifetime and existing five-second validation skew. The retired `ParkingHistoryIntegration:Enabled` setting must not be reintroduced.
+
+The only root `.env` path names are `SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH` (UserService signer) and `SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH` (OperationService verifier). They map to `ParkingHistoryIntegration:UserServicePrivateKeyPath` and `ParkingHistoryIntegration:UserServicePublicKeyPath`, respectively. Keep the Driver JWT settings and key ID intact. The paths may reference the same physical RSA pair for local development or a separate history-specific pair; never fall back to the Driver key implicitly. `Services:Reservation` remains the existing OperationService URL.
+
+`setup.ps1` step `[5/7]` syncs each path only to its owning service and removes stale enable-flag/private-key aliases from other services. `run-schema-service.ps1` resolves relative paths from the repository root and scrubs inherited signing configuration. `run-app-service.ps1` selects the private/public Compose override for the requested recipient; each override mounts only its one file read-only at `/run/keys/...`. Missing or invalid keys must result in an explicit history dependency/authentication failure, not a successful empty result or failure of unrelated routes. These changes do not require database recreation.
+
+When modifying this bridge, update `.env.example`, all three launch paths (setup/user-secrets, host runner and Docker runner), `scripts/test-setup.ps1`, and the history/API setup guides. Verify synthetic secret-isolation and recipient-specific mount assertions, PowerShell 5.1 parsing, and Compose with `config --quiet`; never print rendered secret-bearing configuration.
 
 ## Docker app runner
 

@@ -2,6 +2,18 @@
 -- All bookings and visits are closed. Amounts, vehicle IDs and order references are synthetic.
 BEGIN;
 
+-- Even terminal display fixtures count as workflow evidence during first initialization.
+LOCK TABLE operational_policies IN SHARE MODE;
+SELECT EXISTS (SELECT FROM operational_policies WHERE tenant_id IS NULL AND site_id IS NULL
+    AND is_active AND effective_from <= CURRENT_TIMESTAMP
+    AND (effective_until IS NULL OR CURRENT_TIMESTAMP < effective_until)) AS platform_ready \gset
+\if :platform_ready
+\else
+    ROLLBACK;
+    \echo DEFERRED_PLATFORM_POLICY
+    \quit
+\endif
+
 CREATE TEMP TABLE demo_history_cases ON COMMIT DROP AS
 SELECT
     md5(fixture.key || ':request')::uuid AS request_id,

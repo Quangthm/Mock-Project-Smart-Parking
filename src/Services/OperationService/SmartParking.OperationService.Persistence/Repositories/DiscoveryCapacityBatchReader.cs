@@ -1,4 +1,5 @@
 using System.Data;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.OperationService.Application.Discovery;
 using SmartParking.OperationService.Application.Reservations;
@@ -6,8 +7,19 @@ using SmartParking.OperationService.Domain.Reservations;
 
 namespace SmartParking.OperationService.Persistence.Repositories;
 
-internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db) : IDiscoveryCapacityBatchReader
+internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db, OperationsConcurrency? guards = null,
+    IServiceScopeFactory? scopeFactory = null) : IDiscoveryCapacityBatchReader
 {
+
+    public async Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct)
+    {
+        if (guards is null || !guards.HoldsPlate(plate) || !guards.HoldsSite(scope.SiteId) || scopeFactory is null)
+            throw new InvalidOperationException("Scan evaluation requires the writer's vehicle and site guards.");
+        await using var independent = scopeFactory.CreateAsyncScope();
+        var reader = independent.ServiceProvider.GetRequiredService<IDiscoveryCapacityBatchReader>();
+        var results = await reader.ReadAsync([scope], "CAR", null, null, ct);
+        return results.Single();
+    }
     public async Task<IReadOnlyList<DiscoveryCapacityResult>> ReadAsync(IReadOnlyList<DiscoveryCapacityScope> sites,
         string category, DateTimeOffset? targetAt, ReservationInterval? requestedStay, CancellationToken ct)
     {

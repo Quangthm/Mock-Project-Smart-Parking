@@ -21,7 +21,7 @@ public sealed class StructureCommitmentsClient(
                 throw Unavailable();
             }
             var snapshot = await response.Content.ReadFromJsonAsync<CommitmentSnapshot>(ct) ?? throw Unavailable();
-            if (snapshot.ProtectedSlots is null) throw Unavailable();
+            if (snapshot.ProtectedSlots is null || snapshot.OccupiedSlots is null) throw Unavailable();
             return snapshot;
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !ct.IsCancellationRequested)

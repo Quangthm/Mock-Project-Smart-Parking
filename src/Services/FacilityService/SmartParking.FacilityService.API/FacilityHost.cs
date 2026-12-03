@@ -54,14 +54,6 @@ public static class FacilityHost
             builder.Configuration.GetConnectionString("Parking")
                 ?? throw new InvalidOperationException("Configure ConnectionStrings:Parking."),
             builder.Configuration.GetValue("Services:ParkingGateLimit", 16)));
-        builder.Services.AddScoped<IOccupancyProjectionRepository, OccupancyProjectionRepository>();
-        // Occupancy projection is enabled only when the broker is configured; without it the
-        // projection tables stay untouched and the operator layout keeps serving its snapshot.
-        if (!string.IsNullOrWhiteSpace(builder.Configuration["RabbitMq:ConnectionString"]))
-        {
-            builder.Services.Configure<RabbitMqProjectionOptions>(builder.Configuration.GetSection("RabbitMq"));
-            builder.Services.AddHostedService<OccupancyProjectionWorker>();
-        }
         builder.Services.AddScoped<IStructureOperationStore, StructureOperationStore>();
         var configuredOrigins = builder.Configuration["Cors:AllowedOrigins"];
         var allowedOrigins = !string.IsNullOrWhiteSpace(configuredOrigins)
@@ -86,7 +78,6 @@ public static class FacilityHost
         builder.Services.AddScoped<IResourceAvailabilityClient>(s => s.GetRequiredService<ResourceAvailabilityClient>());
         builder.Services.AddScoped<IOperatorOperationsStore, OperatorOperationsStore>();
         builder.Services.AddScoped<OperatorOperationsService>();
-        builder.Services.AddScoped<IOperatorGateSlotRepository, OperatorGateSlotRepository>();
         builder.Services.AddScoped<IMaintenanceWindowStore, PostgresMaintenanceWindowStore>();
         builder.Services.AddScoped<IEmergencyRestrictionStore, PostgresEmergencyRestrictionStore>();
 

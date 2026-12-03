@@ -147,16 +147,14 @@ public sealed class AuthorizationScopeTests
             builder.Host.UseDefaultServiceProvider(options => { options.ValidateOnBuild = true; options.ValidateScopes = true; });
             builder.Logging.ClearProviders();
             builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+            builder.Configuration.Sources.Clear();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:User"] = "Host=127.0.0.1;Database=composition_only;Username=composition_only",
                 ["Messaging:Enabled"] = accessMessaging.ToString(),
                 ["Services:Parking"] = "http://parking.test/",
-                ["SMARTPARK_RABBITMQ_HOST"] = "127.0.0.1",
-                ["SMARTPARK_RABBITMQ_PORT"] = "5672",
-                ["SMARTPARK_RABBITMQ_VHOST"] = "/",
-                ["SMARTPARK_RABBITMQ_USER"] = "guest",
-                ["SMARTPARK_RABBITMQ_PASSWORD"] = "guest",
+                ["ReservationAdmission:BrokerUser"] = "fixture-user",
+                ["ReservationAdmission:BrokerPassword"] = "fixture-password",
                 ["Services:Key"] = new string('x', 40),
                 ["Jwt:Issuer"] = "composition-tests", ["Jwt:Audience"] = "composition-tests",
                 ["Jwt:PrivateKeyPem"] = key.ExportRSAPrivateKeyPem(),

@@ -22,19 +22,12 @@ namespace SmartParking.OperationService.Tests;
 public class CheckoutRealtimeTests
 {
     [Theory]
-    [InlineData("SnapshotRequired", false, 0, 1)]
-    [InlineData("SnapshotRequired", true, 0, 1)]
-    [InlineData("OccupancyReleased", false, 1, 1)]
-    [InlineData("OccupancyReleased", true, 1, 0)]
-    public async Task Outbox_BroadcastsCheckoutRefreshWithoutPublishingItAsOccupancy_AndSuppressesDeltaEarlyBroadcastWhenRelayEnabled(
-        string eventType,
-        bool layoutRelayEnabled,
-        int expectedBrokerCalls,
-        int expectedBroadcasts)
+    [InlineData("SnapshotRequired")]
+    [InlineData("OccupancyReleased")]
+    public async Task Outbox_BroadcastsCommittedRefreshWithoutFacilityProjection(string eventType)
     {
         var message = new OutboxMessage(Guid.NewGuid(), eventType, DateTimeOffset.UtcNow, 0, Guid.NewGuid(), "{}");
         var claimed = false;
-        var brokerCalls = 0;
         var broadcasts = new List<OutboxMessage>();
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = Stub<IOccupancyOutboxStore>(name => {
@@ -46,24 +39,15 @@ public class CheckoutRealtimeTests
         });
         using var provider = new ServiceCollection()
             .AddSingleton(store)
-            .AddSingleton(Stub<IOutboxEventPublisher>(_ => { brokerCalls++; return Task.CompletedTask; }))
             .AddSingleton(Stub<IRealtimeLayoutBroadcaster>(_ => { broadcasts.Add(message); return Task.CompletedTask; }))
             .BuildServiceProvider();
-        var workerConfig = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Messaging:LayoutRelayEnabled"] = layoutRelayEnabled ? "true" : "false"
-            })
-            .Build();
         using var worker = new OccupancyOutboxWorker(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<OccupancyOutboxWorker>.Instance,
-            workerConfig);
+            NullLogger<OccupancyOutboxWorker>.Instance);
         await worker.StartAsync(CancellationToken.None);
         try { await completed.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
         finally { await worker.StopAsync(CancellationToken.None); }
-        Assert.Equal(expectedBroadcasts, broadcasts.Count);
-        Assert.Equal(expectedBrokerCalls, brokerCalls);
+        Assert.Same(message, Assert.Single(broadcasts));
     }
 
     [Theory]
@@ -95,10 +79,12 @@ public class CheckoutRealtimeTests
         var guards = Stub<IOperationsConcurrency>(_ => Task.CompletedTask);
         var allocations = Stub<ISlotAllocationRepository>(_ => Task.FromResult<IReadOnlyList<SlotAllocationRow>>([]));
         var handler = new SimulatePaidGateDepartureCommandHandler(sessions, Stub<IReservationRepository>(_ => throw new Exception()),
-            allocations, guards, work, Stub<IOperatorGateSlotClaims>(_ => throw new Exception()), store);
+            allocations, guards, work, store);
 
-        await handler.Handle(new(session.TenantId, session.SiteId, "PARKING_SESSION", session.Id,
-            matches ? orderId : Guid.NewGuid(), DateTimeOffset.UtcNow), CancellationToken.None);
+        var settled = new SimulatePaidGateDepartureCommand(session.TenantId, session.SiteId, "PARKING_SESSION",
+            session.Id, matches ? orderId : Guid.NewGuid(), DateTimeOffset.UtcNow);
+        await handler.Handle(settled, CancellationToken.None);
+        await handler.Handle(settled, CancellationToken.None);
 
         if (!matches) { Assert.Empty(calls); Assert.Empty(db.OutboxEvents.Local); return; }
         Assert.Equal(new[] { "save", "commit" }, calls);
@@ -106,34 +92,23 @@ public class CheckoutRealtimeTests
         Assert.Equal("SnapshotRequired", message.EventType);
         Assert.Equal(session.SiteId, message.SiteId);
         Assert.Contains("bookings", message.Payload, StringComparison.Ordinal);
+        Assert.Contains("full-layout", message.Payload, StringComparison.Ordinal);
+        Assert.Contains("capacity-summary", message.Payload, StringComparison.Ordinal);
         Assert.Null(message.PublishedAt);
     }
 
     [Theory]
-    [InlineData(false, false, false, false, false, false, false)]
-    [InlineData(false, false, false, true, true, true, false)]
-    [InlineData(false, false, true, false, true, false, true)]
-    public void ReservationMessaging_ConfigurationMatrix_RegistersLayoutRelayIndependentlyOfPaymentCheckout(
-        bool admission,
-        bool audit,
-        bool checkout,
-        bool layoutRelay,
-        bool expectedBus,
-        bool expectedLayoutConsumer,
-        bool expectedPaymentConsumer)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReservationMessaging_RegistersRequiredConsumersAndOptionalLayoutRelay(bool layoutRelay)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ReservationAdmission:Enabled"] = admission ? "true" : "false",
-                ["Messaging:AuditEnabled"] = audit ? "true" : "false",
-                ["Messaging:Enabled"] = checkout ? "true" : "false",
-                ["Messaging:LayoutRelayEnabled"] = layoutRelay ? "true" : "false",
-                ["SMARTPARK_RABBITMQ_HOST"] = "127.0.0.1",
-                ["SMARTPARK_RABBITMQ_PORT"] = "5672",
-                ["SMARTPARK_RABBITMQ_VHOST"] = "smartpark",
-                ["SMARTPARK_RABBITMQ_USER"] = "smartpark_test",
-                ["SMARTPARK_RABBITMQ_PASSWORD"] = "not-a-real-secret"
+                ["ConnectionStrings:Reservation"] = "Host=127.0.0.1;Port=1;Database=unused",
+                ["ReservationAdmission:BrokerUser"] = "smartpark_test",
+                ["ReservationAdmission:BrokerPassword"] = "not-a-real-secret",
+                ["Messaging:LayoutRelayEnabled"] = layoutRelay ? "true" : "false"
             })
             .Build();
 
@@ -141,18 +116,13 @@ public class CheckoutRealtimeTests
         services.AddLogging();
         services.AddReservationMessaging(config);
 
-        var hasBus = services.Any(s => s.ServiceType == typeof(IBusControl));
-        var hasLayoutConsumer = services.Any(s => s.ServiceType == typeof(LayoutInvalidatedConsumer) || s.ImplementationType == typeof(LayoutInvalidatedConsumer));
-        var hasPaymentConsumer = services.Any(s => s.ServiceType == typeof(PaymentSucceededConsumer) || s.ImplementationType == typeof(PaymentSucceededConsumer));
-        var hasAdmissionWorker = services.Any(s =>
-            s.ServiceType == typeof(IAdmissionMessages) ||
-            (s.ServiceType == typeof(IHostedService) &&
-             s.ImplementationType?.Namespace?.StartsWith("Quartz", StringComparison.Ordinal) == true));
-
-        Assert.Equal(expectedBus, hasBus);
-        Assert.Equal(expectedLayoutConsumer, hasLayoutConsumer);
-        Assert.Equal(expectedPaymentConsumer, hasPaymentConsumer);
-        Assert.False(hasAdmissionWorker);
+        Assert.Contains(services, service => service.ServiceType == typeof(IBusControl));
+        Assert.Contains(services, service => service.ServiceType == typeof(IAdmissionMessages));
+        Assert.Contains(services, service => service.ServiceType == typeof(ICancellationSagaStarter));
+        Assert.Contains(services, service => service.ServiceType == typeof(PaymentSucceededConsumer));
+        Assert.Contains(services, service => service.ServiceType == typeof(AppealRefundStatusSyncedConsumer));
+        Assert.Contains(services, service => service.ServiceType == typeof(ReservationZeroReceiptIssuedConsumer));
+        Assert.Equal(layoutRelay, services.Any(service => service.ServiceType == typeof(LayoutInvalidatedConsumer)));
     }
 
     [Fact]

@@ -14,6 +14,7 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
 
     public async Task<DiscoveryCandidateBatch> ReadAsync(ReadDiscoverySlotCandidatesQuery query, CancellationToken ct)
     {
+        var scan = query.Purpose == "SIMULATED_SCAN";
         var ids = query.Sites.Select(s => s.SiteId).ToArray();
         await using var db = await source.OpenConnectionAsync(ct);
         await using var tx = await db.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
@@ -44,7 +45,7 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
             }
         }
         foreach (var expected in query.Sites)
-            if (!sites.TryGetValue(expected.SiteId, out var site) || site.ConfigurationVersion != expected.ConfigurationVersion)
+            if (!sites.TryGetValue(expected.SiteId, out var site) || !scan && site.ConfigurationVersion != expected.ConfigurationVersion)
                 throw new StructureException("SEARCH_CHANGED", "Restart the search with the current publication.");
 
         // Pooled motorcycle capacity (e.g. spatial_unit_capacities MOTORCYCLE > 0) cannot be certified as
@@ -80,7 +81,7 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
         candidates.Parameters.AddWithValue("ids", ids);
         candidates.Parameters.AddWithValue("limit", MaxRegisteredSlots + 1);
         candidates.Parameters.AddWithValue("vehicleType", query.VehicleType);
-        candidates.Parameters.AddWithValue("start", query.StartAt ?? query.At);
+        candidates.Parameters.AddWithValue("start", scan ? asOf : query.StartAt ?? query.At);
         candidates.Parameters.AddWithValue("end", NpgsqlDbType.TimestampTz, (object?)query.EndAt ?? DBNull.Value);
         var examined = 0;
         await using (var rows = await candidates.ExecuteReaderAsync(ct))
@@ -111,7 +112,7 @@ public sealed class DiscoverySlotCandidateReader(NpgsqlDataSource source) : IDis
             }
         }
         await tx.CommitAsync(ct);
-        return new(asOf, query.At, query.StartAt, query.EndAt, ids.Select(id => sites[id]).ToArray());
+        return new(asOf, scan ? asOf : query.At, query.StartAt, query.EndAt, ids.Select(id => sites[id]).ToArray());
     }
 
     private static StructureException InvalidScope() =>

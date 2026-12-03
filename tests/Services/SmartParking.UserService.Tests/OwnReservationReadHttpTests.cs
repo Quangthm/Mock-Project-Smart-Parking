@@ -81,12 +81,11 @@ public sealed class OwnReservationReadHttpTests
     }
 
     [Fact]
-    public async Task DisabledAdmissionRemainsFailClosed()
+    public async Task RetiredAdmissionFlagDoesNotBlockAuthenticatedRead()
     {
         await using var f = await OwnReservationReadFixture.Create(false);
         using var response = await f.Get("/api/me/reservations", f.Token(Guid.NewGuid(), Guid.NewGuid()));
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal("RESERVATION_ADMISSION_DISABLED", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private static ReservationRow Row(DateTimeOffset start, DateTimeOffset end) => new() { Id = Guid.NewGuid(), SiteId = Guid.NewGuid(), VehicleType = "CAR", OriginalPlate = "SYNTHETIC", ExpectedStartTime = start, ExpectedEndTime = end, Status = "CONFIRMED", CreatedAt = start };

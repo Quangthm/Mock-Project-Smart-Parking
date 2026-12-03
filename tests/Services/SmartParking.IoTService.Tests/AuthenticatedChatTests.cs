@@ -32,10 +32,11 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Xe tôi đã đăng ký")]
     [InlineData("Những xe tôi đã đăng ký")]
     [InlineData("  Toi da dang ky nhung xe nao?  ")]
+    [InlineData("Show my saved vehicles.")]
     public async Task RegisteredVehicleQuestionsUseTheScopedOwnerRead(string question)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
             new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = question }));
@@ -52,7 +53,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData(true)]
     public async Task CancelOrOffDuringOwnerPreparationPreventsDispatch(bool off)
     {
-        var owner = new ReadOwner(); await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner(); await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var id = await f.Conversation(); var key = Guid.NewGuid(); var route = $"/api/assistant/conversations/{id}";
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -69,7 +70,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task SameUserDifferentAccountsKeepOwnerVehicleMembershipButIsolateChat()
     {
-        var owner = new ReadOwner(); await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner(); await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var first = await f.Conversation(); var other = Guid.NewGuid(); var token = f.Token(other, f.User);
         var second = (await f.Data(await f.Post("/api/assistant/conversations", new { clientConversationId = Guid.NewGuid(), locale = "en" }, token))).GetProperty("id").GetGuid();
         foreach (var (conversation, credential) in new[] { (first, f.Token()), (second, token) })
@@ -87,8 +88,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("en", "my vehicles", "No vehicles are available to view for this account.")]
     public async Task EmptyVehicleReadExplainsTheScopedResultAndPreservesItInReplayAndHistory(string locale, string question, string expectedContent)
     {
-        var owner = new ReadOwner { Mode = "empty-vehicles" };
-        await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner { Mode = "empty-vehicles" };
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var conversation = await f.Data(await f.Post("/api/assistant/conversations", new { clientConversationId = Guid.NewGuid(), locale }));
         var id = conversation.GetProperty("id").GetGuid();
         var route = $"/api/assistant/conversations/{id}";
@@ -112,7 +113,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("malformed", "dependency_unavailable")]
     public async Task TransportFailureAndMalformedSuccessAreNotEmpty(string mode, string outcome)
     {
-        var owner = new ReadOwner { Mode = mode }; await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner { Mode = mode }; await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages", new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = "my vehicles" }));
         Assert.Equal(outcome, result.GetProperty("answer").GetProperty("outcome").GetString());
@@ -122,7 +123,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ExpiryDuringOwnerReadDoesNotDeliverPrivateCards()
     {
-        var owner = new ReadOwner { Block = true }; await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner { Block = true }; await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var id = await f.Conversation(); var key = Guid.NewGuid(); var route = $"/api/assistant/conversations/{id}";
         var pending = f.Post(route + "/messages", new { clientMessageId = key, expectedRevision = 0, message = "my vehicles" });
         await owner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); f.Clock.Now = f.Clock.Now.AddSeconds(3); owner.Release.TrySetResult();
@@ -139,7 +140,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("lich dat 2032-02-28 den 2032-03-01")]
     public async Task ExplicitRangeAndEnglishTomorrowReachOwner(string message)
     {
-        var owner = new ReadOwner(); await using var f = await Fixture.Create(owner: owner); var id = await f.Conversation();
+        var owner = new AuthenticatedChatReadOwner(); await using var f = await AuthenticatedChatFixture.Create(owner: owner); var id = await f.Conversation();
         await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages", new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message }));
         Assert.Equal(1, owner.Calls);
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(owner.Paths[0].Query);
@@ -163,8 +164,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData(302, "dependency_unavailable")]
     public async Task OwnerErrorsRemainDistinctAndNeverBecomeEmpty(int status, string outcome)
     {
-        var owner = new ReadOwner { Status = status };
-        await using var f = await Fixture.Create(owner: owner); f.EnableProvider();
+        var owner = new AuthenticatedChatReadOwner { Status = status };
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner); f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages", new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = "my vehicles" }));
         Assert.Equal(outcome, result.GetProperty("answer").GetProperty("outcome").GetString());
@@ -176,7 +177,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task OwnerCardsPagingFreshDetailAndPrivacyUseRealHttpAdapter()
     {
-        var owner = new ReadOwner(); await using var f = await Fixture.Create(owner: owner); f.EnableProvider();
+        var owner = new AuthenticatedChatReadOwner(); await using var f = await AuthenticatedChatFixture.Create(owner: owner); f.EnableProvider();
         var id = await f.Conversation(); var route = $"/api/assistant/conversations/{id}/messages";
         async Task<JsonElement> Ask(string message, int revision) => await f.Data(await f.Post(route, new { clientMessageId = Guid.NewGuid(), expectedRevision = revision, message, accountId = Guid.NewGuid(), userId = Guid.NewGuid() }));
         var vehicles = await Ask("my vehicles", 0);
@@ -215,7 +216,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ReadsRejectForeignConversationGuestRoleExpiredAndForgedHeadersBeforeDispatch()
     {
-        var owner = new ReadOwner(); await using var f = await Fixture.Create(owner: owner); var id = await f.Conversation();
+        var owner = new AuthenticatedChatReadOwner(); await using var f = await AuthenticatedChatFixture.Create(owner: owner); var id = await f.Conversation();
         var route = $"/api/assistant/conversations/{id}/messages";
         foreach (var token in new[] { f.Token(Guid.NewGuid(), f.User), f.Token(Guid.NewGuid(), Guid.NewGuid()), "", f.Token(role: "admin"), f.Token(expired: true) })
         {
@@ -230,7 +231,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task CancelReadFencesLateCardAndPreservesLedger()
     {
-        var owner = new ReadOwner { Block = true }; await using var f = await Fixture.Create(owner: owner); var id = await f.Conversation(); var key = Guid.NewGuid();
+        var owner = new AuthenticatedChatReadOwner { Block = true }; await using var f = await AuthenticatedChatFixture.Create(owner: owner); var id = await f.Conversation(); var key = Guid.NewGuid();
         var route = $"/api/assistant/conversations/{id}";
         var pending = f.Post(route + "/messages", new { clientMessageId = key, expectedRevision = 0, message = "my vehicles" });
         await owner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -244,14 +245,14 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task SearchRequiresOneExplicitOriginAndPreservesPublicOwnerCardsOnReplay()
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.EnableProvider();
         var caps = await f.Data(await f.Get("/api/assistant/capabilities"));
         Assert.True(caps.GetProperty("features").GetProperty("searchParking").GetBoolean());
         var route = $"/api/assistant/conversations/{await f.Conversation()}";
         async Task<JsonElement> Ask(string message, int revision, Guid key) =>
-            (await f.Data(await f.Post(route + "/messages", new { clientMessageId = key, expectedRevision = revision, message }))).GetProperty("answer");
+            (await f.Data(await f.Post(route + "/messages", new { clientMessageId = key, expectedRevision = revision, message, origin = new SearchOrigin(10, 105, "manual") }))).GetProperty("answer");
         Assert.Equal("clarification", (await Ask("find parking near A or B", 0, Guid.NewGuid())).GetProperty("outcome").GetString());
         Assert.Empty(owner.Paths);
         var key = Guid.NewGuid();
@@ -264,19 +265,19 @@ public sealed partial class AuthenticatedChatTests
         var replay = await f.Data(await f.Get(route + $"/requests/{key}"));
         Assert.Equal(answer.GetRawText(), replay.GetProperty("answer").GetRawText());
         Assert.Single(owner.Paths);
-        Assert.Equal("empty", (await Ask("more parking", 4, Guid.NewGuid())).GetProperty("outcome").GetString());
-        Assert.Contains("cursor=opaque-test-page", owner.Paths.Last().Query);
+        Assert.Equal("clarification", (await Ask("more parking", 4, Guid.NewGuid())).GetProperty("outcome").GetString());
+        Assert.Single(owner.Paths); // CP-2 deliberately disables continuation instead of reparsing old chat.
         owner.Status = 503;
         Assert.Equal("dependency_unavailable", (await Ask("find parking car near 10,105", 6, Guid.NewGuid())).GetProperty("outcome").GetString());
         Assert.Empty(f.Answers.Inputs);
     }
 
     [Theory]
-    [InlineData(400, "invalid")]
+    [InlineData(400, "dependency_unavailable")]
     [InlineData(401, "dependency_unavailable")]
     [InlineData(403, "dependency_unavailable")]
-    [InlineData(404, "not_found")]
-    [InlineData(409, "conflict")]
+    [InlineData(404, "dependency_unavailable")]
+    [InlineData(409, "dependency_unavailable")]
     [InlineData(429, "rate_limit")]
     [InlineData(500, "dependency_unavailable")]
     [InlineData(503, "dependency_unavailable")]
@@ -284,12 +285,12 @@ public sealed partial class AuthenticatedChatTests
     [InlineData(302, "dependency_unavailable")]
     public async Task SearchOwnerErrorsNeverBecomeEmptyOrProviderInput(int status, string outcome)
     {
-        var owner = new ReadOwner { Status = status };
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner { Status = status };
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
-            new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = "find parking car near 10,105" }));
+            new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = "find parking car near 10,105", origin = new SearchOrigin(10, 105, "manual") }));
         Assert.Equal(outcome, result.GetProperty("answer").GetProperty("outcome").GetString());
         Assert.Empty(result.GetProperty("answer").GetProperty("cards").EnumerateArray());
         Assert.Empty(f.Answers.Inputs);
@@ -306,8 +307,8 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("find parking car near 10,105 from=2026-11-06")]
     public async Task InvalidOrAmbiguousSearchClarifiesLocally(string message)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
@@ -320,17 +321,19 @@ public sealed partial class AuthenticatedChatTests
     [Theory]
     [InlineData("Tìm bãi gần FPT chiều mai", true, true, true)]
     [InlineData("Giúp tôi tìm bãi ô tô gần FPT chiều mai", true, false, true)]
-    [InlineData("Tìm bãi gần 10.77,106.70 chiều mai", false, true, true)]
-    [InlineData("Tìm bãi ô tô gần 10.77,106.70 chiều mai", false, false, true)]
+    [InlineData("Tìm bãi gần 10.77,106.70 chiều mai", true, true, true)]
+    [InlineData("Tìm bãi ô tô gần 10.77,106.70 chiều mai", true, false, true)]
     [InlineData("Tìm bãi gần showroom ô tô FPT chiều mai", true, true, true)]
     [InlineData("Tìm bãi gần FPT hiện tại", true, true, false)]
     [InlineData("Tìm bãi gần FPT, không ngay bây giờ", true, true, true)]
-    [InlineData("Tìm bãi ô tô gần FPT from=2026-11-11T14:00:00+07:00 to=2026-11-11T16:00:00+07:00", true, false, false)]
-    [InlineData("Tìm bãi ô tô gần FPT to=2026-11-11T16:00:00+07:00 from=2026-11-11T14:00:00+07:00 radius=4", true, false, false)]
+    [InlineData("Tìm bãi ô tô gần FPT from=2032-02-28T14:00:00+07:00 to=2032-02-28T16:00:00+07:00", true, false, false)]
+    [InlineData("Tìm bãi ô tô gần FPT to=2032-02-28T16:00:00+07:00 from=2032-02-28T14:00:00+07:00 radius=4", true, false, false)]
     public async Task NaturalSearchAsksForUndeterminedFieldsWithoutDispatch(string message, bool location, bool vehicle, bool time)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var day = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).AddDays(1).ToString("yyyy-MM-dd");
+        message = message.Replace("2032-02-28", day);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
@@ -342,7 +345,7 @@ public sealed partial class AuthenticatedChatTests
         Assert.Equal(location, prompt.Contains("điểm xuất phát"));
         Assert.Equal(vehicle, prompt.Contains("một loại xe"));
         Assert.Equal(time, prompt.Contains("khung giờ"));
-        Assert.Contains("Landmark 81", content);
+        Assert.Contains("Dùng vị trí hiện tại", content);
         Assert.DoesNotContain("10.77,106.70", content);
         Assert.Empty(f.Answers.Inputs);
         Assert.Empty(owner.Paths);
@@ -351,15 +354,16 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task CompleteSearchWithExplicitIntervalSendsBothInstantsToOwner()
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         var id = await f.Conversation();
         var start = f.Clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).AddDays(1);
         var end = start.AddHours(2);
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages", new
         {
             clientMessageId = Guid.NewGuid(), expectedRevision = 0,
-            message = $"Tìm bãi ô tô gần 10.77,106.70 from={start:O} to={end:O}"
+            origin = new SearchOrigin(10, 105, "manual"),
+            message = $"Tìm bãi ô tô gần tôi from={start:O} to={end:O}"
         }));
         var answer = result.GetProperty("answer");
         Assert.Equal("answered", answer.GetProperty("outcome").GetString());
@@ -376,12 +380,12 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("malformed", "dependency_unavailable")]
     public async Task SearchMalformedAndTimeoutStayOutsideModel(string mode, string outcome)
     {
-        var owner = new ReadOwner { Mode = mode };
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner { Mode = mode };
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
-            new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = "find parking car near 10,105" }));
+            new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = "find parking car near 10,105", origin = new SearchOrigin(10, 105, "manual") }));
         Assert.Equal(outcome, result.GetProperty("answer").GetProperty("outcome").GetString());
         Assert.Empty(f.Answers.Inputs);
     }
@@ -389,11 +393,11 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task SearchCancellationAndOtherConversationCannotReuseOrigin()
     {
-        var owner = new ReadOwner { Block = true };
-        await using var f = await Fixture.Create(owner: owner, search: true);
+        var owner = new AuthenticatedChatReadOwner { Block = true };
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner, search: true);
         var route = $"/api/assistant/conversations/{await f.Conversation()}";
         var key = Guid.NewGuid();
-        var pending = f.Post(route + "/messages", new { clientMessageId = key, expectedRevision = 0, message = "find parking car near 10,105" });
+        var pending = f.Post(route + "/messages", new { clientMessageId = key, expectedRevision = 0, message = "find parking car near 10,105", origin = new SearchOrigin(10, 105, "manual") });
         await owner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await f.Data(await f.Post(route + $"/requests/{key}/cancel", new {}));
         owner.Release.TrySetResult();
@@ -408,74 +412,14 @@ public sealed partial class AuthenticatedChatTests
         Assert.Single(owner.Paths);
     }
 
-    private sealed class ReadOwner : HttpMessageHandler
-    {
-        public int Status = 200, Calls; public bool Block; public string? Mode;
-        public Guid Vehicle = Guid.NewGuid(), Reservation = Guid.NewGuid(), Site = Guid.NewGuid();
-        public List<Uri> Paths = []; public List<Guid> Accounts = [];
-        public TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously), Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            Calls++; Paths.Add(request.RequestUri!);
-            Assert.Equal(HttpMethod.Get, request.Method); Assert.Null(request.Content);
-            Assert.Equal("https", request.RequestUri!.Scheme);
-            Assert.DoesNotContain(request.Headers, h => h.Key.StartsWith("X-", StringComparison.OrdinalIgnoreCase));
-            if (request.RequestUri.AbsolutePath == "/api/parking-search")
-            {
-                Assert.Null(request.Headers.Authorization);
-                Assert.Equal("synthetic-search.invalid", request.RequestUri.Host);
-                Entered.TrySetResult();
-                if (Block) await Release.Task.WaitAsync(ct);
-                if (Mode == "timeout") throw new TaskCanceledException();
-                if (Mode == "malformed") return new(HttpStatusCode.OK) { Content = new StringContent("{\"success\":true,\"data\":{}}") };
-                if (Status != 200) return new((HttpStatusCode)Status);
-                var now = DateTimeOffset.UtcNow;
-                var kind = request.RequestUri.Query.Contains("startAt=", StringComparison.Ordinal) ? "interval" : "current";
-                var row = new ParkingSummary(Site, "Synthetic lot", "Synthetic address", 10m, 105m,
-                    40, "outdoor", ["CAR"], new(kind, null, null, "unknown"), null,
-                    new(now, null, now), new(new("fresh", null), new("unknown", "unknown"), new("unknown", "not_configured")));
-                var next = request.RequestUri.Query.Contains("cursor=", StringComparison.Ordinal);
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true,
-                    data = new ParkingSearchPage(next ? [] : [row], next ? null : "opaque-test-page", now) }) };
-            }
-            var token = request.Headers.Authorization!.Parameter!;
-            using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.Split('.')[1]));
-            Accounts.Add(payload.RootElement.GetProperty("account_id").GetGuid());
-            Entered.TrySetResult(); if (Block) await Release.Task.WaitAsync(ct);
-            if (Mode == "timeout") throw new TaskCanceledException();
-            if (Mode == "deadline") await Task.Delay(Timeout.InfiniteTimeSpan, ct);
-            if (Mode == "malformed") return new(HttpStatusCode.OK) { Content = new StringContent("{\"success\":true,\"data\":{}}") };
-            if (Status != 200) return new((HttpStatusCode)Status) { Content = new StringContent("PRIVATE_UPSTREAM") };
-            object data;
-            if (request.RequestUri.AbsolutePath == "/api/vehicles")
-            {
-                data = Mode == "empty-vehicles" ? Array.Empty<object>()
-                    : new[] { new { id = Vehicle, vehicleType = "CAR", rawPlate = "SYNTHETIC-PLATE", accountId = Guid.NewGuid(), imageReference = "PRIVATE_IMAGE" } };
-            }
-            else
-            {
-                var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
-                var start = query.ContainsKey("from") ? DateTimeOffset.Parse(query["from"].ToString()).AddHours(1) : DateTimeOffset.UtcNow;
-                var created = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
-                var rows = Enumerable.Range(0, 20).Select(i => new {
-                    reservationId = i == 0 ? Reservation : Guid.Parse($"11111111-1111-4111-8111-{i:D12}"), siteId = Site,
-                    vehicle = new { vehicleType = "CAR", displayLabel = "SYNTHETIC-PLATE" }, start, end = start.AddHours(1),
-                    state = "CONFIRMED", createdAt = created.AddMinutes(-i)
-                }).ToArray();
-                data = request.RequestUri.AbsolutePath.EndsWith(Reservation.ToString()) ? (object)rows[0]
-                    : query.ContainsKey("beforeId") ? Array.Empty<object>() : rows;
 
-            }
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data }) };
-        }
-    }
     [Theory]
     [InlineData("Ngày mai tôi có lịch đặt không?")]
     [InlineData("my vehicles 51A-12345 account_id=forged Bearer PRIVATE_TOKEN")]
     [InlineData("parking nearby my contact private@example.invalid")]
     public async Task UnconnectedReadRequestsNeverAdvertiseResultsOrReachProvider(string message)
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         f.EnableProvider();
         var id = await f.Conversation();
         var key = Guid.NewGuid();
@@ -500,7 +444,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData(true)]
     public async Task UnknownQuestionDoesNotMakeClaimsAboutSearch(bool search)
     {
-        await using var f = await Fixture.Create(owner: new ReadOwner(), search: search);
+        await using var f = await AuthenticatedChatFixture.Create(owner: new AuthenticatedChatReadOwner(), search: search);
         var capabilities = await f.Data(await f.Get("/api/assistant/capabilities"));
         Assert.Equal(search, capabilities.GetProperty("features").GetProperty("searchParking").GetBoolean());
         var id = await f.Conversation();
@@ -519,7 +463,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("Đỗ xe quá giờ", "payment-guide", null)]
     public async Task DriverUsesGuestParkingTimeGuidance(string question, string? article, string? guidance)
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
@@ -546,7 +490,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("What happens if I stay past my reservation AB123?", null, null)]
     public async Task DriverPublicPolicyUsesCanonicalQuestion(string question, string? articleId, string? prompt)
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
@@ -571,7 +515,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ProductionRoutesUseJwtAccountAndHonestCapabilities()
     {
-        await using var f=await Fixture.Create();
+        await using var f=await AuthenticatedChatFixture.Create();
         var capabilities=await f.Data(await f.Get("/api/assistant/capabilities"));
         Assert.True(capabilities.GetProperty("features").GetProperty("faq").GetBoolean());
         Assert.All(capabilities.GetProperty("features").EnumerateObject().Where(x=>x.Name!="faq"),x=>Assert.False(x.Value.GetBoolean()));
@@ -590,7 +534,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ReplayRevisionHistoryAndUnknownOwnerFields()
     {
-        await using var f=await Fixture.Create();var creation=Guid.NewGuid();var id=await f.Conversation(creation);
+        await using var f=await AuthenticatedChatFixture.Create();var creation=Guid.NewGuid();var id=await f.Conversation(creation);
         Assert.Equal(HttpStatusCode.OK,(await f.Post("/api/assistant/conversations",new{clientConversationId=creation,locale="en",accountId=Guid.NewGuid()})).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await f.Post("/api/assistant/conversations",new{clientConversationId=creation,locale="vi"})).StatusCode);
         var key=Guid.NewGuid();var body=new{clientMessageId=key,expectedRevision=0,message="payment",accountId=Guid.NewGuid(),userId=Guid.NewGuid(),history="PRIVATE",tool="create_booking"};
@@ -610,7 +554,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task RunningReplayBusyCancelAndLateCompletion()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();f.Answers.Block=true;
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();f.Answers.Block=true;
         var route=$"/api/assistant/conversations/{id}";var body=new{clientMessageId=key,expectedRevision=0,message="payment"};
         var pending=f.Post(route+"/messages",body);await f.Answers.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var replay=await f.Post(route+"/messages",body);Assert.Equal(HttpStatusCode.Accepted,replay.StatusCode);Assert.NotNull(replay.Headers.Location);Assert.NotNull(replay.Headers.RetryAfter);
@@ -624,7 +568,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ExpiryDuringGenerationKeepsResultForSameAccountRefresh()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();f.Answers.Block=true;
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();f.Answers.Block=true;
         var pending=f.Post($"/api/assistant/conversations/{id}/messages",new{clientMessageId=key,expectedRevision=0,message="payment"});await f.Answers.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         // Expire credential but keep the durable processing deadline alive in the synthetic store.
         f.Clock.Now=f.Clock.Now.AddSeconds(3);f.Answers.Release.TrySetResult();
@@ -634,7 +578,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task OffStopsNewWorkButRetainsHistoryLookupAndReplay()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();var body=new{clientMessageId=key,expectedRevision=0,message="payment"};var route=$"/api/assistant/conversations/{id}";
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();var body=new{clientMessageId=key,expectedRevision=0,message="payment"};var route=$"/api/assistant/conversations/{id}";
         await f.Data(await f.Post(route+"/messages",body));f.Settings.State=f.Settings.State with{Enabled=false};
         Assert.Equal(HttpStatusCode.OK,(await f.Get(route+"/messages")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await f.Get(route+$"/requests/{key}")).StatusCode);
@@ -650,7 +594,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("failure")]
     public async Task InterruptedGenerationNeverAppendsLateAnswer(string mode)
     {
-        await using var f=await Fixture.Create(mode=="timeout"?100:20000);var id=await f.Conversation();var key=Guid.NewGuid();var route=$"/api/assistant/conversations/{id}";
+        await using var f=await AuthenticatedChatFixture.Create(mode=="timeout"?100:20000);var id=await f.Conversation();var key=Guid.NewGuid();var route=$"/api/assistant/conversations/{id}";
         if (mode == "provider-off") f.EnableProvider();
         var maintenance = mode is "off" or "provider-off";
         f.Answers.Block=maintenance || mode=="timeout";f.Answers.Invalid=mode=="invalid";f.Answers.Fail=mode=="failure";
@@ -665,7 +609,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task SettingsRevisionChangeDuringManagedGenerationPreservesRetrievalFailure()
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         f.EnableProvider();
         var id = await f.Conversation();
         var key = Guid.NewGuid();
@@ -684,9 +628,9 @@ public sealed partial class AuthenticatedChatTests
     }
 
     [Fact]
-    public async Task OneCurrentChatPerRoleAndResetRetryTargetsOnlyOldChat()
+    public async Task MultipleChatsPerRoleAndResetRetryTargetsOnlyOldChat()
     {
-        await using var f = await Fixture.Create();
+        await using var f = await AuthenticatedChatFixture.Create();
         var key = Guid.NewGuid();
         var driver = await f.Conversation(key);
         var adminToken = f.Token(role: "admin");
@@ -697,8 +641,9 @@ public sealed partial class AuthenticatedChatTests
         Assert.NotEqual(admin, owner);
 
         var path = $"/api/assistant/conversations/{driver}";
-        Assert.Equal(HttpStatusCode.Conflict, (await f.Post("/api/assistant/conversations",
-            new { clientConversationId = Guid.NewGuid(), locale = "en" })).StatusCode);
+        var additional = await f.Conversation();
+        Assert.NotEqual(driver, additional);
+        Assert.Equal(HttpStatusCode.OK, (await f.Get(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await f.Post(path + "/reset", new { }, adminToken)).StatusCode);
         await f.Data(await f.Post(path + "/reset", new { }));
         Assert.Equal(HttpStatusCode.NotFound, (await f.Get(path + "/messages")).StatusCode);
@@ -712,7 +657,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task RetentionPagingAndCursorAccountBinding()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();
         for(var i=0;i<3;i++){await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",new{clientMessageId=Guid.NewGuid(),expectedRevision=i*2,message="payment"}));}
         var route=$"/api/assistant/conversations/{id}/messages";
         var first=await f.Data(await f.Get(route+"?limit=2"));var cursor=first.GetProperty("nextCursor").GetString()!;
@@ -730,7 +675,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ContextRemainsLocalAndGuestTranscriptIsNotImported()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
         await f.Data(await f.Post(route,new{clientMessageId=Guid.NewGuid(),expectedRevision=0,message="payment",transcript="SECRET",accountId=Guid.NewGuid()}));
         await f.Data(await f.Post(route,new{clientMessageId=Guid.NewGuid(),expectedRevision=2,message="tell me more"}));
         Assert.Equal(new[]{"Payment guidance","Payment guidance"},f.Answers.Inputs);
@@ -746,14 +691,14 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("{\"clientMessageId\":\"11111111-1111-4111-8111-111111111111\",\"message\":\"payment\"}",400)]
     public async Task BindingDoesNotAdmitInvalidInput(string body,int status)
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();
         using var req=new HttpRequestMessage(HttpMethod.Post,$"/api/assistant/conversations/{id}/messages"){Content=new StringContent(body,Encoding.UTF8,"application/json")};req.Headers.Authorization=new("Bearer",f.Token());
         Assert.Equal(status,(int)(await f.Client.SendAsync(req)).StatusCode);Assert.Equal(0,f.Answers.Calls);
     }
     [Fact]
     public async Task ManagedProviderReceivesOnlyPublicTopicAndLocalContinuation()
     {
-        await using var f=await Fixture.Create();f.EnableProvider();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
+        await using var f=await AuthenticatedChatFixture.Create();f.EnableProvider();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
         await f.Data(await f.Post(route,new{clientMessageId=Guid.NewGuid(),expectedRevision=0,message="payment",history="PRIVATE-HISTORY",accountId=f.Account,token="PRIVATE-TOKEN"}));
         await f.Data(await f.Post(route,new{clientMessageId=Guid.NewGuid(),expectedRevision=2,message="tell me more"}));
         await f.Data(await f.Post(route,new{clientMessageId=Guid.NewGuid(),expectedRevision=4,message="my account PRIVATE 1234"}));
@@ -762,7 +707,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ForeignAccountWritesAreHiddenAndCompletedCancelDoesNotChangeResult()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();var route=$"/api/assistant/conversations/{id}";var body=new{clientMessageId=key,expectedRevision=0,message="payment"};
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();var route=$"/api/assistant/conversations/{id}";var body=new{clientMessageId=key,expectedRevision=0,message="payment"};
         var result=await f.Data(await f.Post(route+"/messages",body));
         foreach(var token in new[]{f.Token(Guid.NewGuid(),f.User),f.Token(Guid.NewGuid(),Guid.NewGuid())})
         {
@@ -774,7 +719,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task CancellationDuringPreparationPreventsProviderDispatch()
     {
-        await using var f=await Fixture.Create();f.EnableProvider();var id=await f.Conversation();var key=Guid.NewGuid();var route=$"/api/assistant/conversations/{id}";
+        await using var f=await AuthenticatedChatFixture.Create();f.EnableProvider();var id=await f.Conversation();var key=Guid.NewGuid();var route=$"/api/assistant/conversations/{id}";
         var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);var release=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var target=f.Corpus.Reads+3;
         f.Corpus.Hook=async n=>{if(n==target){entered.TrySetResult();await release.Task;}};
@@ -787,7 +732,7 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("publication",503)]
     public async Task FinalDeliveryRechecksCredentialAndAdmissionSnapshot(string change,int status)
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();var changed=false;
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();var changed=false;
         f.Corpus.Hook=_=>
         {
             if(!changed && f.Store.Entries[id].Requests.TryGetValue(key,out var request) && request.Result.State=="completed")
@@ -800,7 +745,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ChangedRoutingDuringPreparationDoesNotDispatch()
     {
-        await using var f=await Fixture.Create();f.EnableProvider();var id=await f.Conversation();var target=f.Corpus.Reads+3;
+        await using var f=await AuthenticatedChatFixture.Create();f.EnableProvider();var id=await f.Conversation();var target=f.Corpus.Reads+3;
         f.Corpus.Hook=n=>{if(n==target)f.Settings.State=f.Settings.State with{Revision=2};return Task.CompletedTask;};
         var response=await f.Post($"/api/assistant/conversations/{id}/messages",new{clientMessageId=Guid.NewGuid(),expectedRevision=0,message="payment"});
         Assert.Equal(HttpStatusCode.ServiceUnavailable,response.StatusCode);Assert.Equal(0,f.Answers.Generations);
@@ -808,7 +753,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task TransportAndPagingBoundsRejectBeforeAdmission()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
         foreach(var (body,media,status) in new[]{(new string('x',16385),"application/json",413),("{}","text/plain",415)})
         {
             using var request=new HttpRequestMessage(HttpMethod.Post,route){Content=new StringContent(body,Encoding.UTF8,media)};request.Headers.Authorization=new("Bearer",f.Token());
@@ -821,7 +766,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task ConcurrentGenerationLimitDoesNotBlockRecovery()
     {
-        await using var f=await Fixture.Create();
+        await using var f=await AuthenticatedChatFixture.Create();
         var secondToken=f.Token(Guid.NewGuid()); var thirdToken=f.Token(Guid.NewGuid());
         var first=await f.Conversation();var second=await f.Conversation(token:secondToken);var third=await f.Conversation(token:thirdToken);f.Answers.Block=true;
         var key=Guid.NewGuid();var one=f.Post($"/api/assistant/conversations/{first}/messages",new{clientMessageId=key,expectedRevision=0,message="payment"});
@@ -835,7 +780,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task CorpusStallBoundsAdmissionAndDoesNotBlockSavedResultLookup()
     {
-        await using var f=await Fixture.Create(overall:800);var id=await f.Conversation();var key=Guid.NewGuid();
+        await using var f=await AuthenticatedChatFixture.Create(overall:800);var id=await f.Conversation();var key=Guid.NewGuid();
         // Use a synthetic saved result because an 800ms overall fixture reserves its budget for finalization.
         await f.Store.Admit(new ChatScope(f.Account, "driver"),new(id,key,0,"payment"),"synthetic",new(1,"synthetic-hash","test-v1"),25000,default);
         await f.Store.Finish(new ChatScope(f.Account, "driver"),id,key,new(Guid.NewGuid(),"knowledge","answered","saved",[new("payment-guide","test-v1","en","title","excerpt")],[],[]),null,false,default);
@@ -846,7 +791,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task OrphanLookupRecoversWithoutRedispatchAndOldKeyRemainsTerminal()
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var key=Guid.NewGuid();
         await f.Store.Admit(new ChatScope(f.Account, "driver"),new(id,key,0,"payment"),"synthetic",new(1,"synthetic-hash","test-v1"),100,default);
         f.Clock.Now=f.Clock.Now.AddSeconds(1);
         var result=await f.Data(await f.Get($"/api/assistant/conversations/{id}/requests/{key}"));
@@ -858,89 +803,13 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("characters")]
     public async Task ContextCannotReachBeyondApprovedBounds(string mode)
     {
-        await using var f=await Fixture.Create();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
+        await using var f=await AuthenticatedChatFixture.Create();var id=await f.Conversation();var route=$"/api/assistant/conversations/{id}/messages";
         var valid=new ChatMessage(Guid.NewGuid(),2,"assistant","answer",f.Clock.Now,Guid.NewGuid(),"answered",[new("payment-guide","test-v1","en","title","excerpt")],[],"knowledge",[]);
         var invalid=valid with {Sources=[]};
         f.Store.ContextOverride=mode=="turns"?Enumerable.Repeat(new ContextTurn("question",invalid),6).Append(new("payment",valid)).ToArray():[new(new string('x',12000),valid),new("payment",valid)];
         await f.Data(await f.Post(route,new{clientMessageId=Guid.NewGuid(),expectedRevision=0,message="tell me more"}));Assert.Equal(0,f.Answers.Calls);
     }
-    private sealed class ChatCorpus : IPublicKnowledge
-    {
-        public PublicKnowledge? Value=new GuestFaqTests.Corpus().Value;
-        public bool Stall; public int Reads; public Func<int,Task>? Hook;
-        public async Task<PublicKnowledge?> ReadAsync(CancellationToken ct)
-        {var count=Interlocked.Increment(ref Reads);if(Hook is not null)await Hook(count);if(Stall)await new TaskCompletionSource().Task;return Value;}
-    }
-    internal sealed class Clock : TimeProvider {public DateTimeOffset Now=DateTimeOffset.UtcNow;public override DateTimeOffset GetUtcNow()=>Now;}
-    private sealed class Answers : IGuestAnswerFactory
-    {
-        public int Calls;public int Generations;public bool Block,Invalid,Fail;public List<string> Inputs=[];
-        public TaskCompletionSource Entered=new(TaskCreationOptions.RunContinuationsAsynchronously),Release=new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public IManagedAnswerProvider Create(PublicKnowledge corpus,PublicArticle article,string locale)=>new Adapter(this,corpus,article);
-        private sealed class Adapter(Answers owner,PublicKnowledge corpus,PublicArticle article):IManagedAnswerProvider
-        {
-            public Task<GroundedReply> GenerateAsync(string provider,string model,string secret,string message,CancellationToken ct){Interlocked.Increment(ref owner.Generations);return KnowledgeAsync(message,ct);}
-            public async Task<GroundedReply> KnowledgeAsync(string message,CancellationToken ct)
-            {
-                Interlocked.Increment(ref owner.Calls);owner.Inputs.Add(message);owner.Entered.TrySetResult();
-                if(owner.Block)await owner.Release.Task; // Deliberately noncooperative to exercise timeout/late completion.
-                if(owner.Fail)throw new DemoGroundedUnavailableException(DemoGroundedFailure.Network);
-                return new("Synthetic public answer",[new(owner.Invalid?"foreign-source":article.Id,corpus.Version,article.TitleEn,article.En)],"private-provider","private-model","knowledge");
-            }
-        }
-    }
-    private sealed class Fixture : IAsyncDisposable
-    {
-        public Guid Account=Guid.NewGuid(),User=Guid.NewGuid();public Clock Clock=new();public ChatMemoryStore Store;
-        public GuestFaqTests.Store Settings=new();public ChatCorpus Corpus=new();public Answers Answers=new();
-        public HttpClient Client=null!;private WebApplication app=null!;private RSA key=RSA.Create(2048);private string initial="";
-        public Meter Meter => app.Services.GetRequiredService<IMeterFactory>().Create("SmartPark.Assistant");
-        private Fixture(){Store=new(Clock);}
-        public static async Task<Fixture> Create(int generation=20000, int overall=25000, ReadOwner? owner=null,
-            bool search=false, bool measure=false, IChatStore? chatStore=null, IHttpClientFactory? providerTransport=null)
-        {
-            var f=new Fixture();var fallback=new GuestFaqTests.Answers();
-            var generator=new ManagedDemoGenerator(f.Settings,new GuestFaqTests.Protector(),fallback,f.Clock,NullLogger<ManagedDemoGenerator>.Instance);
-            f.app=AssistantGuestHost.Build(["--environment","Production"],b=>
-            {
-                b.Configuration.Sources.Clear();b.WebHost.UseTestServer();b.Services.AddSingleton<TimeProvider>(f.Clock);
-                if (measure)
-                {
-                    b.Logging.ClearProviders();
-                    b.Services.AddSingleton(new GuestOptions(true));
-                    if (providerTransport is null) b.Services.AddSingleton<IGuestAnswerFactory, GuestAnswerFactory>();
-                    else b.Services.AddSingleton<IGuestAnswerFactory>(new GuestAnswerFactory(providerTransport));
-                }
-                if (owner is not null)
-                {
-                    b.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
-                        ["Assistant:Reads:Search:MaxAgeSeconds"]="60", ["Assistant:Reads:Search:ClockSkewSeconds"]="5", ["Assistant:Reads:Search:Enabled"]=search.ToString(), ["Assistant:Reads:Search:Origin"]="https://synthetic-search.invalid",
-                        ["Assistant:Reads:User:Enabled"]="true", ["Assistant:Reads:User:Origin"]="https://synthetic-user.invalid",
-                        ["Assistant:Reads:Operations:Enabled"]="true", ["Assistant:Reads:Operations:Origin"]="https://synthetic-operations.invalid" });
-                    foreach (var name in new[] { "assistant-user-read", "assistant-operations-read", "assistant-parking-search" })
-                        b.Services.PostConfigure<Microsoft.Extensions.Http.HttpClientFactoryOptions>(name, o => o.HttpMessageHandlerBuilderActions.Add(h => h.PrimaryHandler=owner));
-                }
-                b.Services.AddAssistantAuthentication("synthetic-user","synthetic-assistant",f.key.ExportSubjectPublicKeyInfoPem(),f.Clock);
-                b.Services.AddAuthorization(o=>o.AddPolicy("AssistantAdmin",p=>p.RequireAuthenticatedUser().RequireRole("admin")));
-                b.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
-                b.Services.AddSingleton<IChatStore>(chatStore ?? f.Store);b.Services.AddSingleton<IAssistantManagementStore>(f.Settings);b.Services.AddSingleton<IPublicKnowledge>(f.Corpus);
-                if (!measure) b.Services.AddSingleton<IGuestAnswerFactory>(f.Answers);
-                b.Services.AddSingleton(generator);b.Services.AddSingleton(new ChatOptions(true,generation,overall));
-            });
-            await f.app.StartAsync();f.Client=f.app.GetTestClient();f.initial=f.Token();return f;
-        }
-        public void EnableProvider() => Settings.State=Settings.State with {Providers=[new("openai","synthetic-model",true,1)],Keys=[new(Guid.NewGuid(),"openai","synthetic",true,1,Guid.NewGuid(),Clock.Now,null)]};
-        public string Token(Guid? account=null,Guid? user=null,string role="driver",bool expired=false)
-        {
-            var header=Base64UrlEncoder.Encode("{\"alg\":\"RS256\",\"typ\":\"JWT\"}");var payload=JsonSerializer.Serialize(new{iss="synthetic-user",aud="synthetic-assistant",sub=(user??User).ToString(),account_id=(account??Account).ToString(),jti=Guid.NewGuid().ToString("N"),role,nbf=Clock.Now.AddSeconds(-1).ToUnixTimeSeconds(),exp=Clock.Now.AddSeconds(expired?0:2).ToUnixTimeSeconds()});
-            var unsigned=header+"."+Base64UrlEncoder.Encode(payload);return unsigned+"."+Base64UrlEncoder.Encode(key.SignData(Encoding.ASCII.GetBytes(unsigned),HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
-        }
-        public Task<HttpResponseMessage> Get(string path,string? token=null)=>Send(HttpMethod.Get,path,null,token);
-        public Task<HttpResponseMessage> Post(string path,object body,string? token=null)=>Send(HttpMethod.Post,path,body,token);
-        private Task<HttpResponseMessage> Send(HttpMethod method,string path,object? body,string? token)
-        {var request=new HttpRequestMessage(method,path);if(body is not null)request.Content=JsonContent.Create(body);if(token!="")request.Headers.Authorization=new("Bearer",token??initial);return Client.SendAsync(request);}
-        public async Task<JsonElement> Data(HttpResponseMessage response){Assert.True(response.IsSuccessStatusCode,await response.Content.ReadAsStringAsync());Assert.Equal("no-store",response.Headers.CacheControl?.ToString());return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").Clone();}
-        public async Task<Guid> Conversation(Guid? creation=null,string? token=null)=> (await Data(await Post("/api/assistant/conversations",new{clientConversationId=creation??Guid.NewGuid(),locale="en",accountId=Guid.NewGuid()},token))).GetProperty("id").GetGuid();
-        public async ValueTask DisposeAsync(){Answers.Release.TrySetResult();Client.Dispose();await app.StopAsync();await app.DisposeAsync();key.Dispose();}
-    }
+
+
+
 }

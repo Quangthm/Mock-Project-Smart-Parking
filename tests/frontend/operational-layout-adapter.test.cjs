@@ -272,7 +272,7 @@ const parking3DConfig = load('lib/3d/parking3DConfig.ts', {});
 
 const operatorApiImports = {
   './authApi': { request: async () => ({ success: true, data: null }) },
-  './operatorCheckoutReturn': { operatorCheckoutReturnUrls: () => ({ returnUrl: 'return', cancelUrl: 'cancel' }) },
+  './operatorCheckoutReturn': { operatorCheckoutReturnUrls: () => { throw new Error('Checkout is outside this layout fixture'); } },
   './store': { store: { getLots: () => [] } },
   './3d/ownerModelStorage': { loadOwnerModelUrl: async () => null },
   './3d/parking3DConfig': parking3DConfig,

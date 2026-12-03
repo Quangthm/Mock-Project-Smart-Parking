@@ -11,75 +11,6 @@ using SmartParking.IoTService.Persistence;
 
 namespace SmartParking.IoTService.API.Http;
 
-public sealed class ChatCursors(IDataProtectionProvider protection) : IChatCursors
-{
-    private readonly IDataProtector protector = protection.CreateProtector("SmartPark.Assistant.Chat.Cursor.v1");
-    public string Encode(ChatCursor cursor) => protector.Protect(JsonSerializer.Serialize(cursor));
-    public ChatCursor Decode(string cursor)
-    {
-        if (string.IsNullOrWhiteSpace(cursor) || cursor.Length > 2048) throw new ChatFailure(400, "INVALID_CURSOR");
-        try { return JsonSerializer.Deserialize<ChatCursor>(protector.Unprotect(cursor)) ?? throw new ChatFailure(400, "INVALID_CURSOR"); }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException) { throw new ChatFailure(400, "INVALID_CURSOR"); }
-    }
-}
-
-// Bounded active tasks are owned and awaited by the host. There is no pending generation queue.
-public sealed class ChatExecution(IChatStore store, TimeProvider clock, ILogger<ChatExecution> logger) : BackgroundService, IChatExecution
-{
-    private readonly SemaphoreSlim slots = new(2, 2);
-    private readonly ConcurrentDictionary<long, Task<RequestResult>> work = new();
-    private readonly Dictionary<Guid, (DateTimeOffset Start, int Count)> windows = [];
-    private readonly object gate = new();
-    private readonly CancellationTokenSource stopping = new();
-    private long sequence;
-    public IDisposable Admit(Guid account)
-    {
-        lock (gate)
-        {
-            var now = clock.GetUtcNow();
-            foreach (var key in windows.Where(x => now - x.Value.Start >= TimeSpan.FromMinutes(1)).Select(x => x.Key).ToArray()) windows.Remove(key);
-            windows.TryGetValue(account, out var window);
-            if (window.Count >= 10 || windows.Count >= 10000 && window.Count == 0 || !slots.Wait(0)) throw new ChatFailure(429, "RATE_LIMITED");
-            windows[account] = (window.Count == 0 ? now : window.Start, window.Count + 1);
-            return new Lease(slots);
-        }
-    }
-    private sealed class Lease(SemaphoreSlim slots) : IDisposable
-    { private int disposed; public void Dispose() { if (Interlocked.Exchange(ref disposed, 1) == 0) slots.Release(); } }
-    public async Task<RequestResult> Run(Func<CancellationToken, Task<RequestResult>> action)
-    {
-        stopping.Token.ThrowIfCancellationRequested();
-        var id = Interlocked.Increment(ref sequence);
-        var task = action(stopping.Token);
-        work[id] = task;
-        try { return await task; } finally { work.TryRemove(id, out _); }
-    }
-    protected override async Task ExecuteAsync(CancellationToken ct)
-    {
-        var purgeAt = DateTimeOffset.MinValue;
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(5000);
-                await store.Recover(timeout.Token);
-                if (clock.GetUtcNow() >= purgeAt) { await store.Purge(timeout.Token); purgeAt = clock.GetUtcNow().AddMinutes(1); }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-            catch { logger.LogWarning("Assistant recovery unavailable; pending requests remain recoverable in storage."); }
-            try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { break; }
-        }
-    }
-    public override async Task StopAsync(CancellationToken ct)
-    {
-        await stopping.CancelAsync();
-        await base.StopAsync(ct);
-        try { await Task.WhenAll(work.Values).WaitAsync(ct); } catch (Exception) { /* DB deadlines fence late work; restart sweep does not redispatch. */ }
-    }
-    private int disposed;
-    public override void Dispose() { if (Interlocked.Exchange(ref disposed, 1) != 0) return; stopping.Cancel(); stopping.Dispose(); base.Dispose(); }
-}
-
 public static class ChatHosting
 {
     public static void AddChat(this WebApplicationBuilder builder)
@@ -95,7 +26,6 @@ public static class ChatHosting
         builder.Services.TryAddSingleton<IChatExecution>(sp => sp.GetRequiredService<ChatExecution>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatExecution>());
     }
-    private sealed record MessageInput(Guid ClientMessageId, long? ExpectedRevision, string? Message);
     private static async Task<T> Body<T>(HttpContext ctx, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -147,13 +77,20 @@ public static class ChatHosting
             return Result(ctx, new { reset });
         });
         group.MapGet("/conversations", (HttpContext ctx, IMediator mediator, CancellationToken ct) => Page(ctx, mediator, null, ct));
+        group.MapGet("/conversations/deleted", (HttpContext ctx, IMediator mediator, CancellationToken ct) => Page(ctx, mediator, null, ct, trash: true));
+        group.MapPost("/conversations/{id}/restore", async (string id, HttpContext ctx, IMediator mediator, CancellationToken ct) =>
+        {
+            var body = await Body<JsonElement>(ctx, ct);
+            if (body.ValueKind != JsonValueKind.Object) throw new ChatFailure(400, "VALIDATION_FAILED");
+            return Result(ctx, await mediator.Send(new RestoreConversation(Id(id)), ct));
+        });
         group.MapGet("/conversations/{id}", async (string id, HttpContext ctx, IMediator mediator, CancellationToken ct) =>
         { NoQuery(ctx); return Result(ctx, await mediator.Send(new ReadChat(Id(id)), ct)); });
         group.MapGet("/conversations/{id}/messages", (string id, HttpContext ctx, IMediator mediator, CancellationToken ct) => Page(ctx, mediator, Id(id), ct));
         group.MapPost("/conversations/{id}/messages", async (string id, HttpContext ctx, IMediator mediator, CancellationToken ct) =>
         {
-            var input = await Body<MessageInput>(ctx, ct);
-            var result = await mediator.Send(new SendChat(Id(id), input.ClientMessageId, input.ExpectedRevision, input.Message), ct);
+            var input = await Body<ChatMessageInput>(ctx, ct);
+            var result = await mediator.Send(new SendChat(Id(id), input.ClientMessageId, input.ExpectedRevision, input.Message, input.Origin), ct);
             return Result(ctx, result, result.State == "running" ? 202 : 200);
         });
         group.MapGet("/conversations/{id}/requests/{key}", async (string id, string key, HttpContext ctx, IMediator mediator, CancellationToken ct) =>
@@ -166,11 +103,11 @@ public static class ChatHosting
         });
     }
     private static void NoQuery(HttpContext ctx) { if (ctx.Request.QueryString.HasValue) throw new ChatFailure(400, "VALIDATION_FAILED"); }
-    private static async Task<IResult> Page(HttpContext ctx, IMediator mediator, Guid? id, CancellationToken ct)
+    private static async Task<IResult> Page(HttpContext ctx, IMediator mediator, Guid? id, CancellationToken ct, bool trash = false)
     {
         if (ctx.Request.Query.Any(x => x.Key is not ("limit" or "cursor") || x.Value.Count != 1 || string.IsNullOrEmpty(x.Value[0]))) throw new ChatFailure(400, "VALIDATION_FAILED");
         var limit = id is null ? 20 : 50;
         if (ctx.Request.Query.TryGetValue("limit", out var raw) && (!int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out limit))) throw new ChatFailure(400, "VALIDATION_FAILED");
-        return Result(ctx, await mediator.Send(new ListChat(id, limit, ctx.Request.Query.TryGetValue("cursor", out var cursor) ? cursor.ToString() : null), ct));
+        return Result(ctx, await mediator.Send(new ListChat(id, limit, ctx.Request.Query.TryGetValue("cursor", out var cursor) ? cursor.ToString() : null, trash), ct));
     }
 }

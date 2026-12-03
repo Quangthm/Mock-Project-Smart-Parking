@@ -78,11 +78,18 @@ public sealed class ResourceAvailabilityHttpTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.SendRaw(body, host.Token(), "/internal/discovery/other")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.PostAsync("/internal/pass-plans/validate-and-freeze", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync($"/api/v1/lots/{Site}/pass-plans")).StatusCode);
-        // This host has no consumer JWT configuration; the existing hub must fail closed.
+        // A missing credential is challenged without contacting JWKS.
+        using var anonymous = await host.Client.PostAsync($"/ws/parking-lots/{Site}/layout/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal(0, host.JwksCalls);
+
+        // The controlled JWKS handler is unavailable when a bearer token requires validation.
+        host.Client.DefaultRequestHeaders.Authorization = new("Bearer", host.Token());
         using var negotiation = await host.Client.PostAsync($"/ws/parking-lots/{Site}/layout/negotiate?negotiateVersion=1", null);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, negotiation.StatusCode);
         var negotiationError = await negotiation.Content.ReadFromJsonAsync<JsonObject>();
         Assert.Equal("AUTHENTICATION_KEYS_UNAVAILABLE", (string?)negotiationError!["code"]);
+        Assert.True(host.JwksCalls > 0);
         Assert.Equal(0, host.Calls);
     }
 

@@ -1,4 +1,87 @@
+import type { AssistantSiteSelection } from "./assistantParkingCard"
 const timeZone = "Asia/Ho_Chi_Minh"
+
+// The Booking FE module is not present on this branch yet. Keep the optional
+// callback structural until its owner publishes the actual exported types.
+export type AssistantBookingEntryIntent = {
+  siteId: string
+  vehicleType: "CAR"
+  vehicleId?: string
+  startAt?: string
+  endAt?: string
+}
+export type AssistantVehicleChoice = { id: string; vehicleType: "CAR"; displayLabel: string }
+export type AssistantBookingDraft = AssistantSiteSelection & {
+  createdAt: number
+  generation: number
+  vehicleId?: string
+  vehicleLabel?: string
+}
+const draftLifetime = 15 * 60 * 1000
+const ownerId = /^(?!00000000-0000-0000-0000-000000000000$)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+
+export function createAssistantBookingDraft(site: AssistantSiteSelection, generation: number, now = Date.now()): AssistantBookingDraft {
+  const vietnamTime = (value?: string) => value && bookingTimeInput(value)
+    ? new Date(Date.parse(value) + 7 * 60 * 60 * 1000).toISOString().replace(/\.000Z$/, "+07:00").replace(/Z$/, "+07:00") : value
+  return { siteId: site.siteId, name: site.name, vehicleType: site.vehicleType,
+    startAt: vietnamTime(site.startAt), endAt: vietnamTime(site.endAt),
+    createdAt: now, generation }
+}
+
+export function assistantDraftExpired(draft: AssistantBookingDraft, generation: number, now = Date.now()): boolean {
+  return generation !== draft.generation || !Number.isFinite(draft.createdAt) || now < draft.createdAt || now - draft.createdAt >= draftLifetime
+}
+
+export function assistantVehicleChoice(value: unknown): AssistantVehicleChoice | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  const id = raw.id ?? raw.Id, category = raw.vehicleType ?? raw.VehicleType, display = raw.displayLabel ?? raw.DisplayLabel
+  return typeof id === "string" && ownerId.test(id) && category === "CAR" && typeof display === "string"
+    ? { id, vehicleType: "CAR", displayLabel: display } : null
+}
+
+// Input controls always show Vietnam wall time, independent of the device zone.
+export function bookingTimeInput(value?: string): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)) return ""
+  const instant = Date.parse(value)
+  const day = new Date(`${value.slice(0, 10)}T00:00:00Z`)
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== value.slice(0, 10)) return ""
+  return Number.isFinite(instant) ? new Date(instant + 7 * 60 * 60 * 1000).toISOString().slice(0, 16) : ""
+}
+
+export function assistantBookingPayload(draft: AssistantBookingDraft, generation: number, now = Date.now()): AssistantBookingEntryIntent | null {
+  if (assistantDraftExpired(draft, generation, now) || draft.vehicleType !== "CAR" || !ownerId.test(draft.siteId) ||
+      (draft.vehicleId !== undefined && !ownerId.test(draft.vehicleId))) return null
+  for (const value of [draft.startAt, draft.endAt]) {
+    if (value !== undefined && (!bookingTimeInput(value) || Date.parse(value) <= now)) return null
+  }
+  if (draft.startAt && draft.endAt && Date.parse(draft.startAt) >= Date.parse(draft.endAt)) return null
+  return { siteId: draft.siteId, vehicleType: "CAR",
+    ...(draft.vehicleId ? { vehicleId: draft.vehicleId } : {}),
+    ...(draft.startAt ? { startAt: draft.startAt } : {}), ...(draft.endAt ? { endAt: draft.endAt } : {}) }
+}
+
+export function assistantBookingEntryNotice(result: unknown): string {
+  const status = typeof result === "string" ? result : result && typeof result === "object" && "status" in result ? result.status : null
+  switch (status) {
+    case "opened": return "Đã mở form đặt chỗ. Hãy kiểm tra bãi, xe và giờ trên form; nếu có cảnh báo, chọn hoặc nhập lại trường tương ứng. Chưa tạo đặt chỗ."
+    case "site_not_found": return "Không tìm thấy bãi đã chọn. Hãy tìm và chọn lại bãi."
+    case "site_unavailable": return "Bãi đã chọn chưa có dữ liệu ô tô phù hợp để mở form. Hãy xem lại hoặc chọn bãi khác."
+    case "unsupported_vehicle_type": return "Form đặt chỗ hiện chỉ hỗ trợ ô tô (CAR)."
+    case "auth_required": return "Hãy đăng nhập Driver, chọn lại bãi và xem lại nháp trước khi mở form."
+    case "site_lookup_failed": return "Chưa đọc được bãi đã chọn. Bạn có thể thử lại khi nháp còn hạn."
+    default: return "Chưa xác nhận được form đã mở. Hãy kiểm tra màn hình đặt chỗ; có thể thử lại khi nháp còn hạn."
+  }
+}
+
+export function assistantBookingGuidance(message: string): string | null {
+  const text = message.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("đ", "d").trim().replace(/[.!?]+$/u, "")
+  if (/^(?:dat luon|xac nhan|book now|confirm booking)$/u.test(text)) return "Để đặt chỗ, chọn bãi và xem lại nháp rồi mở màn hình đặt chỗ. Bạn cần tự chọn ô đỗ, xem báo giá và xác nhận trên form."
+  if (/^(?:huy(?: dat cho| lich dat| booking)?|cancel(?: booking)?)$/u.test(text)) return "Để hủy đặt chỗ, vào Lịch đặt và kiểm tra điều kiện hủy trước khi tự xác nhận."
+  if (/^(?:thanh toan|tra tien|pay|pay now)$/u.test(text)) return "Để thanh toán, mở lịch đặt và thực hiện trên màn hình thanh toán. Trợ lý chưa thực hiện thanh toán."
+  if (/^(?:them xe|add vehicle)$/u.test(text)) return "Để thêm xe, vào mục Xe của tôi và tự nhập, kiểm tra rồi lưu xe."
+  return null
+}
 const calendar = new Intl.DateTimeFormat("en-CA", {
   timeZone, year: "numeric", month: "2-digit", day: "2-digit",
 })
@@ -143,9 +226,13 @@ function review(fields: BookingFields, now: Date, today: string, requestedReview
     ? (missingFields.includes("vehicle") && missingFields.includes("site") && missingFields[0] === "vehicle"
       ? `${prompt.vehicle} ${prompt.site}` : prompt[missingFields[0]])
     : requestedReview
-      ? "Bạn có thể xem lại thông tin bên dưới. Việc xác nhận sẽ thực hiện trên form đặt chỗ khi form được kết nối."
+      ? "Bạn có thể xem lại thông tin bên dưới. Để đặt chỗ, mở Search Parking rồi nhập và xác nhận trên form."
       : "Bạn xem lại bản nháp bên dưới. Có thể nhắn “đổi xe sang xe máy”, “đổi bãi sang bãi FPT” hoặc “đổi giờ sang 15h đến 17h”."
   return { fields, preview, reply }
+}
+
+export function beginBookingPreview(now = new Date()): BookingTurn {
+  return review(emptyFields, now, calendar.format(now), false)
 }
 
 export function interpretBookingTurn(

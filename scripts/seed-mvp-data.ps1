@@ -1,4 +1,5 @@
-#requires -Version 7.2
+#requires -Version 7.6
+#requires -PSEdition Core
 <#
 .SYNOPSIS
     Seed the MVP-SEED-V1 foundation, commercial fixtures, and lifecycle history in an authorized local Compose project.
@@ -23,6 +24,7 @@ $root = Split-Path $PSScriptRoot
 $seedNamespace = '9e05403d-71f1-5889-9f06-55434e65b6ee'
 $started = [DateTimeOffset]::UtcNow
 $invariant = [Globalization.CultureInfo]::InvariantCulture
+$requiredHistory = [TimeSpan]::FromMinutes(20 + 14*180 + 9*60)
 
 function Get-FixtureId([string]$Key) {
     # RFC 4122 hashes namespace bytes in network order (Guid.ToByteArray uses mixed endian).
@@ -62,7 +64,7 @@ function Import-LedgerAssemblies {
 function New-LedgerSchedule($Data, [DateTimeOffset]$T, [DateTimeOffset]$HistoryStart, [int]$ProtectionLead) {
     $earliest = $HistoryStart.AddMinutes(20)
     $latest = $T.AddHours(-9)
-    if (($latest-$earliest).TotalHours -lt 42) {
+    if (($T-$HistoryStart) -lt $requiredHistory) {
         throw "Strategy A cannot fit 75 reservations and 100 completed visits. This schedule needs 51h20m for admission, fifteen blocks and the final visits. Available=$($T-$HistoryStart), earliest=$HistoryStart, T=$T. Use a target with longer existing compatible history."
     }
     $step = [Math]::Floor(($latest-$earliest).TotalMinutes / 14)
@@ -137,21 +139,21 @@ function New-LedgerSchedule($Data, [DateTimeOffset]$T, [DateTimeOffset]$HistoryS
 
 function Get-LedgerPolicy($Commercial, $Site, [DateTimeOffset]$At, $PlatformHistory) {
     $rows = @($PlatformHistory | Where-Object { $_.begins -le $At -and (!$_.ends -or $At -lt $_.ends) })
-    if ($rows.Count -ne 1) { throw "Expected exactly one compatible platform revision at $At." }
+    if ($rows.Count -ne 1) { throw "Expected one active platform revision for $($Site.code) at $At; found $($rows.Count)." }
     $row = $rows[0]
-    $values = [Collections.Generic.Dictionary[string,int]]::new()
-    foreach ($pair in ($row.values.GetEnumerator())) { $values.Add($pair.Key,[int]$pair.Value) }
-    $bounds = [Collections.Generic.Dictionary[string,SmartParking.OperationService.Domain.Reservations.PolicyBound]]::new()
-    $bounds.Add('ARRIVAL_LATE_TOLERANCE',[SmartParking.OperationService.Domain.Reservations.PolicyBound]::new(15,30))
     $overrides = [Collections.Generic.Dictionary[string,int]]::new()
-    if ($Commercial.late) { $overrides.Add('ARRIVAL_LATE_TOLERANCE',$Commercial.late) }
+    if ($null -ne $Commercial.late) { $overrides.Add('ARRIVAL_LATE_TOLERANCE',$Commercial.late) }
     $revisions = [SmartParking.OperationService.Domain.Reservations.ReservationPolicyRevision[]]@(
         [SmartParking.OperationService.Domain.Reservations.ReservationPolicyRevision]::new(
-            $row.id,$row.version,$null,$null,$values,$bounds,$null,'Asia/Ho_Chi_Minh')
+            $row.id,$row.version,$null,$null,$row.values,$row.bounds,$null,$row.timezone)
         [SmartParking.OperationService.Domain.Reservations.ReservationPolicyRevision]::new(
             $Commercial.sitepolicy,1,[guid]$Site.tenant,[guid]$Site.id,$overrides,$null,[bool]$Commercial.late,[NullString]::Value)
     )
-    [SmartParking.OperationService.Domain.Reservations.ReservationPolicyResolver]::ResolveForSite($revisions,$Site.tenant,$Site.id)
+    try {
+        [SmartParking.OperationService.Domain.Reservations.ReservationPolicyResolver]::ResolveForSite($revisions,$Site.tenant,$Site.id)
+    } catch {
+        throw "Platform $($row.id) v$($row.version), $($Site.code) at $At, site late tolerance $($Commercial.late): $($_.Exception.GetBaseException().Message)"
+    }
 }
 
 function New-LedgerInvoice($Order, $Id, $Price, $Start, $End, $Paid, $Transaction) {
@@ -219,13 +221,14 @@ function New-BookingRows($Ledger,$Data,$Schedule,$Booking,$PlatformHistory) {
     $valid = $issued.AddMinutes(10)
     $policy = Get-LedgerPolicy $commercial $site $issued $PlatformHistory
     $window = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($b.start,$b.end)
-    if (!$policy.AllowsWindow($window,$b.admit)) { throw "Booking window rejected: $($b.key)" }
+    if (!$policy.AllowsWindow($window,$b.admit)) { throw "Fixture $($b.key) exceeds the effective booking window at $($b.admit): duration=$($b.end-$b.start), lead=$($b.start-$b.admit), min/max/horizon minutes=$($policy.Values['RESERVATION_MIN_DURATION'])/$($policy.Values['RESERVATION_MAX_DURATION'])/$($policy.Values['MAX_ADVANCE_BOOKING'])." }
     $price = $Ledger.calculator.Calculate([SmartParking.PaymentService.Domain.Pricing.PricingCalculationRequest]::new(
         $site.tenant,$site.id,'CAR',$b.start,$b.end,$Ledger.tariffs[$site.id],$null,$null))
     $amount = [decimal]$price.FinalAmountVnd
     $zero = $amount -eq 0
     if ($zero -ne ($b.label -eq 'zero-deposit')) { throw "Unexpected booking amount: $($b.key)" }
-    $hold = if (!$zero) {$policy.DeadlinesFor($window,$b.admit).PaymentDueAt}
+    $deadlines = $policy.DeadlinesFor($window,$b.admit)
+    $hold = if (!$zero) {$deadlines.PaymentDueAt}
     $paid = $b.status -in 'COMPLETED','CONFIRMED','PARKING','NO_SHOW'
     $orderAt = $b.admit.AddSeconds(1)
     $transfer = if ($paid -and !$zero) {$b.admit.AddSeconds(30)}
@@ -240,12 +243,19 @@ function New-BookingRows($Ledger,$Data,$Schedule,$Booking,$PlatformHistory) {
             $b.start.AddMinutes($policy.Values['ARRIVAL_LATE_TOLERANCE']).AddSeconds(1)
         }
     }
-    foreach ($at in @($b.admit,$confirmed,$terminalAt) | Where-Object { $_ }) {
-        if ((Get-LedgerPolicy $commercial $site $at $PlatformHistory).Platform -ne $policy.Platform) {
-            throw "Policy boundary crosses represented workflow $($b.key). Choose a compatible historical window."
-        }
+    if ($b.status -eq 'PENDING_PAYMENT' -and $hold -le $Ledger.t) {
+        throw "Fixture $($b.key) needs a pending hold at $($Ledger.t); its effective deadline is $hold."
     }
-    if ($confirmed -and ($confirmed -ge $b.start -or ($hold -and $confirmed -ge $hold))) { throw 'Invalid confirmation timing.' }
+    if ($cancelled -and $cancelled -ge $hold) { throw "Fixture $($b.key) cannot cancel before its effective hold deadline $hold." }
+    if ($terminalAt -and $terminalAt -ge $Ledger.t) { throw "Fixture $($b.key) must finish before T=$($Ledger.t); terminal instant=$terminalAt." }
+    foreach ($at in @($issued,$b.admit,$confirmed,$terminalAt) | Where-Object { $_ }) {
+        if ((Get-LedgerPolicy $commercial $site $at $PlatformHistory).Platform -ne $policy.Platform) {
+            throw "Policy boundary crosses fixture $($b.key) at $at (accepted $($policy.Platform.Id) v$($policy.Platform.Version)). Choose a reference whose workflow fits one revision."
+        }
+        $Ledger.policyInstants.Add(@{site=$site.id; tenant=$site.tenant; platform=$policy.Platform.Id
+            version=$policy.Platform.Version; at=(Format-Instant $at); scenario=$b.key})
+    }
+    if ($confirmed -and ($confirmed -ge $b.start -or ($hold -and $confirmed -ge $hold))) { throw "Fixture $($b.key) cannot confirm before the effective deadline $hold and stay start $($b.start)." }
     $intent = [SmartParking.OperationService.Application.Reservations.QuoteReservationIntent]::new(
         $plate.canonical,$b.slot,$b.start,$b.end,'PAYOS',$quoteId)
     $binding = [SmartParking.PaymentService.Application.Reservations.ReviewedQuoteBinding]::new(
@@ -319,12 +329,19 @@ function New-BookingRows($Ledger,$Data,$Schedule,$Booking,$PlatformHistory) {
             policy_snapshot=(ConvertTo-SeedJson (Get-LedgerPolicy $commercial $site $cancelled $PlatformHistory))})
     }
     $Ledger.scenarios.Add(@{label=$b.label; driver=$driver; reservation=$id; quote=$quoteId; order=$orderId; receipt=$receipt
+        admitted=$admitted; key=$b.key; policy=$policy
         slot=$b.slot; effective=if ($b.status -in @('COMPLETED','PARKING')) {$effectiveSlot}
         site=$site.code; plate=$plate.canonical; start=$b.start; end=$b.end; terminal=$terminalAt; deadline=$hold
         protection=if ($b.label -eq 'protection-window') {$b.start.AddMinutes(-$policy.Values['RESERVATION_PROTECTION_WINDOW'])}})
     if ($b.status -in 'COMPLETED','PARKING') {
         $entry = if ($b.label -eq 'early-arrival') {$b.start.AddMinutes(-4)} else {$b.start.AddMinutes(2)}
         $scanAt = $b.start.AddMinutes(4)
+        $allocationAt = $b.start.AddMinutes(-5)
+        if ($deadlines.AllocationAt -gt $allocationAt) { $allocationAt = $deadlines.AllocationAt }
+        if ($confirmed -gt $allocationAt) { $allocationAt = $confirmed }
+        if ($allocationAt -ge $scanAt -or ($b.replacement -and $allocationAt -ge $b.start.AddMinutes(1))) {
+            throw "Fixture $($b.key) cannot allocate before its represented scan or replacement; effective allocation starts at $allocationAt."
+        }
         $exit = if ($b.overstay) {$b.end.AddMinutes(20)} elseif ($b.status -eq 'COMPLETED') {$b.end.AddMinutes(-1)}
         $scan = if ($b.label -eq 'incorrect-slot') {$Schedule.slots[$site.n][3].id} else {$effectiveSlot}
         $session = New-VisitRows $Ledger $Data @{key=$b.key; d=$b.d; v=$b.v; site=$b.site; entry=$entry; exit=$exit
@@ -332,14 +349,14 @@ function New-BookingRows($Ledger,$Data,$Schedule,$Booking,$PlatformHistory) {
         if ($b.replacement) {
             $Ledger.slot_allocations.Add(@{id=(Get-FixtureId "$($b.key)/original-allocation"); reservation_id=$id
                 tenant_id=$site.tenant; site_id=$site.id; slot_id=$b.slot; allocated_start_time=$b.start
-                allocated_end_time=$b.start.AddMinutes(1); allocation_status='RELEASED'; created_at=$b.start.AddMinutes(-5)})
+                allocated_end_time=$b.start.AddMinutes(1); allocation_status='RELEASED'; created_at=$allocationAt})
         }
         $mismatch = $scan -ne $effectiveSlot
         $Ledger.slot_allocations.Add(@{id=(Get-FixtureId "$($b.key)/allocation"); reservation_id=$id
             parking_session_id=if (!$mismatch) {$session}; site_id=$site.id; tenant_id=$site.tenant; slot_id=$effectiveSlot
             allocated_start_time=if ($b.replacement) {$b.start.AddMinutes(1)} else {$b.start}
             allocated_end_time=if ($exit) {$exit} else {$b.end}; allocation_status=if ($exit) {'RELEASED'} elseif ($mismatch) {'RESERVED'} else {'OCCUPIED'}
-            created_at=if ($b.replacement) {$b.start.AddMinutes(1)} else {$b.start.AddMinutes(-5)}})
+            created_at=if ($b.replacement) {$b.start.AddMinutes(1)} else {$allocationAt}})
     }
 }
 
@@ -392,13 +409,15 @@ function New-VisitRows($Ledger,$Data,$Visit,$ReservationId,$AccountId) {
 }
 
 function New-Ledger($Data,[DateTimeOffset]$T,[DateTimeOffset]$HistoryStart,$PlatformHistory) {
-    $current = Get-LedgerPolicy $Data.commercial[1] $Data.sites[1] $T $PlatformHistory
+    $protectionQuoteAt = $T.AddMinutes(-4).AddSeconds(-29)
+    $current = Get-LedgerPolicy $Data.commercial[1] $Data.sites[1] $protectionQuoteAt $PlatformHistory
     $lead = $current.Values['ALLOCATION_LEAD_TIME']
     $protection = $current.Values['RESERVATION_PROTECTION_WINDOW']
-    if ($protection -le $lead+1) { throw 'No protection-only fixture interval under the effective policy.' }
+    if ($protection -le $lead+1) { throw "Fixture c/01/future/0 requires a protection-only interval: protection=$protection min, allocation lead=$lead min." }
     $offset = [Math]::Min([Math]::Max(120,$lead+1),$protection-1)
     $schedule = New-LedgerSchedule $Data $T $HistoryStart $offset
     $ledger = @{t=$T; begins=$HistoryStart; calculator=[SmartParking.PaymentService.Domain.Pricing.ParkingPricingCalculator]::new(); tariffs=@{}}
+    $ledger.policyInstants = [Collections.Generic.List[hashtable]]::new()
     foreach ($name in 'account_access_decisions','reservation_requests','reservation_quotes','payment_orders','payment_transactions',
         'invoices','reservations','reservation_cancellation_evidence','parking_sessions','slot_allocations','scenarios','visits','occupied') {
         $ledger[$name] = [Collections.Generic.List[hashtable]]::new()
@@ -540,6 +559,28 @@ function Assert-Ledger($Ledger,$Data,$PlatformHistory) {
             Sort-Object {$_.confirmed_at},{$_.id} -Descending | Select-Object -First 1
         if ($last.site_id -ne $Data.sites[[int]$driver-1].id) { throw "Unexpected latest confirmation for Driver $driver." }
     }
+    # The approved histories contain voluntary cancellations without restriction evidence.
+    foreach ($group in $Ledger.scenarios | Group-Object driver) {
+        $cancellations = @()
+        foreach ($scenario in $group.Group | Sort-Object admitted) {
+            $values = $scenario.policy.Values
+            $tz = [TimeZoneInfo]::FindSystemTimeZoneById($scenario.policy.CancellationTimezone)
+            $day = [TimeZoneInfo]::ConvertTime($scenario.admitted,$tz).Date
+            $today = @($cancellations | Where-Object {[TimeZoneInfo]::ConvertTime($_,$tz).Date -eq $day})
+            if ($today.Count -ge $values['DAILY_CANCELLATION_LIMIT']) {
+                throw "Fixture $($scenario.key) exceeds daily cancellation limit $($values['DAILY_CANCELLATION_LIMIT']) at $($scenario.admitted)."
+            }
+            if ($scenario.label -eq 'historical-CANCELLED') {
+                $at = $scenario.terminal
+                $since = $at.AddMinutes(-$values['RAPID_CANCELLATION_WINDOW'])
+                $recent = @($cancellations | Where-Object {$_ -ge $since -and $_ -le $at})
+                if ($recent.Count+1 -ge $values['RAPID_CANCELLATION_COUNT']) {
+                    throw "Fixture $($scenario.key) at $at would require a $($values['RAPID_CANCELLATION_RESTRICTION_DURATION']) minute cancellation restriction. The approved fixture has no such evidence."
+                }
+                $cancellations += $at
+            }
+        }
+    }
     $ledger.availability = @{}
     $allocationType = [SmartParking.OperationService.Domain.Reservations.CapacityAllocation]
     $at = $Ledger.t
@@ -581,10 +622,11 @@ function Assert-Ledger($Ledger,$Data,$PlatformHistory) {
                 throw 'Confirmed advance protection must exclude the empty bay from current general availability.'
             }
             $both = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($p.start.AddMinutes(-15),$p.start.AddMinutes(15))
-            $clear = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($p.start.AddMinutes(-30),$p.start)
+            $clearEnd = $p.start.AddMinutes(-$policy.Values['INTER_BOOKING_BUFFER'])
+            $clear = [SmartParking.OperationService.Domain.Reservations.ReservationInterval]::new($clearEnd.AddMinutes(-30),$clearEnd)
             if ((Get-LedgerAvailability @($p.slot) $both $at $policy $claims $visits $commercial.quota) -ne 0 -or
                 (Get-LedgerAvailability @($p.slot) $clear $at $policy $claims $visits $commercial.quota) -ne 1) {
-                throw 'Expected the protection fixture bay to reject a stay that crosses into its booking.'
+                throw "Fixture c/01/future/0 cannot show both blocked and clear stays with effective duration, horizon and buffer."
             }
         }
         if ($site.n -eq '05' -and ($null -ne $nowCount -or $null -eq $laterCount)) {
@@ -620,11 +662,17 @@ function Assert-Ledger($Ledger,$Data,$PlatformHistory) {
 }
 
 function New-PreviewPolicy([DateTimeOffset]$T) {
+    $values = [Collections.Generic.Dictionary[string,int]]::new()
+    $bounds = [Collections.Generic.Dictionary[string,SmartParking.OperationService.Domain.Reservations.PolicyBound]]::new()
+    foreach ($item in [SmartParking.OperationService.Domain.Reservations.PlatformPolicyCatalogueMetadata]::All) {
+        $values.Add($item.Key,$item.PlatformDefault)
+        if ($item.DefaultBound) {
+            $bounds.Add($item.Key,[SmartParking.OperationService.Domain.Reservations.PolicyBound]::new(
+                $item.DefaultBound.Minimum,$item.DefaultBound.Maximum))
+        }
+    }
     @{id='27300000-0000-4000-8000-000000000001';version=1;begins=$T.AddDays(-90);ends=$null
-        values=@{RESERVATION_MIN_DURATION=15;RESERVATION_MAX_DURATION=1440;MAX_ADVANCE_BOOKING=10080;INTER_BOOKING_BUFFER=0
-            PAYMENT_HOLD_DURATION=5;RESERVATION_PROTECTION_WINDOW=240;ALLOCATION_LEAD_TIME=60;FACILITY_FAILURE_REFUND_LEAD_TIME=15
-            OCCUPANCY_VALIDITY_TIMESPAN=240;ARRIVAL_LATE_TOLERANCE=15;RAPID_CANCELLATION_COUNT=2
-            RAPID_CANCELLATION_WINDOW=15;RAPID_CANCELLATION_RESTRICTION_DURATION=180;DAILY_CANCELLATION_LIMIT=5}}
+        values=$values;bounds=$bounds;timezone='Asia/Ho_Chi_Minh'}
 }
 
 function Read-Bays([string]$File) {
@@ -757,7 +805,6 @@ function Show-Inventory($Data) {
         Write-Host "  $($s.model), $($s.floors.Count) floors / zones, $($s.capacity) CAR bays, $source"
         $c = $Data.commercial.Where({ $_.site -eq $s.id })[0]
         Write-Host "  CAR hourly=$($s.rate) grace=$($c.grace) monthly=$($c.monthly) VND quota=$($c.quota ?? 'absent') late=$($c.late ?? 'disabled')"
-        Write-Host "  DiscoveryPricing:SiteTenants:$($s.id)=$($s.tenant) | DiscoveryPricing__SiteTenants__$($s.id)=$($s.tenant)"
         foreach ($floor in $s.floors) {
             foreach ($slot in $floor.slots.Where({ $_.backup })) { Write-Host "  BACKUP $($slot.code) $($slot.id)" }
         }
@@ -779,16 +826,19 @@ function Invoke-Docker([string[]]$Arguments) {
 function Resolve-Target {
     if ($env:DOCKER_HOST -or $env:PGHOST -or $env:PGSERVICE) { throw 'Remove connection overrides before identifying the local target.' }
     $context = Invoke-Docker @('context','show')
+    $script:dockerContext = $context
     $endpoint = Invoke-Docker @('context','inspect',$context,'--format','{{.Endpoints.docker.Host}}')
     if ($endpoint -notin 'npipe:////./pipe/docker_engine','npipe:////./pipe/dockerDesktopLinuxEngine','unix:///var/run/docker.sock') {
         throw 'A recognized local Docker endpoint is required.'
     }
     foreach ($service in $services) {
-        $id = @(Invoke-Docker ($compose + @('ps','-q',$service)))
-        if ($id.Count -ne 1) { throw "Expected one running $service in $IsolatedProject." }
+        $id = @(Invoke-Docker (@('--context',$context) + $compose + @('ps','-q',$service)))
+        if ($id.Count -ne 1) {
+            throw "Expected one running $service in project '$IsolatedProject' on context '$context'; found $($id.Count). Inspect: docker --context $context compose --project-name $IsolatedProject -f compose.schema-integration.yml ps --all $service"
+        }
         # Request only nonsecret fields. Container Config.Env includes the database password.
         $format = '{{json .Config.Labels}}|{{json .Mounts}}|{{json .NetworkSettings.Ports}}|{{.Config.Image}}'
-        $info = (Invoke-Docker @('inspect','--format',$format,$id[0])) -split '\|'
+        $info = (Invoke-Docker @('--context',$context,'inspect','--format',$format,$id[0])) -split '\|'
         $labels = $info[0] | ConvertFrom-Json -AsHashtable
         $mounts = $info[1] | ConvertFrom-Json -AsHashtable
         $bindings = ($info[2] | ConvertFrom-Json -AsHashtable)['5432/tcp']
@@ -798,24 +848,24 @@ function Resolve-Target {
             $info[3] -cne 'postgres:16-alpine' -or $volume.Count -ne 1 -or $volume[0].Type -ne 'volume' -or
             $volume[0].Name -cne "$($IsolatedProject)_$short-schema-data" -or !$bindings -or
             @($bindings | Where-Object HostIp -notin '127.0.0.1','::1').Count) { throw "Unexpected Compose identity, image, volume or port for $service." }
-        $vlabels = (Invoke-Docker @('volume','inspect','--format','{{json .Labels}}',$volume[0].Name)) | ConvertFrom-Json -AsHashtable
+        $vlabels = (Invoke-Docker @('--context',$context,'volume','inspect','--format','{{json .Labels}}',$volume[0].Name)) | ConvertFrom-Json -AsHashtable
         if ($vlabels['com.docker.compose.project'] -cne $IsolatedProject -or $vlabels['com.docker.compose.volume'] -cne "$short-schema-data") {
             throw "Unverified volume ownership for $service."
         }
-        if (@(Invoke-Docker @('ps','-q','--filter',"volume=$($volume[0].Name)")).Count -ne 1) { throw "Shared volume for $service." }
-        $containers[$service] = Invoke-Docker @('inspect','--format','{{.Id}}',$id[0])
+        if (@(Invoke-Docker @('--context',$context,'ps','-q','--filter',"volume=$($volume[0].Name)")).Count -ne 1) { throw "Shared volume for $service." }
+        $containers[$service] = Invoke-Docker @('--context',$context,'inspect','--format','{{.Id}}',$id[0])
     }
     # No application can observe the gap between C's Operations and Facility commits.
     if ($containers.Count) {
         $networks = @{}
         foreach ($id in $containers.Values) {
-            $attached = (Invoke-Docker @('inspect','--format','{{json .NetworkSettings.Networks}}',$id)) | ConvertFrom-Json -AsHashtable
+            $attached = (Invoke-Docker @('--context',$context,'inspect','--format','{{json .NetworkSettings.Networks}}',$id)) | ConvertFrom-Json -AsHashtable
             foreach ($net in $attached.Keys) { $networks[$net] = $true }
         }
         foreach ($net in $networks.Keys) {
-            foreach ($id in @(Invoke-Docker @('ps','-q','--no-trunc','--filter',"network=$net"))) {
+            foreach ($id in @(Invoke-Docker @('--context',$context,'ps','-q','--no-trunc','--filter',"network=$net"))) {
                 if ($id -in $containers.Values) { continue }
-                $tag = Invoke-Docker @('inspect','--format','{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}',$id)
+                $tag = Invoke-Docker @('--context',$context,'inspect','--format','{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}',$id)
                 if ($tag -notin "$IsolatedProject/redis","$IsolatedProject/rabbitmq","$IsolatedProject/notification-db","$IsolatedProject/iot-db") {
                     throw "C requires a quiescent target: an application or unknown service is attached to $net."
                 }
@@ -824,12 +874,123 @@ function Resolve-Target {
     }
 }
 
-function Invoke-Database([string]$Service, [string]$Sql) {
+function Invoke-Database([string]$Service, [string]$Sql, [string[]]$Variables=@()) {
     $db = 'smartpark_' + $Service.Replace('-db','')
     # Pin the verified container ID for the whole run. A Compose recreate cannot redirect a write.
-    $result = $Sql | & docker exec -i $containers[$Service] psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=terse -U $db -d $db
+    $result = $Sql | & docker --context $dockerContext exec -i $containers[$Service] psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=terse -U $db -d $db @Variables
     if ($LASTEXITCODE -ne 0) { throw "$Service SQL failed ($LASTEXITCODE). Its current transaction did not confirm completion." }
     return $result
+}
+
+function Get-SeedSchemaState([string]$Service) {
+    $markers = @{
+        'user-db'=@('users','accounts','roles','vehicles','owner_applications','operator_grants','account_access_decisions',
+            'system_terms_and_conditions','media_assets','media_holds','tenants','uq_active_vehicle_plate')
+        'facility-db'=@('tenants','parking_sites','parking_slots','spatial_units','spatial_unit_capacities','slot_compatibilities',
+            'owner_onboarding_provisions','structure_backup_policies','structure_maintenance_windows',
+            'facility_discovery_publications','facility_discovery_version')
+        'payment-db'=@('tariffs','policy_revisions','reservation_quotes','payment_orders','payment_transactions','invoices',
+            'subscription_financial_terms','subscription_financial_term_revisions')
+        'operations-db'=@('operational_policies','operational_policy_drafts','reservation_terms','reservations','reservation_requests',
+            'parking_sessions','slot_allocations','reservation_cancellation_evidence','reservation_admission_sagas','structure_site_state',
+            'structure_edit_holds','site_capacity_pools','structure_release_receipts','reservation_quota_configs','parking_pass_plans',
+            'parking_pass_plan_revisions','subscribed_vehicles','outbox_events','uq_operational_policy_revision')
+    }[$Service]
+    $quoted = ($markers | ForEach-Object { "'$_'" }) -join ','
+    $specific = switch ($Service) {
+        'user-db' { "EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name='binding_revision' AND data_type='bigint' AND is_nullable='NO')" }
+        'facility-db' { @'
+(to_regclass('public.facility_discovery_publications') IS NULL AND to_regclass('public.facility_discovery_version') IS NULL)
+OR (SELECT count(*)=3 FROM pg_trigger WHERE NOT tgisinternal AND
+    (tgrelid=to_regclass('public.facility_discovery_publications') AND tgname='discovery_membership_changed'
+     OR tgrelid=to_regclass('public.parking_sites') AND tgname='discovery_public_site_edited'
+     OR tgrelid=to_regclass('public.tenants') AND tgname='discovery_tenant_changed'))
+'@ }
+        'operations-db' { @'
+EXISTS(SELECT FROM pg_constraint WHERE conrelid=to_regclass('public.operational_policies') AND conname='operational_policy_effective_scope')
+AND (SELECT count(*)=3 FROM information_schema.columns WHERE table_schema='public' AND table_name='parking_sessions'
+    AND column_name IN ('location_scanned_at','checkout_payment_order_id','checkout_paid_at'))
+AND (SELECT count(*)=6 FROM information_schema.columns WHERE table_schema='public' AND table_name='operational_policies'
+    AND column_name IN ('published_by','publish_note','driver_reallocation_request_limit',
+                        'parking_product_enabled','idempotency_key','idempotency_payload_hash'))
+'@ }
+        default { 'true' }
+    }
+    $state = Invoke-Database $Service @"
+SELECT CASE WHEN NOT EXISTS (SELECT FROM pg_tables WHERE schemaname='public') THEN 'empty'
+    WHEN NOT ($specific) THEN 'unsupported columns or constraints'
+    ELSE coalesce((SELECT string_agg(marker,',' ORDER BY marker) FROM unnest(ARRAY[$quoted]) marker
+        WHERE to_regclass('public.'||marker) IS NULL),'ready') END;
+"@
+    if ($Service -eq 'user-db' -and $state -ne 'empty') {
+        $path = Join-Path $PSScriptRoot 'database/test/verify-user-access-schema.sql'
+        $verifier = Get-Content -Raw -LiteralPath $path
+        try {
+            Invoke-Database $Service $verifier @('-v','VERBOSITY=default') | Out-Null
+        } catch {
+            throw "User schema verifier failed for $IsolatedProject/$Service. Review the verifier details. For an otherwise aligned pre-SPARK-237 User database, back up and review scripts/database/migrations/20261129_user_admin_access_and_drop_permissions.sql for manual application; rerun $path. $($_.Exception.Message)"
+        }
+    }
+    $state
+}
+
+function Initialize-SeedSchemas {
+    $order = [ordered]@{'user-db'='User';'facility-db'='Parking';'payment-db'='Payment';'operations-db'='Operation'}
+    $supported = @{
+        'user-db'=@('media_assets,media_holds')
+        'facility-db'=@()
+        'operations-db'=@('outbox_events')
+        'payment-db'=@()
+    }
+    $discoveryMissing = 'facility_discovery_publications,facility_discovery_version'
+    $states = @{}
+    foreach ($s in $order.Keys) {
+        $states[$s] = Get-SeedSchemaState $s
+        if ($states[$s] -in @('ready','empty') -or $states[$s] -in $supported[$s]) { continue }
+        if ($s -eq 'facility-db' -and $states[$s] -eq $discoveryMissing) { continue }
+        throw "Unsupported schema for $IsolatedProject/$s ($($states[$s])). Inspect the canonical schema and obtain a reviewed migration."
+    }
+    foreach ($s in $order.Keys) {
+        $state = $states[$s]
+        if ($state -eq 'ready') { continue }
+        if ($Reset) { throw "Reset requires an already initialized schema: $s reports $state." }
+        $script:phase = "$s prerequisite ($state)"
+        if ($state -ne $discoveryMissing) {
+            if (!(Test-Path -LiteralPath $envFile -PathType Leaf)) { throw "Missing root .env required by the workflow migration runner: $envFile" }
+            $arguments = @('-NoProfile','-File',(Join-Path $PSScriptRoot 'apply-workflow-migrations.ps1'),
+                '-Service',$order[$s],'-SchemaRoot',$root,'-EnvPath',$envFile,'-ProjectName',$IsolatedProject,
+                '-DockerContext',$dockerContext,'-ContainerId',$containers[$s])
+            $migrationOutput = & (Get-Process -Id $PID).Path @arguments
+            foreach ($line in $migrationOutput) {
+                if ($line -match '^MVP schema commit: (.+)$') { $script:committed += "$s/$($Matches[1])" }
+                Write-Host $line
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "Workflow migration for $IsolatedProject/$s failed ($LASTEXITCODE). Earlier child steps may have committed; inspect schema before retry."
+            }
+        }
+        if ($s -eq 'facility-db' -and (Get-SeedSchemaState $s) -eq $discoveryMissing) {
+            $overlay = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'database/migrations/20261106_facility_discovery_publication.sql') -Raw
+            $guard = @'
+BEGIN;
+SET LOCAL lock_timeout TO '5s';
+LOCK TABLE public.parking_sites, public.tenants IN SHARE ROW EXCLUSIVE MODE;
+DO $overlay$
+BEGIN
+    IF to_regclass('public.facility_discovery_publications') IS NOT NULL
+        OR to_regclass('public.facility_discovery_version') IS NOT NULL
+        OR EXISTS (SELECT FROM pg_trigger WHERE tgname IN ('discovery_membership_changed','discovery_public_site_edited','discovery_tenant_changed'))
+        OR EXISTS (SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN
+            ('facility_discovery_changed','facility_discovery_forget_site','facility_discovery_forget_tenant')) THEN
+        RAISE EXCEPTION 'Partial Facility discovery overlay. Review it before running the non-rerunnable migration.';
+    END IF;
+END $overlay$;
+'@
+            Invoke-Database $s ($overlay -replace '(?m)^BEGIN;$',$guard) | Out-Null
+            $script:committed += "$s/discovery prerequisite"
+        }
+        if ((Get-SeedSchemaState $s) -ne 'ready') { throw "Schema still incomplete for $IsolatedProject/$s after prerequisite initialization." }
+    }
 }
 
 function New-PasswordHashes {
@@ -964,13 +1125,23 @@ function Get-DataSql([string]$Service, [string]$Mode, [string]$Timeline=$applied
         user_anchor=(Get-FixtureId 'c/04/pending/decision'); workflow_anchor=(Get-FixtureId 'c/04/pending/request')
         quote_anchor=(Get-FixtureId 'c/04/pending/quote'); owned_ids=$CommercialLedger.ownedIds}
     foreach ($table in $columnSets[$Service]) { $localLedger[$table]=$CommercialLedger[$table] }
-    $ledgerJson = ConvertTo-Json -InputObject $localLedger -Depth 8 -Compress
+    if ($Service -eq 'operations-db') {
+        $localLedger.platform = $CommercialLedger.platform
+        $localLedger.site_starts = $CommercialLedger.siteStarts
+        $localLedger.policy_instants = $CommercialLedger.policyInstants
+        $localLedger.proposed_platform = $null -ne $initialCandidate
+    }
+    $ledgerJson = ConvertTo-Json -InputObject $localLedger -Depth 10 -Compress
     $ledgerEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($ledgerJson))
     $keys = ConvertTo-SeedJson $columnSets[$Service]
     $parts = if ($files.ContainsKey($Service)) {
         (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path "$PSScriptRoot/database/seeds/mvp" $files[$Service])) -split '(?m)^-- CHECKPOINT C\r?\n',2
     }
     $body = if (!$parts) {''} elseif ($Stage -eq 'lifecycle') {$parts[1]} else {$parts[0]}
+    if ($Service -eq 'operations-db') {
+        $policyGuard,$foundation = $parts[0] -split '(?m)^-- CHECKPOINT B\r?\n',2
+        $body = $policyGuard + [Environment]::NewLine + $(if ($Stage -eq 'lifecycle') {$parts[1]} else {$foundation})
+    }
     $guard = if ($Reset -and $Stage -eq 'foundation') { $dependencySql } else { '' }
     $resetValue = ([bool]$Reset).ToString().ToLowerInvariant()
     $opsValue = $OperationsEstablished.ToString().ToLowerInvariant()
@@ -1084,50 +1255,108 @@ function Read-LifecycleTime($Service,$Table,$Column,$Key,[int]$Seconds,[string]$
     Invoke-Database $Service "SELECT to_char(($Column AT TIME ZONE 'UTC') + make_interval(secs=>$Seconds),'YYYY-MM-DD`"T`"HH24:MI:SS.US`"Z`"') FROM public.$Table WHERE id='$Key' AND ($Condition);"
 }
 
-function Read-LedgerPolicyHistory {
-    $json = Invoke-Database 'operations-db' @'
-SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY effective_from),'[]'::jsonb)
-FROM operational_policies p WHERE tenant_id IS NULL AND site_id IS NULL AND is_active
-AND cancellation_timezone='Asia/Ho_Chi_Minh'
-AND override_bounds->'ARRIVAL_LATE_TOLERANCE'='{"minimum":15,"maximum":30}'::jsonb
-AND (payment_hold_duration_minutes,min_reservation_duration_minutes,max_reservation_duration_hours,
-    max_advance_booking_days,inter_booking_buffer_minutes,reservation_protection_window_hours,allocation_lead_time_minutes,
-    facility_failure_refund_lead_minutes,occupancy_validity_timespan_hours,rapid_cancellation_count,
-    rapid_cancellation_window_minutes,rapid_cancellation_restriction_minutes,daily_cancellation_limit)=(5,15,24,7,0,4,60,15,4,2,15,180,5)
-AND arrival_late_tolerance_minutes BETWEEN 15 AND 30;
-'@
-    foreach ($p in (ConvertFrom-Json -AsHashtable -InputObject $json)) {
-        @{id=$p.id; version=$p.version; begins=([DateTimeOffset]$p.effective_from).ToUniversalTime()
-            ends=if ($p.effective_until) {([DateTimeOffset]$p.effective_until).ToUniversalTime()}
-            values=@{RESERVATION_MIN_DURATION=$p.min_reservation_duration_minutes;RESERVATION_MAX_DURATION=(60*$p.max_reservation_duration_hours)
-                MAX_ADVANCE_BOOKING=(1440*$p.max_advance_booking_days);INTER_BOOKING_BUFFER=$p.inter_booking_buffer_minutes
-                PAYMENT_HOLD_DURATION=$p.payment_hold_duration_minutes;RESERVATION_PROTECTION_WINDOW=(60*$p.reservation_protection_window_hours)
-                ALLOCATION_LEAD_TIME=$p.allocation_lead_time_minutes;FACILITY_FAILURE_REFUND_LEAD_TIME=$p.facility_failure_refund_lead_minutes
-                OCCUPANCY_VALIDITY_TIMESPAN=(60*$p.occupancy_validity_timespan_hours)
-                ARRIVAL_LATE_TOLERANCE=$p.arrival_late_tolerance_minutes;RAPID_CANCELLATION_COUNT=$p.rapid_cancellation_count
-                RAPID_CANCELLATION_WINDOW=$p.rapid_cancellation_window_minutes
-                RAPID_CANCELLATION_RESTRICTION_DURATION=$p.rapid_cancellation_restriction_minutes;DAILY_CANCELLATION_LIMIT=$p.daily_cancellation_limit}}
+function ConvertTo-LedgerPolicy($Row) {
+    $columns = [ordered]@{
+        RESERVATION_MIN_DURATION=@('min_reservation_duration_minutes',1,$true)
+        RESERVATION_MAX_DURATION=@('max_reservation_duration_hours',60,$true)
+        MAX_ADVANCE_BOOKING=@('max_advance_booking_days',1440,$false)
+        INTER_BOOKING_BUFFER=@('inter_booking_buffer_minutes',1,$false)
+        PAYMENT_HOLD_DURATION=@('payment_hold_duration_minutes',1,$true)
+        RESERVATION_PROTECTION_WINDOW=@('reservation_protection_window_hours',60,$false)
+        ALLOCATION_LEAD_TIME=@('allocation_lead_time_minutes',1,$false)
+        FACILITY_FAILURE_REFUND_LEAD_TIME=@('facility_failure_refund_lead_minutes',1,$false)
+        OCCUPANCY_VALIDITY_TIMESPAN=@('occupancy_validity_timespan_hours',60,$false)
+        ARRIVAL_LATE_TOLERANCE=@('arrival_late_tolerance_minutes',1,$true)
+        RAPID_CANCELLATION_COUNT=@('rapid_cancellation_count',1,$true)
+        RAPID_CANCELLATION_WINDOW=@('rapid_cancellation_window_minutes',1,$true)
+        RAPID_CANCELLATION_RESTRICTION_DURATION=@('rapid_cancellation_restriction_minutes',1,$true)
+        DAILY_CANCELLATION_LIMIT=@('daily_cancellation_limit',1,$true)
     }
+    $values = [Collections.Generic.Dictionary[string,int]]::new()
+    $bounds = [Collections.Generic.Dictionary[string,SmartParking.OperationService.Domain.Reservations.PolicyBound]]::new()
+    $revision = "Platform $($Row.id) v$($Row.version)"
+    foreach ($key in $columns.Keys) {
+        $column,$scale,$positive = $columns[$key]
+        $raw = $Row[$column]
+        if ($null -eq $raw) { throw "$revision is missing mandatory field $key ($column)." }
+        $minutes = [long]$raw * $scale
+        if ($minutes -lt [int]$positive -or $minutes -gt [int]::MaxValue) { throw "$revision has invalid $key ($column=$raw)." }
+        $values.Add($key,[int]$minutes)
+    }
+    if ($values['RESERVATION_MAX_DURATION'] -lt $values['RESERVATION_MIN_DURATION'] -or
+        $values['ARRIVAL_LATE_TOLERANCE'] -notin (15..30) -or
+        $Row.cancellation_timezone -cne 'Asia/Ho_Chi_Minh' -or $null -ne $Row.arrival_late_tolerance_enabled) {
+        throw "$revision has invalid duration ordering, platform late tolerance or cancellation timezone."
+    }
+    if ($null -ne $Row.override_bounds) {
+        if ($Row.override_bounds -isnot [System.Collections.IDictionary]) { throw "$revision has invalid override bounds." }
+        foreach ($item in $Row.override_bounds.GetEnumerator()) {
+            $bound = $item.Value
+            if ($bound -isnot [System.Collections.IDictionary] -or
+                ($bound['minimum'] -isnot [long] -and $bound['minimum'] -isnot [int]) -or
+                ($bound['maximum'] -isnot [long] -and $bound['maximum'] -isnot [int]) -or
+                $bound['minimum'] -lt 0 -or $bound['minimum'] -gt $bound['maximum'] -or $bound['maximum'] -gt [int]::MaxValue) {
+                throw "$revision has invalid override bound for $($item.Key)."
+            }
+            $bounds.Add($item.Key,[SmartParking.OperationService.Domain.Reservations.PolicyBound]::new(
+                $bound['minimum'],$bound['maximum']))
+        }
+    }
+    @{id=$Row.id;version=$Row.version;begins=([DateTimeOffset]$Row.effective_from).ToUniversalTime()
+        ends=if ($Row.effective_until) { ([DateTimeOffset]$Row.effective_until).ToUniversalTime() }
+        values=$values;bounds=$bounds;timezone=$Row.cancellation_timezone;evidence=$Row}
 }
 
-function New-InstalledLedger($Data,[string]$Timeline,$History) {
+function Read-LedgerPolicyHistory {
+    $json = Invoke-Database 'operations-db' @'
+SET timezone TO 'UTC';
+SELECT coalesce(jsonb_agg(to_jsonb(p)-ARRAY['created_at','updated_at','published_by','publish_note',
+    'idempotency_key','idempotency_payload_hash','driver_reallocation_request_limit','parking_product_enabled']
+    ORDER BY effective_from),'[]'::jsonb)
+FROM public.operational_policies p WHERE tenant_id IS NULL AND site_id IS NULL AND is_active;
+'@
+    foreach ($row in (ConvertFrom-Json -AsHashtable -DateKind String -InputObject $json)) { $row }
+}
+
+function New-InstalledLedger($Data,[string]$Timeline,$History,$SiteStarts) {
     $t = ([DateTimeOffset]$Timeline).ToUniversalTime()
-    $active = @($History | Where-Object {$_.begins -le $started -and (!$_.ends -or $_.ends -gt $started)})
-    if ($active.Count -ne 1) { throw 'Strategy A requires an installed compatible platform revision at execution time.' }
+    $active = @($History | Where-Object {$_.begins -le $t -and (!$_.ends -or $_.ends -gt $t)})
+    if ($active.Count -ne 1) {
+        throw "Expected one active platform revision at fixture T=$t; found $($active.Count). Inspect missing initialization or a gap."
+    }
     $begin = $active[0].begins
-    # B permits adjacent compatible platform revisions. Keep the actual revision
-    # at each lifecycle boundary when projecting the fixture-owned site policies.
     foreach ($prior in $History | Sort-Object {$_.begins} -Descending) {
         if ($prior.ends -and $prior.ends -eq $begin) { $begin = $prior.begins }
     }
     if ($begin -lt $t.AddDays(-90)) { $begin = $t.AddDays(-90) }
-    foreach ($revision in $History) {
-        Write-Host "Compatible platform revision $($revision.id) v$($revision.version): $($revision.begins) through $($revision.ends ?? 'open')"
+    if (($t-$begin) -lt $requiredHistory) {
+        throw "Insufficient contiguous platform history at T=$t (v$($active[0].version) $($active[0].id)): earliest usable=$begin, available=$($t-$begin), required=$requiredHistory. Choose a covered reference or an eligible fresh demo target."
     }
-    Write-Host "Installed compatible platform history starts at $(Format-Instant $begin), T=$(Format-Instant $t), duration=$($t-$begin)"
-    New-Ledger $Data $t $begin $History
+    $starts = @{}
+    foreach ($site in $Data.sites) {
+        $commercial = $Data.commercial.Where({$_.site -eq $site.id})[0]
+        $from = $begin
+        if ($SiteStarts.Contains($commercial.sitepolicy)) { $from = [DateTimeOffset]$SiteStarts[$commercial.sitepolicy] }
+        foreach ($revision in $History | Where-Object {!$_.ends -or $_.ends -gt $from}) {
+            $at = if ($revision.begins -gt $from) {$revision.begins} else {$from}
+            $null = Get-LedgerPolicy $commercial $site $at $History
+        }
+        $starts[$commercial.sitepolicy] = Format-Instant $from
+    }
+    $result = New-Ledger $Data $t $begin $History
+    foreach ($instant in $result.policyInstants) {
+        $sitePolicy = $Data.commercial.Where({$_.site -eq $instant.site})[0].sitepolicy
+        if ([DateTimeOffset]$instant.at -lt [DateTimeOffset]$starts[$sitePolicy]) {
+            throw "Existing site policy $sitePolicy begins $($starts[$sitePolicy]); fixture $($instant.scenario) requires $($instant.at). Choose a covered reference. Reset preserves policy dates."
+        }
+    }
+    $result.platform = @($History | ForEach-Object { $_.evidence })
+    $result.siteStarts = $starts
+    Write-Host "Usable platform coverage: start=$(Format-Instant $begin), T=$(Format-Instant $t), available=$($t-$begin), required=$requiredHistory"
+    $result
 }
 
+Import-LedgerAssemblies
 $data = New-Inventory
 $expectedDistances = @(1239,3195,7194,13905,30061)
 if (($data.sites.metres -join ',') -ne ($expectedDistances -join ',')) { throw 'Unexpected geographic membership.' }
@@ -1139,7 +1368,6 @@ $requestedTime = if ($PSBoundParameters.ContainsKey('ReferenceTime')) {
     Format-Instant ([DateTimeOffset]::Parse($ReferenceTime,$invariant,[Globalization.DateTimeStyles]::None))
 }
 if ($Preview) {
-    Import-LedgerAssemblies
     $previewTime = [DateTimeOffset]$(if ($requestedTime) {$requestedTime} else {Format-Instant $started})
     $previewPolicy = New-PreviewPolicy $previewTime
     $ledger = New-Ledger $data $previewTime $previewPolicy.begins @($previewPolicy)
@@ -1157,7 +1385,10 @@ $applyOrder = @('user-db','facility-db','payment-db','operations-db')
 $services = $applyOrder
 if ($Reset) { $services += @('notification-db','iot-db') }
 $containers = @{}
+$envFile = Join-Path $root '.env'
 $compose = @('compose','--project-name',$IsolatedProject,'-f',(Join-Path $root 'compose.schema-integration.yml'))
+if (Test-Path -LiteralPath $envFile -PathType Leaf) { $compose += @('--env-file',$envFile) }
+$initialCandidate = $null
 $mutex = [Threading.Mutex]::new($false,"SmartPark-MVP-SEED-V1-$IsolatedProject")
 $locked = $false
 $committed = @()
@@ -1172,6 +1403,8 @@ try {
         $ok = Invoke-Database $s "SELECT current_database()='$db' AND current_user='$db' AND current_setting('server_version_num')::int/10000=16 AND NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend');"
         if ($ok -ne 't') { throw "Database/role/version mismatch: $s" }
     }
+    Initialize-SeedSchemas
+    $phase = 'fixture anchor inspection'
     $userAnchor = Read-Anchor 'user-db'
     $facilityAnchor = Read-Anchor 'facility-db'
     if (!$userAnchor -and $facilityAnchor) { throw 'Facility phase exists without User anchor; reconcile before seeding.' }
@@ -1211,8 +1444,6 @@ try {
         throw "Mixed commercial timelines: User=$userAnchor Facility=$facilityAnchor Payment=$payTime Operations=$opsTime. Inspect and explicitly resume at User T."
     }
     $phase = 'C installed-history and timeline preflight'
-    Import-LedgerAssemblies
-    $history = @(Read-LedgerPolicyHistory)
     $cSources = [ordered]@{
         'user-db'=@('account_access_decisions','decided_at',(Get-FixtureId 'c/04/pending/decision'),62)
         'payment-db'=@('reservation_quotes','created_at',(Get-FixtureId 'c/04/pending/quote'),90)
@@ -1231,10 +1462,44 @@ try {
         ($cStale.Count -gt 1) -or ($cStale.Count -and !($Reset -and $requestedTime -eq $userAnchor))) {
         throw "Unsafe C phase prefix or stale timeline: User=$cUser Payment=$cPay Operations=$cOps; A/B reference=$userAnchor."
     }
-    $ledger = New-InstalledLedger $data $appliedTime $history
+    $policyRows = @(Read-LedgerPolicyHistory)
+    $sitePolicyIds = ($data.commercial.sitepolicy | ForEach-Object { "'$_'::uuid" }) -join ','
+    $siteStartsJson = Invoke-Database 'operations-db' "SELECT coalesce(jsonb_object_agg(id,effective_from),'{}'::jsonb) FROM public.operational_policies WHERE id IN ($sitePolicyIds);"
+    $siteStarts = ConvertFrom-Json -AsHashtable -DateKind String -InputObject $siteStartsJson
+    if (!$policyRows.Count) {
+        $phase = 'initial platform policy preflight'
+        if ($Reset -or $userAnchor -or $facilityAnchor -or $payTime -or $opsTime -or $cUser -or $cPay -or $cOps -or $siteStarts.Count) {
+            throw 'Platform policy initialization is missing and an MVP anchor or Reset is present. Reconcile the existing timeline and revision references before retry.'
+        }
+        $platformExists = Invoke-Database 'operations-db' 'SELECT EXISTS(SELECT FROM public.operational_policies WHERE tenant_id IS NULL OR site_id IS NULL);'
+        if ($platformExists -ne 'f') { throw 'Platform history exists without an active revision. Review existing drafts/history using the Admin policy flow.' }
+        $paymentEvidence = Invoke-Database 'payment-db' @'
+SELECT EXISTS(SELECT FROM public.reservation_quotes UNION ALL SELECT FROM public.payment_orders
+    UNION ALL SELECT FROM public.payment_transactions UNION ALL SELECT FROM public.invoices
+    UNION ALL SELECT FROM public.refund_requests UNION ALL SELECT FROM public.provider_webhooks);
+'@
+        $userEvidence = Invoke-Database 'user-db' 'SELECT EXISTS(SELECT FROM public.account_access_decisions);'
+        if ($paymentEvidence -ne 'f' -or $userEvidence -ne 'f') {
+            throw 'Missing platform initialization with existing Payment or User workflow evidence. Preserve that state and review the target before retry.'
+        }
+        $t = [DateTimeOffset]$appliedTime
+        $initialStart = Format-Instant ([DateTimeOffset]::new([Math]::Min(($t-$requiredHistory).UtcTicks,$started.UtcTicks),[TimeSpan]::Zero))
+        $initialSql = "SET timezone TO 'UTC';" + [Environment]::NewLine + (Get-Content -Raw -LiteralPath (
+            Join-Path $PSScriptRoot 'database/seeds/03b-reservation-policy-defaults.sql'))
+        $initialArgs = @('-v',"mvp_effective_from=$initialStart")
+        $candidateJson = Invoke-Database 'operations-db' $initialSql ($initialArgs + @('-v','mvp_plan_only=true'))
+        $initialCandidate = ConvertFrom-Json -AsHashtable -DateKind String -InputObject $candidateJson
+        $policyRows = @($initialCandidate)
+    }
+    $history = @($policyRows | ForEach-Object { ConvertTo-LedgerPolicy $_ })
+    $nowPolicy = @($history | Where-Object {$_.begins -le $started -and (!$_.ends -or $_.ends -gt $started)})
+    if ($nowPolicy.Count -ne 1) {
+        throw "Expected one current platform revision at execution $started; found $($nowPolicy.Count). Review the active and scheduled platform timeline."
+    }
+    $ledger = New-InstalledLedger $data $appliedTime $history $siteStarts
     $priorLedgers = @{$appliedTime=$ledger}
     foreach ($time in @($cUser,$cPay,$cOps) | Where-Object {$_} | Select-Object -Unique) {
-        if (!$priorLedgers.ContainsKey($time)) { $priorLedgers[$time] = New-InstalledLedger $data $time $history }
+        if (!$priorLedgers.ContainsKey($time)) { $priorLedgers[$time] = New-InstalledLedger $data $time $history $siteStarts }
     }
     $firstOccupied = $ledger.occupied[0]
     $scanOffset = [int]($ledger.t-$firstOccupied.updated_at).TotalSeconds
@@ -1247,7 +1512,7 @@ try {
         throw "C Facility scan time does not match a recoverable phase prefix: Facility=$cFacility Operations=$cOps."
     }
     $priorOccupancy = if ($cFacility) {
-        if (!$priorLedgers.ContainsKey($cFacility)) { $priorLedgers[$cFacility] = New-InstalledLedger $data $cFacility $history }
+        if (!$priorLedgers.ContainsKey($cFacility)) { $priorLedgers[$cFacility] = New-InstalledLedger $data $cFacility $history $siteStarts }
         $priorLedgers[$cFacility].occupied
     }
     $cOrder = @('user-db','payment-db','operations-db','facility-db')
@@ -1272,6 +1537,19 @@ try {
             Invoke-Database $s (Get-DataSql $s 'verify' $cTimes[$s] 'lifecycle' $priorLedgers[$cTimes[$s]] $null $false $true) | Where-Object { $_ }
         }
         Invoke-Database $s (Get-DataSql $s 'check' $appliedTime 'lifecycle' $ledger $priorOccupancy ([bool]$cOps)) | Where-Object { $_ }
+    }
+    if ($initialCandidate) {
+        $phase = 'operations-db initial platform policy commit'
+        $initialEvidence = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($candidateJson))
+        Invoke-Database 'operations-db' $initialSql ($initialArgs + @('-v',"mvp_expected_policy=$initialEvidence")) | Out-Null
+        $committed += 'operations-db/initial platform policy'
+        $persisted = @(Read-LedgerPolicyHistory)
+        if ($persisted.Count -ne 1 -or @($initialCandidate.Keys | Where-Object {
+            (ConvertTo-SeedJson $persisted[0][$_]) -cne (ConvertTo-SeedJson $initialCandidate[$_])
+        }).Count) {
+            throw 'Persisted initial platform policy differs from the validated plan. Inspect the committed revision before retry.'
+        }
+        $initialCandidate = $null
     }
     foreach ($s in $applyOrder) {
         if ($s -eq 'operations-db') {

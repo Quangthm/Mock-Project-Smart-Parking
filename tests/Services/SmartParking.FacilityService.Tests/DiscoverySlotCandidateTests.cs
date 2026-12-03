@@ -25,7 +25,7 @@ namespace SmartParking.FacilityService.Tests;
 public sealed class DiscoverySlotCandidateTests
 {
     private static readonly DateTimeOffset At = new(2026, 11, 27, 8, 0, 0, TimeSpan.Zero);
-    private static async Task<ReadDiscoverySlotCandidatesQuery> Publish(OccupancyProjectionFixture f)
+    private static async Task<ReadDiscoverySlotCandidatesQuery> Publish(FacilityDiscoveryFixture f)
     {
         var version = Guid.NewGuid();
         await f.ExecuteAsync($"""
@@ -39,7 +39,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task MaintenanceAtCheckoutAllowsStayWhileBufferedConflictBlocksBothOperationsPaths()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync();
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var end = At.AddHours(1);
         var query = (await Publish(f)) with { StartAt = At, EndAt = end };
         await f.ExecuteAsync($"""
@@ -71,7 +71,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task BatchReturnsEmptySitesAndCompleteCompatibleRegisteredSlotsInTrustedScope()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync();
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var empty = Guid.NewGuid();
         var version = Guid.NewGuid();
@@ -108,7 +108,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task IntervalAndInstantApplyHalfOpenMaintenanceAndScopeOnlyToAffectedSlots()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync();
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
         var other = Guid.NewGuid();
@@ -150,7 +150,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task UnknownEvidenceAndBrokenAncestryNeverLookLikeEmptyCapacity()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync();
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
         async Task Check(bool complete, bool? eligible, bool? fixedBackup)
@@ -175,7 +175,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task RejectsStalePublicationConflictingTenantAndOversizedInventory()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync();
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
         async Task Reject(ReadDiscoverySlotCandidatesQuery request, string code) =>
@@ -196,7 +196,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task PrivateEndpointRequiresOperationsJwtWithOnlyTheDiscoveryPermissionNeeded()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync();
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         using var rsa = RSA.Create(2048);
         await using var host = FacilityHost.Build([], builder =>
@@ -248,6 +248,72 @@ public sealed class DiscoverySlotCandidateTests
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var changed = await http.PostAsJsonAsync(route, query with { Sites = [new(f.SiteId, Guid.NewGuid())] });
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+    }
+
+    [StructurePostgresFact]
+    public async Task ScanResolvesCurrentPublicationAndIgnoresLegacyOccupation()
+    {
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
+        var published = await Publish(f);
+        await f.ExecuteAsync($"UPDATE parking_slots SET physical_state='OCCUPIED',reservation_state='BACKUP' WHERE id='{f.SlotId}'");
+        var result = await new DiscoverySlotCandidateReader(f.DataSource).ReadAsync(
+            new([new(f.SiteId)], "CAR", Purpose: "SIMULATED_SCAN"), default);
+        var site = Assert.Single(result.Items);
+        Assert.Equal(published.Sites[0].ConfigurationVersion, site.ConfigurationVersion);
+        Assert.Equal(result.AsOf, result.At);
+        var slot = Assert.Single(site.Slots);
+        Assert.True(slot.Eligible);
+        Assert.True(slot.FixedBackup);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("SIMULATED_SCAN")]
+    public async Task ExistingCandidateRouteUsesStructuralWireFieldsForBothModes(string? purpose)
+    {
+        var site = Guid.NewGuid();
+        var version = Guid.NewGuid();
+        var batch = new DiscoveryCandidateBatch(At, At, null, null,
+            [new(site, Guid.NewGuid(), version, true,
+                [new(Guid.NewGuid(), true, false)])]);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<ReadDiscoverySlotCandidatesHandler>());
+        services.AddSingleton<IDiscoverySlotCandidateReader>(new CandidateFixture(batch));
+        using var provider = services.BuildServiceProvider();
+        var controller = new DiscoverySlotCandidatesController(provider.GetRequiredService<MediatR.IMediator>())
+        {
+            ControllerContext = new() { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() }
+        };
+        var query = purpose is null ? new ReadDiscoverySlotCandidatesQuery([new(site, version)], "CAR", At) :
+            new([new(site)], "CAR", Purpose: purpose);
+        var response = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await controller.Read(query, default));
+        var json = JsonSerializer.SerializeToElement(response.Value, JsonSerializerOptions.Web);
+        var member = json.GetProperty("data").GetProperty("items")[0];
+        var item = member.GetProperty("slots")[0];
+        Assert.False(member.TryGetProperty("complete", out _));
+        Assert.True(member.GetProperty("registeredMembershipComplete").GetBoolean());
+        Assert.Equal(new[] { "eligible", "fixedBackup", "slotId" }, item.EnumerateObject().Select(x => x.Name).Order());
+        Assert.True(item.GetProperty("eligible").GetBoolean());
+        Assert.False(item.GetProperty("fixedBackup").GetBoolean());
+    }
+
+    private sealed class CandidateFixture(DiscoveryCandidateBatch batch) : IDiscoverySlotCandidateReader
+    {
+        public Task<DiscoveryCandidateBatch> ReadAsync(ReadDiscoverySlotCandidatesQuery query, CancellationToken ct) =>
+            Task.FromResult(batch);
+    }
+
+    [Fact]
+    public void ScanAcceptsOneCurrentCarSiteOnly()
+    {
+        var query = new ReadDiscoverySlotCandidatesQuery([new(Guid.NewGuid())], "CAR", Purpose: "SIMULATED_SCAN");
+        var validator = new ReadDiscoverySlotCandidatesValidator();
+        Assert.True(validator.Validate(query).IsValid);
+        Assert.False(validator.Validate(query with { Purpose = null }).IsValid);
+        Assert.False(validator.Validate(query with { VehicleType = "MOTORCYCLE" }).IsValid);
+        Assert.False(validator.Validate(query with { At = DateTimeOffset.UtcNow }).IsValid);
+        Assert.False(validator.Validate(query with { Sites = [.. query.Sites, new(Guid.NewGuid())] }).IsValid);
     }
 
     [Fact]

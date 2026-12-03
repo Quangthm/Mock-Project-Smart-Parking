@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SmartParking.UserService.Domain.Entities;
 using UserService.Application.Common.Interfaces.Persistence;
+using UserService.Application.Usecase.Vehicles;
 
 namespace UserService.Persistence.Repositories;
 
@@ -41,6 +42,44 @@ public sealed class VehicleRepository(AppDbContext db) : IVehicleRepository
         db.RegisteredVehicles.AsNoTracking().Where(v => v.Id == vehicleId && v.AccountId == accountId && v.DeletedAt == null
             && v.CanonicalPlate != "" && (v.VehicleType == "CAR" || v.VehicleType == "MOTORCYCLE"))
             .Select(v => new VehicleBinding(v.Id, accountId, v.VehicleType, v.BindingRevision, v.CanonicalPlate)).SingleOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<VehicleRegistrationPeriodEvidence>> ReadParkingHistoryPeriodsAsync(
+        Guid accountId,
+        IReadOnlyList<Guid>? selectedVehicleIds,
+        CancellationToken ct)
+    {
+        var query = db.RegisteredVehicles.AsNoTracking()
+            .Where(v => v.AccountId == accountId
+                && v.CanonicalPlate != ""
+                && (v.VehicleType == "CAR" || v.VehicleType == "MOTORCYCLE")
+                && v.Id != Guid.Empty);
+
+        if (selectedVehicleIds is not null)
+        {
+            if (selectedVehicleIds.Count == 0)
+                return [];
+            var ids = selectedVehicleIds.Distinct().ToArray();
+            query = query.Where(v => ids.Contains(v.Id));
+        }
+
+        return await query
+            .OrderBy(v => v.CreatedAt)
+            .ThenBy(v => v.Id)
+            .Take(101)
+            .Select(v => new VehicleRegistrationPeriodEvidence(
+                v.Id,
+                v.CanonicalPlate,
+                v.VehicleType,
+                v.CreatedAt,
+                v.DeletedAt,
+                db.RegisteredVehicles.Any(other =>
+                    other.AccountId != null &&
+                    other.AccountId != accountId &&
+                    other.CanonicalPlate == v.CanonicalPlate &&
+                    (!v.DeletedAt.HasValue || other.CreatedAt < v.DeletedAt.Value) &&
+                    (!other.DeletedAt.HasValue || v.CreatedAt < other.DeletedAt.Value))))
+            .ToArrayAsync(ct);
+    }
 
     public async Task<RegisteredVehicle?> FindOwnedAsync(Guid id, Guid accountId, bool forUpdate, CancellationToken ct)
     {

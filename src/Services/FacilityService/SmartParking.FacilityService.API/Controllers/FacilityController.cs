@@ -4,9 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using SmartParking.FacilityService.Application.DTOs;
-using SmartParking.FacilityService.Application.Usecases.Gate.Commands.ClaimGateSlot;
 using SmartParking.FacilityService.Application.Usecases.Gate.Commands.MarkOperationalBackup;
-using SmartParking.FacilityService.Application.Usecases.Gate.Commands.ReleaseGateSlot;
 using SmartParking.FacilityService.Application.Usecases.Gate.Commands.ReleaseOperationalBackup;
 using SmartParking.FacilityService.Application.Usecases.Internal.Commands.ProvisionOwner;
 using SmartParking.FacilityService.Application.Usecases.Internal.Commands.ProvisionTenant;
@@ -79,26 +77,6 @@ public sealed class FacilityController(
     {
         var result = await mediator.Send(new ValidateSitesQuery(body), ct);
         return Ok(result);
-    }
-
-    [HttpPost("/internal/gate-sites/{siteId:guid}/slots/claim")]
-    public async Task<IActionResult> ClaimSlot(Guid siteId, GateSlotClaim body, CancellationToken ct)
-    {
-        if (body.TenantId == Guid.Empty || siteId == Guid.Empty ||
-            body.VehicleType is not ("CAR" or "MOTORCYCLE" or "ANY"))
-            return BadRequest();
-        var result = await mediator.Send(new ClaimGateSlotCommand(
-            body.TenantId, siteId, body.VehicleType, body.PreferredSlotId, body.TargetUnitId, body.AllowReservedSlot), ct);
-        return Ok(result);
-    }
-
-    [HttpPost("/internal/gate-sites/{siteId:guid}/slots/{slotId:guid}/release")]
-    public async Task<IActionResult> ReleaseSlot(Guid siteId, Guid slotId, GateSlotRelease body, CancellationToken ct)
-    {
-        if (body.TenantId == Guid.Empty || siteId == Guid.Empty || slotId == Guid.Empty)
-            return BadRequest();
-        await mediator.Send(new ReleaseGateSlotCommand(body.TenantId, siteId, slotId), ct);
-        return NoContent();
     }
 
     [HttpGet("/api/parking-lots")]

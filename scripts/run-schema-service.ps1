@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][ValidateSet('User','Facility','Parking','Operation','Reservation','Payment','Notification','Assistant')][string]$Service
 )
 $ErrorActionPreference = 'Stop'
@@ -10,10 +10,12 @@ $taskRoot = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $taskRoot '.env'
 . (Join-Path $PSScriptRoot 'jwt-environment.ps1')
 $previousSigningEnvironment = Get-JwtSigningEnvironment
+$previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
 $mediaNames = @('SMARTPARK_CLOUDINARY_CLOUD_NAME','SMARTPARK_CLOUDINARY_API_KEY','SMARTPARK_CLOUDINARY_API_SECRET','SMARTPARK_USER_MEDIA_ENABLED','MediaStorage__Cloudinary__CloudName','MediaStorage__Cloudinary__ApiKey','MediaStorage__Cloudinary__ApiSecret','MediaStorage__Enabled')
 $previousMediaEnvironment = @{}
 foreach ($name in $mediaNames) { $previousMediaEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
+Clear-JwtSigningEnvironment
 
 if (!(Test-Path -LiteralPath $envFile -PathType Leaf)) {
     throw "Missing $envFile. Run setup.ps1 at the repository root first."
@@ -29,6 +31,9 @@ function Resolve-AssistantPath([string]$Value) {
 }
 
 if ($Service -eq 'Assistant') {
+    . (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
+    Set-AssistantDefaults $settings
+    foreach ($name in (Get-AssistantDefaults).Keys) { [Environment]::SetEnvironmentVariable($name, [string]$settings[$name], 'Process') }
     foreach ($name in @('Assistant__Jwt__PublicKeyFile','Assistant__Management__KeyDirectory',
         'Assistant__Guest__KnowledgeDirectory','Assistant__Management__KeyEncryptionCertificatePath')) {
         $configuredPath = [string]$settings[$name]
@@ -95,8 +100,8 @@ if ($Service -eq 'User') {
     $env:MediaStorage__Enabled = if ($settings['SMARTPARK_USER_MEDIA_ENABLED']) { $settings['SMARTPARK_USER_MEDIA_ENABLED'] } else { 'false' }
     $env:SMARTPARK_USER_MEDIA_ENABLED = $env:MediaStorage__Enabled
 } else {
-    [Environment]::SetEnvironmentVariable('MediaStorage__Enabled', $null, 'Process')
-    [Environment]::SetEnvironmentVariable('SMARTPARK_USER_MEDIA_ENABLED', $null, 'Process')
+    [Environment]::SetEnvironmentVariable('MediaStorage__Enabled', [Management.Automation.Language.NullString]::Value, 'Process')
+    [Environment]::SetEnvironmentVariable('SMARTPARK_USER_MEDIA_ENABLED', [Management.Automation.Language.NullString]::Value, 'Process')
 }
 
 $devPassword = [string]$settings['SMARTPARK_DEV_PASSWORD']
@@ -158,18 +163,24 @@ if ($Service -eq 'User') {
     if ($env:SMARTPARK_JWT_PRIVATE_KEY_FILE) {
         $env:Jwt__PrivateKeyPem = Read-JwtPrivateKeyFile $env:SMARTPARK_JWT_PRIVATE_KEY_FILE $taskRoot
     }
+    $historyPrivateKeyPath = Resolve-LocalKeyFilePath `
+        $settings['SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'
+    $env:ParkingHistoryIntegration__UserServicePrivateKeyPath =
+        if ($historyPrivateKeyPath) { $historyPrivateKeyPath } else { ' ' }
 } else {
     $env:JwtValidation__Issuer = $jwtIssuer
     $env:JwtValidation__Audience = $jwtAudience
     $env:JwtValidation__JwksUri = ([Uri]::new([Uri]$env:Services__User, $jwtPath)).AbsoluteUri
 }
+if ($Service -eq 'Reservation') {
+    $historyPublicKeyPath = Resolve-LocalKeyFilePath `
+        $settings['SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'
+    $env:ParkingHistoryIntegration__UserServicePublicKeyPath =
+        if ($historyPublicKeyPath) { $historyPublicKeyPath } else { ' ' }
+}
 
 # Task-scoped reservation admission configuration; credentials remain service-specific.
 if ($Service -in @('User', 'Parking', 'Reservation')) {
-    $env:ReservationAdmission__SagaConsumersEnabled = if ($env:SMARTPARK_RESERVATION_SAGA_ENABLED) { $env:SMARTPARK_RESERVATION_SAGA_ENABLED } else { 'false' }
-    if ($Service -ne 'Parking') {
-        $env:ReservationAdmission__Enabled = if ($env:SMARTPARK_RESERVATION_ADMISSION_ENABLED) { $env:SMARTPARK_RESERVATION_ADMISSION_ENABLED } else { 'false' }
-    }
     $brokerPrefix = @{
         User = 'SMARTPARK_RESERVATION_USER'
         Parking = 'SMARTPARK_RESERVATION_FACILITY'
@@ -184,20 +195,15 @@ if ($Service -in @('User', 'Parking', 'Reservation')) {
         $env:SMARTPARK_RABBITMQ_HOST = '127.0.0.1'
         $env:JwtValidation__AllowInsecureTransport = if ($env:SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS) { $env:SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS } else { 'false' }
         $env:Cors__AllowedOrigins = $env:SMARTPARK_OPERATION_CORS_ORIGINS
-        $env:Messaging__AuditEnabled = if ($env:SMARTPARK_OPERATION_AUDIT_ENABLED) { $env:SMARTPARK_OPERATION_AUDIT_ENABLED } else { 'false' }
-        if (!$env:Messaging__OutboxDeliveryEnabled) { $env:Messaging__OutboxDeliveryEnabled = 'false' }
     }
 }
 
 if ($Service -in @('Parking', 'Payment', 'Reservation')) {
-    $env:ReservationIntegration__Enabled = if ($env:SMARTPARK_RESERVATION_FACILITY_ENABLED) { $env:SMARTPARK_RESERVATION_FACILITY_ENABLED } else { 'false' }
-    if ($Service -in @('Payment', 'Reservation')) {
-        $env:ReservationIntegration__ReviewedSettlementEnabled = if ($env:SMARTPARK_RESERVATION_REVIEWED_SETTLEMENT_ENABLED) { $env:SMARTPARK_RESERVATION_REVIEWED_SETTLEMENT_ENABLED } else { 'false' }
-    }
     if ($Service -eq 'Reservation') {
         $env:ReservationIntegration__AllowHttp = if ($env:SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP) { $env:SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP } else { 'false' }
         $env:ReservationIntegration__OperationsPrivateKeyPath = if ($env:SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH) { $env:SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH } else { '' }
     } else {
+        $env:ReservationIntegration__AllowHttp = $env:SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP
         $env:ReservationIntegration__OperationsPublicKeyPath = if ($env:SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH) { $env:SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH } else { '' }
     }
 }
@@ -253,7 +259,6 @@ if ($Service -eq 'User') {
     $env:SMARTPARK_RABBITMQ_PASSWORD = $env:SMARTPARK_RABBITMQ_PASSWORD
     $env:SMARTPARK_RABBITMQ_VHOST = $env:SMARTPARK_RABBITMQ_VHOST
     $env:Cors__AllowedOrigins = $env:SMARTPARK_USER_CORS_ORIGINS
-    if (!$env:Messaging__OutboxDeliveryEnabled) { $env:Messaging__OutboxDeliveryEnabled = 'false' }
 }
 if ($Service -eq 'User') {
     if ($env:SMARTPARK_OWNER_PASSWORD) {
@@ -263,17 +268,28 @@ if ($Service -eq 'User') {
         }
         $env:DevelopmentOwner__Password = $env:SMARTPARK_OWNER_PASSWORD
     }
+    if ($settings.ContainsKey('DevelopmentOperator__Email')) {
+        $operatorBootstrapEmail = [string]$settings['DevelopmentOperator__Email']
+        # .NET Framework removes empty process variables. Whitespace still overrides
+        # saved user-secrets and satisfies UserHost's IsNullOrWhiteSpace guard.
+        $env:DevelopmentOperator__Email = if ([string]::IsNullOrWhiteSpace($operatorBootstrapEmail)) { ' ' } else { $operatorBootstrapEmail }
+    } elseif ($env:SMARTPARK_OPERATOR_PASSWORD -and $env:SMARTPARK_OPERATOR_EMAIL) {
+        $env:DevelopmentOperator__Email = $env:SMARTPARK_OPERATOR_EMAIL
+    }
     if ($env:SMARTPARK_OPERATOR_PASSWORD) {
         Assert-DevPassword 'SMARTPARK_OPERATOR_PASSWORD' $env:SMARTPARK_OPERATOR_PASSWORD
-        if ($env:SMARTPARK_OPERATOR_EMAIL) {
-            $env:DevelopmentOperator__Email = $env:SMARTPARK_OPERATOR_EMAIL
-        }
         $env:DevelopmentOperator__Password = $env:SMARTPARK_OPERATOR_PASSWORD
     }
 }
 
 # Optional .env settings override saved user-secrets only for this runner process.
 if ($Service -eq 'Payment') {
+    $env:RabbitMQ__Host = '127.0.0.1'
+    $env:RabbitMQ__Port = $env:SMARTPARK_RABBITMQ_PORT
+    $env:RabbitMQ__VirtualHost = $env:SMARTPARK_RABBITMQ_VHOST
+    $env:RabbitMQ__Username = $env:SMARTPARK_RABBITMQ_USER
+    $env:RabbitMQ__Password = $env:SMARTPARK_RABBITMQ_PASSWORD
+    $env:JwtValidation__AllowInsecureTransport = $env:SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS
     # PaymentService resolves the reservation API through Services:ReservationService:BaseUrl.
     $reservationUrl = $env:SMARTPARK_SERVICE_RESERVATION_URL
     if ([string]::IsNullOrWhiteSpace($reservationUrl)) { $reservationUrl = 'http://localhost:5055/' }
@@ -316,5 +332,12 @@ if ($LASTEXITCODE -ne 0) { throw "$serviceDisplay exited with code $LASTEXITCODE
 } finally {
     # Do not leave UserService .env signing secrets in the launching shell.
     Restore-JwtSigningEnvironment $previousSigningEnvironment
-    foreach ($name in $mediaNames) { [Environment]::SetEnvironmentVariable($name, $previousMediaEnvironment[$name], 'Process') }
+    Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
+    foreach ($name in $mediaNames) {
+        if ($null -eq $previousMediaEnvironment[$name]) {
+            [Environment]::SetEnvironmentVariable($name, [Management.Automation.Language.NullString]::Value, 'Process')
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $previousMediaEnvironment[$name], 'Process')
+        }
+    }
 }

@@ -78,6 +78,21 @@
   - Request: `{ "decision": "ACCEPTED | REJECTED", "approvedAdjustmentAmount": 20000, "decisionNote": "..." }`
   - `ACCEPTED` executes cutoff-aware resolution (`PRE_CUTOFF_WAIVER`, `POST_CUTOFF_ADJUSTMENT`, or `SETTLED_REFUND_REQUESTED`).
 
+### 2.4 Issued-fine decisions and interrupted refund recovery
+
+For an `ISSUED_UNPAID_FINE` appeal, Operations orders the decision against checkout preparation and settlement using its vehicle and site transaction guards. It reads the current appeal, session and fine under those guards. An eligible decision before cutoff changes only the unpaid fine. An acceptance after cutoff records an outstanding adjustment and preserves the frozen order. The existing settlement handler processes that adjustment when the order is paid. A conflicting checkout binding returns a conflict before acceptance.
+
+For an already-settled session, Operations looks up Payment's settled order outside the transaction. Missing or ambiguous collection evidence returns HTTP 503 before a new decision commits. With matching evidence, Operations reacquires the guards, verifies the current binding and commits the acceptance, its approved amount, order, collection and one history entry. The resolution is initially `POST_CUTOFF_ADJUSTMENT`. Operations sends the existing refund POST after commit, using `appeal-refund:{appealId:N}`. A matching Payment response or status event links the refund under the site guard. The creation of a refund request, its authorization and its eventual payout are separate Payment outcomes.
+
+**Authorized recovery procedure**
+
+1. Sign in as an Operator assigned to the site with `APPEAL_REVIEW`, or as its authorized Owner. Read `GET /api/v1/sites/{siteId}/appeals` and locate the original appeal ID. Inspect its decision, decision note, approved amount, outstanding amount and refund fields. A lost response can occur on either side of the acceptance commit.
+2. Retry `POST /api/v1/sites/{siteId}/appeals/{appealId}/decide` with the same authorized bearer token or a fresh token with the same required scope. Use the original site, appeal, decision note and approved amount. For example, if these were the original terms, send `{"decision":"ACCEPTED","approvedAdjustmentAmount":30000,"decisionNote":"Confirmed fine correction"}`. Use the existing appeal. Operations supplies its stored Payment references and idempotency key.
+3. If the decision was still open, the request verifies collection evidence again. For a committed acceptance with a bound collection, replay uses the saved order, collection and outstanding amount even if the eligible-order listing has since changed. An existing linked outcome is returned directly. A successful matching replay sets `data.isReplayed` and adds no history entry or second decision notification. A conflicting decision, note or explicit amount receives HTTP 409.
+4. Inspect the returned refund ID and status. `REFUND_REQUESTED` confirms creation. Only Payment's `REFUND_COMPLETED` establishes payout. A temporary dependency failure permits the same authorized retry. A definitive refusal such as HTTP 422 `REFUND_BALANCE_EXCEEDED` after acceptance leaves the accepted obligation outstanding. Route the stored appeal, order, collection and amount to the authorized Operations and Payment reviewers for investigation.
+
+The current staff UI hides decision controls on accepted appeals. Recovery after process interruption requires explicit API replay if the existing status synchronization has not already linked the outcome. Unattended recovery is not guaranteed. Neither the event nor the refund response carries a collection ID. Operations retains the original collection binding and checks the identity, order and amount available on the respective contracts.
+
 ---
 
 ## 3. PaymentService API Endpoints

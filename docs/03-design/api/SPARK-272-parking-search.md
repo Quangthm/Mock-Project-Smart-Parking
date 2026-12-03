@@ -1,6 +1,14 @@
 # SPARK-272 parking search API
 
+**3 December 2026 · SPARK-272 configuration cutover.** Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. Fresh, version-bound Facility candidate evidence supplies the tenant for every site in the batch. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`. The pricing request carries sites, vehicleType, at and paired optional startAt/endAt. Payment selects an immutable SITE revision covering the whole stay. Explicit discoveryEstimate terms take precedence over versioned Owner grace.
+
 The canonical discovery route is `GET /api/parking-search` on Operations. Its authorization classification is PUBLIC. It accepts no body and returns JSON with `Cache-Control: no-store`. Search provides observed availability for a published site and category. Reservation admission makes the final booking decision.
+
+### Additional-site publication for the Development demonstration
+
+An active Owner creates an additional site under their authorized tenant. Facility records the creation actor, site, tenant and Development marker atomically in its structure audit. The site enters the catalogue only after the Owner registers parking resources, saves the entrance and explicitly publishes. Policy and tariff configuration use the existing Operations and Payment workflows.
+
+For additional-site publication evidence, UserService checks the current Owner scope and the approved initial application. Its service-authenticated call to `POST /internal/sites/validate` supplies one site, the approved tenant, the Owner's user ID and the review timestamp. Facility verifies an active undeleted site and tenant, the tenant's first-site receipt, and the matching marked creation after approval. It returns the current lot type. Both services require Development for this extension. At publication, Facility locks the site and tenant, repeats the evidence check, matches the profile and entrance, and checks registered resources for each advertised category. Existing initial-site receipt checks, publication revisions and invalidation triggers continue to apply. Older unmarked sites need their existing approval basis.
 
 For reproducible requests using the five prepared MVP sites, see the [SPARK-272 manual rehearsal guide](../../04-testing/postman/SPARK-272-manual-test-guide.md). It includes the seeded coordinates, radius and ranking examples, and offline expectations for current and interval availability.
 
@@ -118,9 +126,21 @@ Errors use `{success:false,code,message,errors:[],traceId}` without private owne
 
 Select a real slot through an authoritative slot read before booking. Preserve the site, category, and requested interval. The booking flow in [SPARK-273](../../04-testing/postman/SPARK-273-manual-test-guide.md) performs final account, plate, slot, policy, commitment, and payment checks. A displayed count does not reserve a slot or guarantee admission.
 
+## Private Payment pricing
+
+Operations calls `POST /internal/discovery/prices:read` with a short-lived Operations JWT for the Payment audience and the `discovery:prices:read` permission. The wire body is a batch of 1–100 distinct sites.
+
+```json
+{"sites":[{"siteId":"11111111-1111-4111-8111-111111111111","tenantId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}],"vehicleType":"CAR","at":"2026-12-03T03:00:00Z","startAt":null,"endAt":null}
+```
+
+Payment uses each supplied pair to select effective immutable tariff revisions. Missing tariffs yield `not_configured`. Contradictory persisted attribution fails the read. Current search returns the hourly block rate. For an interval, one applicable revision must cover the whole stay. Payment uses its parking calculator with the revision's timezone, supported rounding mode, blocks and grace. Explicit `discoveryEstimate` terms take precedence over Owner `freeParkingGraceMinutes`. Unsupported estimate terms, wider-scope pricing and revision crossings yield `not_supported`. The version effective at an exclusive end boundary belongs to the next stay.
+
+The signed candidate reply supplies the tenant for open and closed sites for both vehicle categories. Operations checks the exact ordered sites, publication versions, timestamps and batch limits before sending those pairs to Payment. Incomplete registered membership can establish tenant attribution. Only eligible open CAR sites with complete membership enter the capacity calculation.
+
 ## Private Facility evidence
 
-Operations calls `POST /internal/discovery/v1/slot-candidates:read` with its existing service JWT and `discovery:slot-candidates:read` permission. The body contains 1–100 distinct `sites[{siteId,configurationVersion}]`, `vehicleType:"CAR"`, UTC `at`, and optional UTC `startAt/endAt` for the requested stay. The body limit is 32 KiB. The reply has `success`, `traceId`, and `data{asOf,at,startAt,endAt,items}`. Each item contains verified `siteId`, `tenantId`, `configurationVersion`, `complete`, and slots with `slotId`, `outcome`, `physicalState`, and `slotUpdatedAt`. A complete empty list establishes zero candidates for the requested cohort. An interval cohort certifies stock for the original stay only. Indeterminate evidence sets `complete=false`. A changed publication returns 409 `SEARCH_CHANGED`. Conflicting attribution or more than 2,048 registered slots in a batch fails instead of returning a partial list. This private evidence does not enter the public response.
+Operations calls `POST /internal/discovery/v1/slot-candidates:read` with its existing service JWT and `discovery:slot-candidates:read` permission. The body contains 1–100 distinct `sites[{siteId,configurationVersion}]`, `vehicleType` (CAR or MOTORCYCLE), UTC `at`, and optional UTC `startAt/endAt` for the requested stay. The body limit is 32 KiB. The reply has `success`, `traceId`, and `data{asOf,at,startAt,endAt,items}`. Each item contains verified `siteId`, `tenantId`, `configurationVersion`, `registeredMembershipComplete`, and slots with `slotId`, `eligible`, and `fixedBackup`. A complete empty list establishes zero candidates for the requested cohort. An interval cohort certifies stock for the original stay only. Indeterminate evidence sets `registeredMembershipComplete=false`. A changed publication returns 409 `SEARCH_CHANGED`. Conflicting attribution or more than 2,048 registered slots in a batch fails instead of returning a partial list. This private evidence does not enter the public response.
 
 Facility and Operations observe independent snapshots. Operations reads eligible CAR scopes in one read-only repeatable-read transaction. The legacy Facility physical-state enum and timestamps are validated at ingress. Operations sessions establish recorded occupation. Each tenant/site fact family admits up to 2,048 trusted rows. A 2,049th row withdraws that family’s completeness. Session overflow also affects admission completeness. Independent reservation-owner selection, proven blockers, quota zero and healthy neighboring sites can still yield exact results where the required evidence is complete. Missing material evidence keeps the affected public count nullable.
 

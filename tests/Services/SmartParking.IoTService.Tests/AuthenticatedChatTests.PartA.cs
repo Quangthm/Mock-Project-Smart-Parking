@@ -12,7 +12,7 @@ public sealed partial class AuthenticatedChatTests
     public async Task AuthenticatedEnglishReplyRetainsPublishedCitation(string role, string? failure, string articleId, string message, bool legacy)
     {
         using var transport = new PartAProviderTransport(failure);
-        await using var f = await Fixture.Create(measure: true, providerTransport: transport);
+        await using var f = await AuthenticatedChatFixture.Create(measure: true, providerTransport: transport);
         f.Corpus.Value = PartAFaqTests.Corpus();
         if (legacy)
             f.Corpus.Value = f.Corpus.Value with { Articles = f.Corpus.Value.Articles.Select(a => a.Id == articleId
@@ -23,6 +23,7 @@ public sealed partial class AuthenticatedChatTests
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
             new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message }, token));
         var answer = result.GetProperty("answer");
+        if (articleId == "booking-guide") { AssistantContainmentAssertions.Check(answer, "en"); Assert.Empty(transport.Inputs); return; }
         var deterministic = articleId == "vehicle-guide" && !legacy;
         Assert.Equal(deterministic || failure is not null ? "knowledge" : "ai", answer.GetProperty("mode").GetString());
         var source = Assert.Single(answer.GetProperty("sources").EnumerateArray());
@@ -47,7 +48,7 @@ public sealed partial class AuthenticatedChatTests
     public async Task PartAAuthenticatedFaqPassesLanguageToRealAnswerFactory(string message, bool english, bool legacy)
     {
         using var transport = new PartAProviderTransport();
-        await using var f = await Fixture.Create(measure: true, providerTransport: transport);
+        await using var f = await AuthenticatedChatFixture.Create(measure: true, providerTransport: transport);
         f.Corpus.Value = PartAFaqTests.Corpus();
         if (legacy)
             f.Corpus.Value = f.Corpus.Value with { Articles = f.Corpus.Value.Articles.Select(a => a.Id == "vehicle-guide"
@@ -73,17 +74,20 @@ public sealed partial class AuthenticatedChatTests
     [InlineData("admin", "Does SmartPark support cars and motorcycles?", "vehicle-guide")]
     [InlineData("owner", "Hãy trả lời bằng tiếng Anh: SmartPark hỗ trợ những loại xe nào?", "vehicle-guide")]
     [InlineData("driver", "Hướng dẫn tôi các bước đặt chỗ trên SmartPark.", "booking-guide")]
+    [InlineData("driver", "đặt chỗ sao", "booking-guide")]
+    [InlineData("owner", "đặt chỗ sao", "booking-guide")]
     [InlineData("admin", "Please show me the steps to book a parking spot on SmartPark.", "booking-guide")]
     public async Task PartAQaPromptsReachCanonicalPublicSourceAcrossRoles(string role, string question, string source)
     {
-        var owner = new ReadOwner();
-        await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner();
+        await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         f.Corpus.Value = PartAFaqTests.Corpus(); f.EnableProvider();
         var credential = f.Token(role: role);
         var id = await f.Conversation(token: credential);
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
             new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = question }, credential));
         var answer = result.GetProperty("answer");
+        if (source == "booking-guide") { AssistantContainmentAssertions.Check(answer, AnswerLanguage.Detect(question)); Assert.Equal(0, f.Answers.Generations); Assert.Equal(0, owner.Calls); return; }
         Assert.Equal("answered", answer.GetProperty("outcome").GetString());
         Assert.Equal(source, answer.GetProperty("sources")[0].GetProperty("articleId").GetString());
         Assert.Empty(answer.GetProperty("cards").EnumerateArray());
@@ -93,11 +97,36 @@ public sealed partial class AuthenticatedChatTests
     }
 
     [Theory]
+    [InlineData("driver", "Tui hủy chỗ đã đặt, lấy lại tiền được hông?", "cancellation-refund-guide")]
+    [InlineData("admin", "Quy trình Admin xét duyệt hồ sơ bãi đỗ thế nào?", "roles-and-partner-guide")]
+    [InlineData("owner", "Tôi muốn đăng ký làm chủ bãi.", "roles-and-partner-guide")]
+    public async Task RoleWorkflowFaqUsesPublishedGuidanceWithoutReadingBusinessRecords(string role, string question, string article)
+    {
+        var owner = new AuthenticatedChatReadOwner();
+        await using var fixture = await AuthenticatedChatFixture.Create(owner: owner);
+        fixture.Corpus.Value = PartAFaqTests.Corpus();
+        fixture.EnableProvider();
+        var token = fixture.Token(role: role);
+        var conversation = await fixture.Conversation(token: token);
+
+        var data = await fixture.Data(await fixture.Post($"/api/assistant/conversations/{conversation}/messages",
+            new { clientMessageId = Guid.NewGuid(), expectedRevision = 0, message = question }, token));
+
+        var answer = data.GetProperty("answer");
+        Assert.Equal("answered", answer.GetProperty("outcome").GetString());
+        var source = Assert.Single(answer.GetProperty("sources").EnumerateArray());
+        Assert.Equal(article, source.GetProperty("articleId").GetString());
+        Assert.Equal("0.4.1", source.GetProperty("version").GetString());
+        Assert.Empty(answer.GetProperty("cards").EnumerateArray());
+        Assert.Equal(0, owner.Calls);
+    }
+
+    [Theory]
     [InlineData("Tôi có thể xem những xe đã đăng ký của mình ở đâu?")]
     [InlineData("Where can I view my registered vehicles?")]
     public async Task PartAVehicleNavigationNeverFallsIntoRolesGuideOrReadsVehicles(string question)
     {
-        var owner = new ReadOwner(); await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner(); await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         f.Corpus.Value = PartAFaqTests.Corpus(); f.EnableProvider();
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
@@ -112,7 +141,7 @@ public sealed partial class AuthenticatedChatTests
     [Fact]
     public async Task PartALanguageInstructionPreservesScopedVehicleRead()
     {
-        var owner = new ReadOwner(); await using var f = await Fixture.Create(owner: owner);
+        var owner = new AuthenticatedChatReadOwner(); await using var f = await AuthenticatedChatFixture.Create(owner: owner);
         var id = await f.Conversation();
         var result = await f.Data(await f.Post($"/api/assistant/conversations/{id}/messages",
             new { clientMessageId = Guid.NewGuid(), expectedRevision = 0,

@@ -1,3 +1,11 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Http;
+using System.Security.Claims;
+using SmartParking.OperationService.Application.Common.Models.Exceptions;
+using SmartParking.OperationService.Infrastructure.Clients;
+using SmartParking.OperationService.Application.Usecase.Fines;
 using Microsoft.EntityFrameworkCore;
 using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Application.Policies.Commands;
@@ -55,65 +63,109 @@ public class LotPoliciesSecurityAndIntegrityTests
         return db;
     }
 
-    [Fact]
-    public async Task SiteOwnershipValidator_WhenSiteNotFound_ThrowsLotPolicyNotFoundException()
+    private static SiteOwnershipValidator Validator(ReservationDbContext db, Guid actor, Guid tenant, HttpClient http) =>
+        new(http, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Services:Key"] = "test" }).Build(),
+            db, new StubOwnerIdentityClient(actor, tenant));
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("wrong-site")]
+    [InlineData("foreign")]
+    [InlineData("duplicate")]
+    [InlineData("outage")]
+    [InlineData("malformed")]
+    public async Task SiteOwnershipValidatorRequiresExactFacilityScopeDespiteLocalRecord(string mode)
     {
         using var db = CreateInMemoryDb();
-        var client = new StubOwnerIdentityClient(Guid.NewGuid(), Guid.NewGuid());
-        var validator = new SiteOwnershipValidator(db, client);
-
-        var nonExistentSiteId = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<LotPolicyNotFoundException>(() =>
-            validator.ValidateOwnershipAsync(Guid.NewGuid(), nonExistentSiteId, CancellationToken.None));
-
-        Assert.Equal("SITE_NOT_FOUND", ex.Code);
+        var actor = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var site = Guid.NewGuid();
+        db.StructureSiteStates.Add(new StructureSiteStateRow { SiteId = site, TenantId = tenant, Active = true });
+        await db.SaveChangesAsync();
+        var row = new { id = mode == "wrong-site" ? Guid.NewGuid() : site, tenantId = mode == "foreign" ? Guid.NewGuid() : tenant };
+        using var http = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(
+            mode == "outage" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+            { Content = mode == "malformed" ? new StringContent("{") :
+                JsonContent.Create(mode == "empty" ? [] : mode == "duplicate" ? new[] { row, row } : [row]) }))
+            { BaseAddress = new("https://facility.test/") };
+        var validator = Validator(db, actor, tenant, http);
+        if (mode == "empty")
+            Assert.Equal("SITE_NOT_FOUND", (await Assert.ThrowsAsync<LotPolicyNotFoundException>(
+                () => validator.ValidateOwnershipAsync(actor, site, default))).Code);
+        else
+            Assert.Equal(503, (await Assert.ThrowsAsync<ReservationGateException>(
+                () => validator.ValidateOwnershipAsync(actor, site, default))).StatusCode);
     }
 
     [Fact]
-    public async Task SiteOwnershipValidator_WhenTenantMismatch_ThrowsCrossLotAccessException()
+    public async Task SiteOwnershipValidatorSupportsFirstPolicyAndPreservesTenantAttribution()
     {
         using var db = CreateInMemoryDb();
-        var siteId = Guid.NewGuid();
-        var siteTenantId = Guid.NewGuid();
-        var otherOwnerTenantId = Guid.NewGuid();
-
-        db.StructureSiteStates.Add(new StructureSiteStateRow
+        var actor = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var site = Guid.NewGuid();
+        var transport = new StubHttpMessageHandler(request =>
         {
-            SiteId = siteId,
-            TenantId = siteTenantId,
-            Active = true
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/internal/sites/validate", request.RequestUri!.AbsolutePath);
+            Assert.Equal("test", Assert.Single(request.Headers.GetValues("X-Service-Key")));
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new { id = site, tenantId = tenant } }) };
         });
+        using var http = new HttpClient(transport) { BaseAddress = new("https://facility.test/") };
+        var validator = Validator(db, actor, tenant, http);
+        Assert.Equal(tenant, await validator.ValidateOwnershipAsync(actor, site, default));
+        using var body = System.Text.Json.JsonDocument.Parse(transport.LastBody!);
+        Assert.Equal(tenant, Assert.Single(body.RootElement.GetProperty("tenantIds").EnumerateArray()).GetGuid());
+        Assert.Equal(site, Assert.Single(body.RootElement.GetProperty("siteIds").EnumerateArray()).GetGuid());
+        var repo = new LotPolicyRepository(db);
+        await repo.SaveDraftAsync(site, tenant, actor, new PolicyDraftConfig { ArrivalLateToleranceEnabled = true,
+            ArrivalLateToleranceMinutes = 15 }, null, default);
+        var published = await repo.PublishDraftAsync(site, tenant, actor, "IMMEDIATE", null, "first", "first-key", default);
+        Assert.Equal(1, published.NewRevision);
+        var revision = await db.Set<OperationalPolicyRow>().SingleAsync(p => p.SiteId == site);
+        Assert.Equal(tenant, revision.TenantId);
+        revision.TenantId = Guid.NewGuid();
         await db.SaveChangesAsync();
-
-        var client = new StubOwnerIdentityClient(Guid.NewGuid(), otherOwnerTenantId);
-        var validator = new SiteOwnershipValidator(db, client);
-
-        await Assert.ThrowsAsync<CrossLotAccessException>(() =>
-            validator.ValidateOwnershipAsync(Guid.NewGuid(), siteId, CancellationToken.None));
+        await Assert.ThrowsAsync<CrossLotAccessException>(() => validator.ValidateOwnershipAsync(actor, site, default));
     }
 
     [Fact]
-    public async Task SiteOwnershipValidator_WhenTenantMatches_ReturnsAuthoritativeTenantId()
+    public async Task HistoricalFinancialAuthorityUsesOnlyOwnedRecordsWhileNewFineNeedsActiveSite()
     {
         using var db = CreateInMemoryDb();
-        var siteId = Guid.NewGuid();
-        var siteTenantId = Guid.NewGuid();
-
-        db.StructureSiteStates.Add(new StructureSiteStateRow
-        {
-            SiteId = siteId,
-            TenantId = siteTenantId,
-            Active = true
-        });
+        var actor = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var site = Guid.NewGuid();
+        var session = new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site };
+        db.ParkingSessions.Add(session);
+        FinancialAppeal Appeal(Guid attributedTenant) => FinancialAppeal.Submit(Guid.NewGuid(), Guid.NewGuid().ToString(),
+            attributedTenant, site, Guid.NewGuid(), FinancialAppeal.TargetIssuedUnpaidFine, Guid.NewGuid(), session.Id,
+            Guid.NewGuid(), null, null, null, null, "Please review the fine", null, null, DateTimeOffset.UtcNow);
+        var owned = Appeal(tenant);
+        var foreign = Appeal(Guid.NewGuid());
+        db.FinancialAppeals.AddRange(owned, foreign);
         await db.SaveChangesAsync();
-
-        var client = new StubOwnerIdentityClient(Guid.NewGuid(), siteTenantId);
-        var validator = new SiteOwnershipValidator(db, client);
-
-        var resolvedTenantId = await validator.ValidateOwnershipAsync(Guid.NewGuid(), siteId, CancellationToken.None);
-
-        Assert.Equal(siteTenantId, resolvedTenantId);
+        using var http = new HttpClient(new StubHttpMessageHandler(_ => new(HttpStatusCode.OK)
+            { Content = JsonContent.Create(Array.Empty<object>()) })) { BaseAddress = new("https://facility.test/") };
+        var context = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        context.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("role", "owner"),
+            new Claim("sub", actor.ToString())], "test"));
+        var authorizer = new SiteAppealAuthorizer(http, context, Validator(db, actor, tenant, http), new StubOwnerIdentityClient(actor, tenant), db);
+        Assert.Equal(tenant, Assert.Single(await authorizer.ListAppealReviewerScopesAsync(site)).TenantId);
+        Assert.Equal(tenant, (await authorizer.RequireSiteAppealReviewerAsync(site, owned.Id)).TenantId);
+        Assert.Equal(tenant, (await authorizer.RequireSessionFineReaderAsync(site, session.Id)).TenantId);
+        var fineReader = new ListSessionFinesQueryHandler(authorizer, new ParkingSessionRepository(db), new SessionFineRepository(db));
+        SessionFine Fine(Guid attributedTenant) => SessionFine.Issue(Guid.NewGuid(), attributedTenant, site, session.Id,
+            null, "TEST", "Historical fine", 10000, actor, DateTimeOffset.UtcNow);
+        db.SessionFines.Add(Fine(tenant));
+        await db.SaveChangesAsync();
+        Assert.Single(await fineReader.Handle(new(site, session.Id), default));
+        db.SessionFines.Add(Fine(Guid.NewGuid()));
+        await db.SaveChangesAsync();
+        Assert.Equal("FINE_SCOPE_CONFLICT", (await Assert.ThrowsAsync<ReservationGateException>(
+            () => fineReader.Handle(new(site, session.Id), default))).Code);
+        await Assert.ThrowsAsync<ReservationGateException>(() => authorizer.RequireSiteAppealReviewerAsync(site, foreign.Id));
+        await Assert.ThrowsAsync<LotPolicyNotFoundException>(() => authorizer.RequireSiteOperatorOrOwnerAsync(site));
     }
 
     [Fact]

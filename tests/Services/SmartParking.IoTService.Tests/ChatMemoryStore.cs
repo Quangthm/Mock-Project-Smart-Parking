@@ -6,18 +6,11 @@ namespace SmartParking.IoTService.Tests;
 // Synthetic port fixture only. This does NOT prove PostgreSQL locking, constraints or restart durability.
 internal sealed class ChatMemoryStore(TimeProvider clock) : IChatStore
 {
-    internal sealed class Entry(ChatScope owner, Guid key, Conversation conversation)
-    {
-        public ChatScope Owner = owner; public Guid Key = key; public Conversation Conversation = conversation;
-        public bool Deleted;
-        public List<ChatMessage> Messages = [];
-        public Dictionary<Guid, (string Fingerprint, RequestResult Result, DateTimeOffset Deadline)> Requests = [];
-    }
     private readonly object gate = new();
-    internal Dictionary<Guid, Entry> Entries = [];
+    internal Dictionary<Guid, ChatMemoryEntry> Entries = [];
     public bool Available = true;
     public IReadOnlyList<ContextTurn>? ContextOverride;
-    private Entry Own(ChatScope scope, Guid id)
+    private ChatMemoryEntry Own(ChatScope scope, Guid id)
     {
         if (!Available) throw new ChatFailure(503, "STORAGE_UNAVAILABLE");
         if (!Entries.TryGetValue(id, out var e) || e.Owner != scope || e.Deleted || e.Conversation.ExpiresAt <= clock.GetUtcNow()) throw new ChatFailure(404, "RESOURCE_NOT_FOUND");
@@ -40,15 +33,16 @@ internal sealed class ChatMemoryStore(TimeProvider clock) : IChatStore
         lock (gate)
         {
             var old = FindCreation(ChatScope.From(actor), key, locale, ct).Result; if (old is not null) return Task.FromResult(old);
-            if (Entries.Values.Any(e => e.Owner == ChatScope.From(actor) && !e.Deleted)) throw new ChatFailure(409, "CONVERSATION_EXISTS");
-            var c = new Conversation(Guid.NewGuid(), "New conversation", locale, 0, clock.GetUtcNow(), null, null);
+            var number = Entries.Values.Where(e => e.Owner == ChatScope.From(actor))
+                .Select(e => long.TryParse(e.Conversation.Title.Replace("Chat ", ""), out var n) ? n : 0).DefaultIfEmpty().Max() + 1;
+            var c = new Conversation(Guid.NewGuid(), $"Chat {number}", locale, 0, clock.GetUtcNow(), null, null);
             Entries[c.Id] = new(ChatScope.From(actor), key, c); return Task.FromResult(new CreatedConversation(c, true));
         }
     }
     public Task<Conversation> Get(ChatScope scope, Guid id, CancellationToken ct) { lock(gate) return Task.FromResult(Own(scope,id).Conversation); }
     public Task<IReadOnlyList<Conversation>> List(ChatScope scope, ChatCursor cursor, CancellationToken ct)
     {
-        lock(gate) return Task.FromResult<IReadOnlyList<Conversation>>(Entries.Values.Where(e => e.Owner == scope && !e.Deleted && (e.Conversation.ExpiresAt is null || e.Conversation.ExpiresAt > clock.GetUtcNow())).Select(e => e.Conversation)
+        lock(gate) return Task.FromResult<IReadOnlyList<Conversation>>(Entries.Values.Where(e => e.Owner == scope && e.Deleted == cursor.Trash && (e.Conversation.ExpiresAt is null || e.Conversation.ExpiresAt > clock.GetUtcNow())).Select(e => e.Conversation)
             .Where(c => (c.LastMessageAt ?? c.CreatedAt) <= cursor.Snapshot && (cursor.Activity is null || (c.LastMessageAt ?? c.CreatedAt) < cursor.Activity || (c.LastMessageAt ?? c.CreatedAt) == cursor.Activity && c.Id.CompareTo(cursor.Id!.Value) < 0))
             .OrderByDescending(c => c.LastMessageAt ?? c.CreatedAt).ThenByDescending(c => c.Id).Take(cursor.Limit+1).ToArray());
     }
@@ -122,10 +116,31 @@ internal sealed class ChatMemoryStore(TimeProvider clock) : IChatStore
             if (!entry.Deleted)
             {
                 entry.Deleted = true;
-                entry.Conversation = entry.Conversation with { ExpiresAt = clock.GetUtcNow().AddDays(7) };
+                entry.Conversation = entry.Conversation with { DeletedAt = clock.GetUtcNow(), ExpiresAt = clock.GetUtcNow().AddDays(7), Revision = entry.Conversation.Revision + 1 };
+                foreach (var key in entry.Requests.Keys.ToArray())
+                {
+                    var request = entry.Requests[key];
+                    if (request.Result.State == "running") entry.Requests[key] = (request.Fingerprint,
+                        request.Result with { State = "cancelled", FinishedAt = clock.GetUtcNow() }, request.Deadline);
+                }
             }
         }
         return Task.CompletedTask;
+    }
+    public Task<Conversation> Restore(ChatScope scope, Guid id, CancellationToken ct)
+    {
+        lock (gate)
+        {
+            if (!Available) throw new ChatFailure(503, "STORAGE_UNAVAILABLE");
+            if (!Entries.TryGetValue(id, out var e) || e.Owner != scope || e.Conversation.ExpiresAt <= clock.GetUtcNow())
+                throw new ChatFailure(404, "RESOURCE_NOT_FOUND");
+            if (e.Deleted)
+            {
+                e.Deleted = false;
+                e.Conversation = e.Conversation with { DeletedAt = null, ExpiresAt = null, Revision = e.Conversation.Revision + 1 };
+            }
+            return Task.FromResult(e.Conversation);
+        }
     }
     public Task Recover(CancellationToken ct)
     {

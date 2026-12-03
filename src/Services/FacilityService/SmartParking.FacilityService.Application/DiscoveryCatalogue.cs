@@ -13,7 +13,7 @@ public sealed record CandidateSite(Guid SiteId, string Name, string Address, dec
     string LotType, string[] SupportedVehicleTypes, Guid ConfigurationVersion, DateTimeOffset AsOf, ServiceWindow? ServiceWindow);
 public sealed record CatalogueSlice(CandidateSite[] Items, Guid CatalogueVersion, DateTimeOffset AsOf);
 public sealed record CataloguePosition(Guid CatalogueVersion, Guid LastSiteId);
-public sealed record ApprovedSite(Guid SiteId, Guid TenantId, string LotType);
+public sealed record ApprovedSite(Guid SiteId, Guid TenantId, string LotType, Guid? AdditionalSiteOwnerId = null, DateTimeOffset? OwnerReviewedAt = null);
 public interface IPublicationAuthority
 {
     Task<ApprovedSite> RequireApprovedSite(Guid siteId, CancellationToken ct);

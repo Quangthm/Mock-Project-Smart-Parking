@@ -628,6 +628,7 @@ public sealed class ResourceAvailabilityClientAndCompositionTests
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            FacilityHttpTestTrust.Configure(builder);
             builder.UseSetting("Services:Key", "private-layout-api-factory-test-key-01");
             builder.UseSetting("Services:User", "http://localhost:1/");
             builder.UseSetting("Services:Reservation", "http://localhost:1/");

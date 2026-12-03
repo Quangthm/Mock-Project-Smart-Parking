@@ -42,12 +42,13 @@ public sealed class StructureRepository(ReservationDbContext db) : IStructureRep
             db.SlotAllocations.Where(a => a.ReservationId == r.Id && a.TenantId == tenantId && a.SiteId == siteId &&
                 (a.AllocationStatus == "RESERVED" || a.AllocationStatus == "OCCUPIED"))
                 .OrderByDescending(a => a.CreatedAt).Select(a => (Guid?)a.SlotId).FirstOrDefault() ?? r.TargetSlotId);
-        var protectedIds = await allocations.Union(sessions.Where(s => s.CurrentSlotId != null).Select(s => s.CurrentSlotId!.Value))
+        var occupied = await sessions.Where(s => s.CurrentSlotId != null).Select(s => s.CurrentSlotId!.Value).Distinct().ToArrayAsync(ct);
+        var committed = await allocations
             .Union(claims.Where(id => id != null).Select(id => id!.Value)).ToArrayAsync(ct);
         var pools = await db.SiteCapacityPools.AsNoTracking().Where(p => p.SiteId == siteId && p.TenantId == tenantId).ToArrayAsync(ct);
         var live = await Live(tenantId, siteId, now).AnyAsync(ct) || await sessions.AnyAsync(ct) ||
             await allocations.AnyAsync(ct) || pools.Any(p => p.CurrentReservedCount > 0 || p.PendingPaymentCount > 0 || p.OccupiedCount > 0 || p.ProtectedCount > 0);
-        return new(protectedIds, live, pools.Select(p => new CapacityClaim(p.SpatialUnitId, p.VehicleType, p.PendingPaymentCount, p.ProtectedCount)).ToArray());
+        return new(committed.Union(occupied).ToArray(), live, pools.Select(p => new CapacityClaim(p.SpatialUnitId, p.VehicleType, p.PendingPaymentCount, p.ProtectedCount)).ToArray(), occupied);
     }
 
     public async Task<StructureImpactResponse> ImpactAsync(Guid tenantId, Guid siteId, DateTimeOffset now, CancellationToken ct)

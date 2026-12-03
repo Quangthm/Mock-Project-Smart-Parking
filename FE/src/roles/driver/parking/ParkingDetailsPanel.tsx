@@ -2,7 +2,7 @@ import { useState } from "react"
 import type { DrivingRoute } from "../../../lib/routingApi"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { LotPolicyModal } from "../../../components/modals/LotPolicyModal"
-import { buildExternalDirectionsUrl, discoveryAvailabilityLabel, discoveryPriceLabel, type DiscoveryLotItem } from "../../../lib/driverDiscoveryApi"
+import { buildExternalDirectionsUrl, discoveryAvailabilityPresentation, discoveryPriceLabel, type DiscoveryLotItem } from "../../../lib/driverDiscoveryApi"
 import { PassOffersDialog } from "../subcriptions/PassOffers"
 import { driverData as store } from "../data/data"
 
@@ -24,8 +24,8 @@ export function ParkingDetailsPanel({ lot, guest, canBook, route, routeStatus, r
   const [policyOpen, setPolicyOpen] = useState(false)
   const [passOffersOpen, setPassOffersOpen] = useState(false)
   const closed = lot.availability.reason === "closed"
-  const count = lot.fieldStatus.availability.freshness === "stale" ? null : lot.availability.availableCount
-  const status = count === null ? "is-unknown" : closed || count === 0 ? "is-full" : "is-available"
+  const { label, level } = discoveryAvailabilityPresentation(lot)
+  const status = level === "open" ? "is-available" : "is-" + level
   const observation = lot.availability.asOf
   const savedLot = !guest && policyOpen ? store.getLots().find(item => item.id === lot.siteId) : undefined
 
@@ -44,7 +44,7 @@ export function ParkingDetailsPanel({ lot, guest, canBook, route, routeStatus, r
       </div>
       <div className="find-parking-details-scroll">
         <p className="find-parking-details-address"><UntitledIcon name="map-pin" size={16} />{lot.address}</p>
-        <span className={"find-parking-status " + status}>{discoveryAvailabilityLabel(lot)}</span>
+        <span className={"find-parking-status " + status}>{label}</span>
         <div className="find-parking-details-section">
           <dl className="find-parking-details-list">
             <div><dt>Parking rate</dt><dd>{discoveryPriceLabel(lot)}</dd></div>

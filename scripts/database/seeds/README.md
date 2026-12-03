@@ -11,7 +11,7 @@ overlay through root `compose.schema-integration.yml`. Bootstrap a development
 Admin through `SMARTPARK_ADMIN_PASSWORD`, then create Owners, sites, slots and
 Operators through the APIs — or, for a ready-to-test demo dataset, run
 `scripts/seed-demo-site.ps1` after UserService has seeded the owner/operator
-accounts. The demo seed upserts fixed demo identity/membership/grant and Driver vehicle records in User, `DEMO-HQ` structure in Facility (48 CAR slots), and demo capacity in Operations. Each service has its own transaction; reruns may update demo records. Use isolated demo databases. It does not create reservations, payment data or finalized onboarding evidence. Positive discovery requires a normally provisioned and approved site followed by Owner publication; the seed alone is not that approval.
+accounts. The demo seed upserts fixed demo identity/membership/grant and Driver vehicle records in User, `DEMO-HQ` structure in Facility (48 CAR slots), and demo capacity in Operations. Each service has its own transaction; reruns may update demo records. Use isolated demo databases. Reservation history is optional as described below. The seed does not create payment data or finalized onboarding evidence. Positive discovery requires a normally provisioned and approved site followed by Owner publication; the seed alone is not that approval.
 
 See [schema integration](../../../docs/02-architecture/database/schema-integration.md)
 for startup, sample credentials policy, validation and recovery.
@@ -23,6 +23,11 @@ existing demo Owner, Operator, lot, and slots. It looks up the active Driver
 Account for `driver@gmail.com`. Pass `-DriverEmail '<existing-demo-driver-email>'`
 to use a different existing demo Driver. If the default Driver is missing,
 run `.\scripts\repair-demo-identity.ps1 -Apply` and rerun the seed.
+
+Before the first Platform Policy is effective, the demo seed creates DEMO-HQ with
+late tolerance enabled and all numerical values inherited. It defers optional
+history so the MVP seed can initialize its synthetic policy timeline. Rerun the
+demo site seed after initialization to add the optional history.
 
 The history step inserts four bookings using fixed historical dates and IDs
 derived from the Driver Account. Replaying the seed preserves existing rows.

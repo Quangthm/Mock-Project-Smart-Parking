@@ -42,13 +42,14 @@ function foundSite(availability = {}) {
   return {
     siteId: '9a1218db-b10f-4745-9d35-f2846dfc320f', name: 'Demo parking', address: 'Demo address',
     latitude: 10.77, longitude: 106.69, lotType: 'basement', supportedVehicleTypes: ['CAR'], distanceMeters: 1200,
-    availability: { kind: 'current', availableCount: 3, asOf: '2026-12-02T12:00:00Z', reason: null, ...availability },
+    availability: { kind: 'current', availableCount: 3, minimumAvailableCount: 3, countQuality: 'exact',
+      asOf: '2026-12-02T12:00:00Z', reason: null, ...availability },
     price: { kind: 'tariff', amountVnd: 0, billingUnit: 'hour' },
     fieldStatus: { facility: status, availability: status, price: status },
   };
 }
 
-test('public exact-only search encodes canonical filters and sends no credentials', async () => {
+test('public discovery search encodes canonical filters and sends no credentials', async () => {
   const item = foundSite();
   let sent;
   const api = load('lib/driverDiscoveryApi.ts', imports, {}, {
@@ -101,9 +102,9 @@ test('historical origin uses the Driver endpoint without caller-supplied identit
 test('distinguishes exact zero, closed, unknown and stale and preserves zero tariff', () => {
   const api = load('lib/driverDiscoveryApi.ts', imports, {}, globals);
   assert.equal(api.discoveryAvailabilityLabel(foundSite()), '3 spaces available');
-  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: 0 })), 'No spaces available');
-  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: 0, reason: 'closed' })), 'Closed');
-  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: null })), 'Availability unknown');
+  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: 0, minimumAvailableCount: 0 })), 'No spaces available');
+  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: 0, minimumAvailableCount: 0, reason: 'closed' })), 'Closed');
+  assert.equal(api.discoveryAvailabilityLabel(foundSite({ availableCount: null, minimumAvailableCount: null, countQuality: 'unknown' })), 'Availability unknown');
   const site = foundSite();
   site.fieldStatus.availability = { freshness: 'stale', reason: 'stale' };
   assert.equal(api.discoveryAvailabilityLabel(site), 'Availability out of date');
@@ -113,6 +114,33 @@ test('distinguishes exact zero, closed, unknown and stale and preserves zero tar
   site.price = null;
   assert.equal(api.discoveryPriceLabel(site), 'Price unavailable');
   assert.equal(api.buildExternalDirectionsUrl(10.7721, 106.698), 'https://www.google.com/maps/dir/?api=1&destination=10.7721,106.698');
+});
+
+test('renders a certified minimum without implying an exact count or fullness', () => {
+  const api = load('lib/driverDiscoveryApi.ts', imports, {}, globals);
+  const site = foundSite({ availableCount: null, minimumAvailableCount: 8, countQuality: 'lowerBound' });
+  const positive = api.discoveryAvailabilityPresentation(site);
+  assert.equal(positive.label, 'At least 8 spaces available');
+  assert.equal(positive.marker, '8+');
+  assert.equal(positive.level, 'open');
+  site.availability.minimumAvailableCount = 0;
+  const zero = api.discoveryAvailabilityPresentation(site);
+  assert.equal(zero.label, 'Availability unconfirmed');
+  assert.equal(zero.marker, '?');
+  assert.equal(zero.level, 'unknown');
+  site.fieldStatus.availability = { freshness: 'stale', reason: 'stale' };
+  assert.equal(api.discoveryAvailabilityLabel(site), 'Availability out of date');
+});
+
+test('rejects contradictory or outdated public count shapes', async () => {
+  for (const availability of [{ countQuality: undefined }, { countQuality: 'lowerBound', availableCount: 1 },
+    { countQuality: 'exact', minimumAvailableCount: 4 }, { countQuality: 'unknown', minimumAvailableCount: null }]) {
+    const api = load('lib/driverDiscoveryApi.ts', imports, {}, {
+      ...globals, fetch: async () => ({ ok: true, status: 200, json: async () =>
+        ({ success: true, data: { items: [foundSite(availability)] } }) }),
+    });
+    await assert.rejects(api.searchDiscoveryLots({lat: 10.77, lon: 106.69, vehicleType: 'CAR'}));
+  }
 });
 
 const slotsOperationalEnvelope = JSON.parse(

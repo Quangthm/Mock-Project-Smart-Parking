@@ -9,7 +9,7 @@ using SmartParking.FacilityService.Domain;
 namespace SmartParking.FacilityService.Persistence;
 
 // Read-only projection. Never takes the site advisory lock or writes synchronization rows.
-public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : IOperationalLayoutReader
+public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source, IStructureCommitments commitments) : IOperationalLayoutReader
 {
     private static NpgsqlCommand Command(NpgsqlConnection db, NpgsqlTransaction tx, string sql, params object?[] values)
     {
@@ -199,6 +199,11 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : I
                     r.IsDBNull(14) ? null : r.GetGuid(14)));
 
         await tx.CommitAsync(ct);
+        await db.CloseAsync();
+
+        var snapshot = await commitments.ReadSnapshotAsync(siteTenantId, siteId, ct);
+        var occupiedSlots = snapshot.OccupiedSlots?.ToHashSet()
+            ?? throw new StructureException("DEPENDENCY_UNAVAILABLE", "Operations occupation is unavailable.");
 
         // Zero windows keeps ServiceAvailability null so the v1.2.0 wire shape is untouched.
         var overlay = windows.Count == 0
@@ -226,7 +231,7 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : I
         var projected = rows
             .Select(row =>
             {
-                var dto = Project(row, unitById);
+                var dto = Project(row, unitById, occupiedSlots.Contains(row.Id));
                 var maintained = overlay?.Apply(dto, row.UnitId) ?? dto;
                 return new ProjectedSlot(row.UnitId, restrictionOverlay?.Apply(maintained, row.UnitId) ?? maintained);
             })
@@ -381,9 +386,10 @@ public sealed class PostgresOperationalLayoutReader(NpgsqlDataSource source) : I
             facts);
     }
 
-    private static SlotVisualStateDto Project(SlotRow row, IReadOnlyDictionary<Guid, UnitRow> units)
+    private static SlotVisualStateDto Project(SlotRow row, IReadOnlyDictionary<Guid, UnitRow> units, bool occupied)
     {
-        var physicalState = OperationalStateMapping.MapPhysicalState(row.PhysicalState);
+        var physicalState = occupied ? PhysicalState.OCCUPIED : row.PhysicalState is "AVAILABLE" or "OCCUPIED"
+            ? PhysicalState.AVAILABLE : OperationalStateMapping.MapPhysicalState(row.PhysicalState);
         var reservationState = OperationalStateMapping.MapReservationState(row.ReservationState);
         var slotType = Enum.TryParse<SlotType>(row.SlotType, out var parsedType) && Enum.IsDefined(parsedType)
             ? parsedType

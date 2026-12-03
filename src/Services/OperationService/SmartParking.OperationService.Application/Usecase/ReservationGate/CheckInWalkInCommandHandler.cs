@@ -12,7 +12,6 @@ public sealed class CheckInWalkInCommandHandler(
     IOperatorIdentityClient identity,
     IParkingSessionRepository sessions,
     IOperationsAuditPublisher audit,
-    GateSlotOccupancy occupancy,
     IOperationsConcurrency guards,
     IUnitOfWork work,
     TimeProvider clock) : IRequestHandler<CheckInWalkInCommand, WalkInParkingSession>
@@ -46,17 +45,10 @@ public sealed class CheckInWalkInCommandHandler(
             CreatedAt = now,
             Version = 1
         };
-        await using var lease = request.PreferredSlotId is Guid slotId
-            ? await occupancy.ClaimAsync(session, slotId, now, ct)
-            : null;
-        if (lease is not null)
-            session.RecordSlotScan(lease.Slot.Id, clock.GetUtcNow());
-
         await sessions.AddAsync(session, ct);
         await audit.PublishAsync(GateProjection.Audit(scope, null, session.Id, "VEHICLE_CHECK_IN", now), ct);
         await work.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        lease?.Commit();
-        return GateProjection.WalkIn(session, lease?.Slot.Code);
+        return GateProjection.WalkIn(session);
     }
 }

@@ -1,9 +1,12 @@
 ﻿using System.Net;
+using System.Security.Cryptography;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using SmartParking.FacilityService.Application;
 using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
 using SmartParking.FacilityService.Domain;
@@ -31,6 +34,7 @@ public sealed class StructureHttpContractTests
         client.DefaultRequestHeaders.Add("X-Service-Key", ServiceKey);
         var snapshot = await new StructureCommitmentsClient(client).ReadSnapshotAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
         Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.ProtectedSlots));
+        Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.OccupiedSlots!));
         Assert.Null(store.CurrentToken);
         Assert.Equal(0, store.ReleaseCalls);
     }
@@ -39,16 +43,7 @@ public sealed class StructureHttpContractTests
     public async Task PublicReservationRouteRequiresOperatorSessionAndInternalSnapshotRequiresServiceKey()
     {
         var store = new MemoryReservationStore();
-        await using var host = OperationHost.Build([], builder =>
-        {
-            builder.WebHost.UseTestServer();
-            builder.Configuration["Services:Key"] = ServiceKey;
-            builder.Configuration["ConnectionStrings:Reservation"] = "Host=localhost;Database=unused;Username=unused";
-            builder.Services.AddSingleton<IStructureRepository>(store);
-            builder.Services.AddSingleton<IOperationsConcurrency>(store);
-            builder.Services.AddSingleton<SmartParking.OperationService.Application.Common.Interfaces.Persistence.IUnitOfWork>(store);
-            builder.Services.AddSingleton<SmartParking.OperationService.Application.Reservations.IReservationFactsPublisher>(new NoopReservationFacts());
-        });
+        await using var host = CreateHost(store);
         await host.StartAsync();
         using var client = host.GetTestClient();
         using var list = await client.GetAsync($"api/reservations?siteId={Guid.NewGuid()}");
@@ -79,6 +74,7 @@ public sealed class StructureHttpContractTests
 
         var snapshot = await adapter.AcquireAsync(tenant, site, token, CancellationToken.None);
         Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.ProtectedSlots));
+        Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.OccupiedSlots!));
         Assert.Equal(token, store.CurrentToken);
         await adapter.ReleaseAsync(tenant, site, token, outcome, CancellationToken.None);
         await adapter.ReleaseAsync(tenant, site, token, outcome, CancellationToken.None);
@@ -158,15 +154,37 @@ public sealed class StructureHttpContractTests
 
     private static WebApplication CreateHost(MemoryReservationStore store)
     {
-        return OperationHost.Build([], builder =>
+        using var rsa = RSA.Create(2048);
+        return OperationHost.Build(["--environment", "Testing"], builder =>
         {
+            builder.Configuration.Sources.Clear();
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Services:Key"] = ServiceKey,
+                ["Services:Facility"] = "https://facility.invalid",
+                ["Services:Payment"] = "https://payment.invalid",
+                ["Discovery:MaxAgeSeconds"] = "60",
+                ["Discovery:ClockSkewSeconds"] = "5",
+                ["JwtValidation:Issuer"] = "structure-fixture",
+                ["JwtValidation:Audience"] = "structure-tests",
+                ["JwtValidation:JwksUri"] = "https://user.invalid/jwks",
+                ["ReservationIntegration:OperationsPublicKeyPem"] = rsa.ExportSubjectPublicKeyInfoPem(),
+                ["ReservationAdmission:BrokerUser"] = "fixture-operations",
+                ["ReservationAdmission:BrokerPassword"] = "fixture-password",
+                ["ConnectionStrings:Reservation"] = "Host=unused.invalid;Database=unused"
+            });
             builder.WebHost.UseTestServer();
-            builder.Configuration["Services:Key"] = ServiceKey;
-            builder.Configuration["ConnectionStrings:Reservation"] = "Host=localhost;Database=unused;Username=unused";
-            builder.Services.AddSingleton<IStructureRepository>(store);
-            builder.Services.AddSingleton<IOperationsConcurrency>(store);
-            builder.Services.AddSingleton<SmartParking.OperationService.Application.Common.Interfaces.Persistence.IUnitOfWork>(store);
-            builder.Services.AddSingleton<SmartParking.OperationService.Application.Reservations.IReservationFactsPublisher>(new NoopReservationFacts());
+            builder.Host.ConfigureContainer<IServiceCollection>((_, services) =>
+            {
+                // Keep TestServer and omit the background scheduler, transport and outbox workers.
+                foreach (var worker in services.Where(d => d.ServiceType == typeof(IHostedService)
+                    && d.ImplementationType?.FullName != "Microsoft.AspNetCore.Hosting.GenericWebHostService").ToArray())
+                    services.Remove(worker);
+                services.AddSingleton<IStructureRepository>(store);
+                services.AddSingleton<IOperationsConcurrency>(store);
+                services.AddSingleton<SmartParking.OperationService.Application.Common.Interfaces.Persistence.IUnitOfWork>(store);
+                services.AddSingleton<SmartParking.OperationService.Application.Reservations.IReservationFactsPublisher>(new NoopReservationFacts());
+            });
         });
     }
 
@@ -186,7 +204,7 @@ public sealed class StructureHttpContractTests
         public ReservationDomain.EditOutcome? LastOutcome => receipts.Values.LastOrDefault() is { } row
             ? JsonSerializer.Deserialize<ReservationDomain.EditOutcome>(row.Outcome, new JsonSerializerOptions(JsonSerializerDefaults.Web)) : null;
         public Task<ReservationDomain.HoldSnapshot> SnapshotAsync(Guid tenant, Guid site, DateTimeOffset now, CancellationToken ct) =>
-            Task.FromResult(new ReservationDomain.HoldSnapshot([ProtectedSlot], false, [new(null, "CAR", 0, 0)]));
+            Task.FromResult(new ReservationDomain.HoldSnapshot([ProtectedSlot], false, [new(null, "CAR", 0, 0)], [ProtectedSlot]));
         public Task<ReservationDomain.StructureImpactResponse> ImpactAsync(Guid tenant, Guid site, DateTimeOffset now, CancellationToken ct) =>
             Task.FromResult(new ReservationDomain.StructureImpactResponse([], []));
         public Task<SmartParking.OperationService.Domain.Entities.StructureEditHoldRow?> HoldAsync(Guid site, CancellationToken ct)

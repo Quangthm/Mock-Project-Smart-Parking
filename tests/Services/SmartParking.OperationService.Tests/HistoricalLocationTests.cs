@@ -114,8 +114,14 @@ public sealed class HistoricalLocationTests : ICurrentActor, IHistoricalBookingS
              "--Messaging:Enabled", "false", "--ReservationIntegration:Enabled", "false"],
             builder =>
             {
+                OperationsHttpTestInfrastructure.Configure(builder);
+                builder.Configuration["JwtValidation:Issuer"] = "historical-test";
+                builder.Configuration["JwtValidation:Audience"] = "historical-test";
+                builder.Configuration["JwtValidation:JwksUri"] = "https://user.invalid/jwks";
                 builder.WebHost.UseTestServer();
                 builder.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+                {
+                    options.ConfigurationManager = new Microsoft.IdentityModel.Protocols.StaticConfigurationManager<Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfiguration>(new());
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
                         ValidateIssuerSigningKey = true, IssuerSigningKey = key,
@@ -123,7 +129,8 @@ public sealed class HistoricalLocationTests : ICurrentActor, IHistoricalBookingS
                         ValidateAudience = true, ValidAudience = "historical-test",
                         ValidateLifetime = true, ClockSkew = TimeSpan.Zero,
                         RoleClaimType = "role"
-                    });
+                    };
+                });
             });
         await host.StartAsync();
         using var client = host.GetTestClient();

@@ -16,7 +16,6 @@ using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
 using SmartParking.FacilityService.Application.Common.Interfaces.Services;
 using SmartParking.FacilityService.Application.Common.Security;
 using SmartParking.FacilityService.Application.Reservations;
-using SmartParking.FacilityService.Application.Usecases.Occupancy.Commands.ApplyOccupancyProjection;
 using SmartParking.FacilityService.Domain;
 using SmartParking.FacilityService.Infrastructure;
 using SmartParking.FacilityService.Infrastructure.Messaging;
@@ -135,177 +134,6 @@ public sealed class FacilitySlice3WriterOutboxTests
         Assert.Equal(6L, await env.CountOutboxMessagesAsync());
     }
 
-    [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task OccupancyProjectionRepository_AppliesProjectionWithoutEmittingDuplicateLayoutInvalidation()
-    {
-        await using var env = await FacilitySlice3IsolatedDatabaseEnv.CreateAsync();
-        await using var provider = env.BuildProvider(outboxDeliveryEnabled: false, rabbitMqConnection: null);
-
-        var occEventId = Guid.NewGuid();
-        var sessionA = Guid.NewGuid();
-        var relEventId = Guid.NewGuid();
-
-        // 1. Fresh SlotStateChanged (AVAILABLE -> OCCUPIED) updates projection without duplicate Facility LayoutInvalidatedV1.
-        using (var scope = provider.CreateScope())
-        {
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            Assert.True(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(occEventId, "SlotStateChanged", DateTimeOffset.UtcNow, 1, env.SiteId, env.SlotId, sessionA, "OCCUPIED")),
-                CancellationToken.None));
-        }
-
-        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-        Assert.Equal("OCCUPIED", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
-
-        // 2. Duplicate eventId returns false and emits 0 outbox rows.
-        using (var scope = provider.CreateScope())
-        {
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            Assert.False(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(occEventId, "SlotStateChanged", DateTimeOffset.UtcNow, 2, env.SiteId, env.SlotId, sessionA, "AVAILABLE")),
-                CancellationToken.None));
-        }
-        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-
-        // 3. Same-state no-op (already OCCUPIED) advances watermark without emitting outbox row.
-        using (var scope = provider.CreateScope())
-        {
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            Assert.True(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(Guid.NewGuid(), "SlotStateChanged", DateTimeOffset.UtcNow, 2, env.SiteId, env.SlotId, sessionA, "OCCUPIED")),
-                CancellationToken.None));
-        }
-        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-
-        // 4. Stale lower sequence returns false and emits 0 outbox rows.
-        using (var scope = provider.CreateScope())
-        {
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            Assert.False(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(Guid.NewGuid(), "SlotStateChanged", DateTimeOffset.UtcNow, 1, env.SiteId, env.SlotId, sessionA, "AVAILABLE")),
-                CancellationToken.None));
-        }
-        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-
-        // 5. OccupancyReleased (OCCUPIED -> AVAILABLE) commits release ledger with 0 duplicate outbox rows.
-        using (var scope = provider.CreateScope())
-        {
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            Assert.True(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(relEventId, "OccupancyReleased", DateTimeOffset.UtcNow, 3, env.SiteId, env.SlotId, sessionA, null)),
-                CancellationToken.None));
-        }
-        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-        Assert.Equal("AVAILABLE", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
-
-        // 6. Re-occupy with session B (seq 4), then redeliver spent release for session A (seq 5 -> stays OCCUPIED).
-        using (var scope = provider.CreateScope())
-        {
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            Assert.True(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(Guid.NewGuid(), "SlotStateChanged", DateTimeOffset.UtcNow, 4, env.SiteId, env.SlotId, Guid.NewGuid(), "OCCUPIED")),
-                CancellationToken.None));
-            Assert.True(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(Guid.NewGuid(), "OccupancyReleased", DateTimeOffset.UtcNow, 5, env.SiteId, env.SlotId, sessionA, null)),
-                CancellationToken.None));
-        }
-        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-        Assert.Equal("OCCUPIED", await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'"));
-
-        // 7. Release with null SlotId records processed_events with 0 outbox rows.
-        using (var scope = provider.CreateScope())
-        {
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            Assert.False(await mediator.Send(new ApplyOccupancyProjectionCommand(
-                new OccupancyProjectionEvent(Guid.NewGuid(), "OccupancyReleased", DateTimeOffset.UtcNow, 6, env.SiteId, null, Guid.NewGuid(), null)),
-                CancellationToken.None));
-        }
-        Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-    }
-
-    [StructureRabbitMqFact, Trait("Category", "RabbitMQ")]
-    public async Task OccupancyProjectionWorker_CommitsProjectionWithoutDuplicateLayoutInvalidation()
-    {
-        await using var env = await FacilitySlice3IsolatedDatabaseEnv.CreateAsync();
-        var rabbitConn = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_TEST_CONNECTION")!;
-        var suffix = Guid.NewGuid().ToString("N");
-        var projExchange = $"smartpark-occupancy-test-{suffix}";
-        var projQueue = $"smartpark-facility-occupancy-test-{suffix}";
-        var relayQueue = $"smartpark-operation-layout-invalidated-v1-test-{suffix}";
-
-        var broadcasts = new List<OpsOutboxMessage>();
-        await using var opsProvider = BuildOperationsRelayProvider(rabbitConn, relayQueue, broadcasts);
-        await StartHostedServicesAsync(opsProvider);
-        await WaitForBusHealthyAsync(opsProvider);
-
-        await using var facilityProvider = env.BuildProvider(outboxDeliveryEnabled: true, rabbitMqConnection: rabbitConn);
-        var worker = new OccupancyProjectionWorker(
-            facilityProvider.GetRequiredService<IServiceScopeFactory>(),
-            Microsoft.Extensions.Options.Options.Create(new RabbitMqProjectionOptions
-            {
-                ConnectionString = rabbitConn,
-                Exchange = projExchange,
-                Queue = projQueue,
-                PrefetchCount = 4
-            }),
-            NullLogger<OccupancyProjectionWorker>.Instance);
-
-        try
-        {
-            await StartHostedServicesAsync(facilityProvider);
-            await WaitForBusHealthyAsync(facilityProvider);
-            await worker.StartAsync(CancellationToken.None);
-
-            var eventId = Guid.NewGuid();
-            var payloadJson = JsonSerializer.Serialize(new
-            {
-                eventId,
-                eventType = "SlotStateChanged",
-                occurredAt = DateTimeOffset.UtcNow,
-                sequenceNumber = 1L,
-                siteId = env.SiteId,
-                payload = new { slotId = env.SlotId, sessionId = Guid.NewGuid(), physicalState = "OCCUPIED" }
-            });
-
-            var factory = new ConnectionFactory { Uri = new Uri(rabbitConn) };
-            await using var conn = await factory.CreateConnectionAsync();
-            await WaitUntilAsync(async () =>
-                {
-                    try
-                    {
-                        await using var probe = await conn.CreateChannelAsync();
-                        var ok = await probe.QueueDeclarePassiveAsync(projQueue);
-                        return ok.ConsumerCount >= 1;
-                    }
-                    catch
-                    {
-                        return false;
-                    }
-                },
-                TimeSpan.FromSeconds(10),
-                "Expected OccupancyProjectionWorker to bind queue and start consuming.");
-            await using var channel = await conn.CreateChannelAsync();
-
-            await channel.BasicPublishAsync(projExchange, "occupancy.changed", Encoding.UTF8.GetBytes(payloadJson));
-
-            await WaitUntilAsync(
-                async () => await env.ScalarStringAsync($"SELECT physical_state FROM parking_slots WHERE id = '{env.SlotId}'") == "OCCUPIED",
-                TimeSpan.FromSeconds(15),
-                "Expected OccupancyProjectionWorker to commit projection.");
-
-            Assert.Empty(broadcasts);
-            Assert.Equal(0L, await env.CountOutboxMessagesAsync());
-        }
-        finally
-        {
-            await worker.StopAsync(CancellationToken.None);
-            await StopHostedServicesAsync(facilityProvider);
-            await StopHostedServicesAsync(opsProvider);
-            await DeleteTestTopologyAsync(rabbitConn, relayQueue, null);
-            await DeleteTestTopologyAsync(rabbitConn, projQueue, projExchange);
-        }
-    }
-
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, TimeSpan timeout, string message)
     {
         var deadline = DateTimeOffset.UtcNow + timeout;
@@ -331,29 +159,6 @@ public sealed class FacilitySlice3WriterOutboxTests
         return eventId;
     }
 
-    private static ServiceProvider BuildOperationsRelayProvider(
-        string rabbitMqConnection,
-        string queueName,
-        List<OpsOutboxMessage> broadcasts)
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IRealtimeLayoutBroadcaster>(new ThreadSafeRecordingBroadcaster(broadcasts));
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ReservationAdmission:Enabled"] = "false",
-                ["Messaging:AuditEnabled"] = "false",
-                ["Messaging:Enabled"] = "false",
-                ["Messaging:LayoutRelayEnabled"] = "true",
-                ["Messaging:LayoutRelayQueueName"] = queueName,
-                ["RabbitMq:ConnectionString"] = rabbitMqConnection
-            })
-            .Build();
-        services.AddReservationMessaging(config);
-        return services.BuildServiceProvider();
-    }
-
     private static async Task StartHostedServicesAsync(IServiceProvider provider)
     {
         foreach (var svc in provider.GetServices<IHostedService>())
@@ -376,24 +181,6 @@ public sealed class FacilitySlice3WriterOutboxTests
             () => Task.FromResult(bus.CheckHealth().Status == BusHealthStatus.Healthy),
             TimeSpan.FromSeconds(15),
             "Expected MassTransit bus to become healthy.");
-    }
-
-    private static async Task DeleteTestTopologyAsync(string rabbitMqConnection, string queueName, string? exchangeName)
-    {
-        try
-        {
-            var factory = new ConnectionFactory { Uri = new Uri(rabbitMqConnection) };
-            await using var conn = await factory.CreateConnectionAsync();
-            await using var channel = await conn.CreateChannelAsync();
-            await channel.QueueDeleteAsync(queueName, ifUnused: false, ifEmpty: false);
-            await channel.ExchangeDeleteAsync(queueName, ifUnused: false);
-            if (!string.IsNullOrWhiteSpace(exchangeName))
-                await channel.ExchangeDeleteAsync(exchangeName, ifUnused: false);
-        }
-        catch
-        {
-            // Best-effort RabbitMQ test topology cleanup.
-        }
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres")]

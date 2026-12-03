@@ -24,7 +24,7 @@ internal static class PublicFaqRetrieval
         return string.Join(' ', Regex.Matches(text, @"[\p{L}\p{N}]+").Select(match => match.Value));
     }
 
-    private static string[] Terms(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+    internal static string[] Terms(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Where(word => word != "về" && (word == "chỗ" || !CommonWords.Contains(Normalize(word))))
         .Distinct(StringComparer.Ordinal).ToArray();
 
@@ -38,13 +38,14 @@ internal static class PublicFaqRetrieval
         if (words.Length == 0) return null;
 
         var paddedQuestion = $" {question} ";
+        var english = AnswerLanguage.Detect(message) == "en";
         var ranked = articles.Select(article =>
         {
             var aliases = (article.SearchTerms ?? []).Select(term => Normalize(term, keepAccents)).Distinct(StringComparer.Ordinal).ToArray();
             var aliasTerms = aliases.Select(Terms).ToArray();
-            // Use the editorial language and its bilingual aliases for ranking. Localized replies
-            // must not make unrelated multi-topic questions eligible for this article.
-            var titleWords = Terms(Normalize(article.TitleVi, keepAccents)).ToHashSet(StringComparer.Ordinal);
+            var useEnglish = english && article.SourceLocale != "vi";
+            var title = useEnglish ? article.TitleEn : article.TitleVi;
+            var titleWords = Terms(Normalize(title, keepAccents)).ToHashSet(StringComparer.Ordinal);
             var aliasWords = aliasTerms.SelectMany(terms => terms).ToHashSet(StringComparer.Ordinal);
             var anchors = words.Count(word => titleWords.Contains(word) || aliasWords.Contains(word));
             var phrase = aliases.Where(alias => paddedQuestion.Contains($" {alias} ", StringComparison.Ordinal))
@@ -55,7 +56,7 @@ internal static class PublicFaqRetrieval
             if (anchors < 2 && phrase < 2 && !shortTopic)
                 return (Article: article, Score: 0);
 
-            var content = Terms(Normalize(article.Vi, keepAccents)).ToHashSet(StringComparer.Ordinal);
+            var content = Terms(Normalize(useEnglish ? article.En : article.Vi, keepAccents)).ToHashSet(StringComparer.Ordinal);
             var covered = words.Count(word => titleWords.Contains(word) || aliasWords.Contains(word) || content.Contains(word));
             // The provider receives a topic title, so reject queries whose remaining words point outside the source.
             if (covered * 3 <= words.Length * 2) return (Article: article, Score: 0);

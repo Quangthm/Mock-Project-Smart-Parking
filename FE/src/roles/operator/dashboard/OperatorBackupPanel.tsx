@@ -32,7 +32,7 @@ const server = (
 function isBackupCandidate(slot: SlotVisualStateDto): boolean {
   if (slot.reservationState !== "UNRESERVED") return false
   if (slot.physicalState === "OCCUPIED") return true
-  return slot.physicalState === "AVAILABLE" && slot.isBookable
+  return slot.physicalState === "AVAILABLE" && slot.isBookable === true
 }
 
 export function OperatorBackupPanel() {
