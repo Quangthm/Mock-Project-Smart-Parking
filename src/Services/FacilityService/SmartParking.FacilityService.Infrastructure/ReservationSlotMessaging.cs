@@ -8,7 +8,6 @@ public static class ReservationSlotMessaging
 {
     public static void AddReservationSlotMessaging(this IServiceCollection services, IConfiguration configuration)
     {
-        if (!configuration.GetValue<bool>("ReservationAdmission:SagaConsumersEnabled")) return;
         var user = configuration["ReservationAdmission:BrokerUser"];
         var password = configuration["ReservationAdmission:BrokerPassword"];
         if (string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(password))

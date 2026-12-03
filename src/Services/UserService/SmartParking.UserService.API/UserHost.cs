@@ -47,7 +47,7 @@ public static class UserHost
         UserService.Infrastructure.Media.MediaRegistration.AddUserMedia(builder.Services, builder.Configuration);
         builder.Services.AddHostedService<MediaRecoveryWorker>();
         builder.Services.AddProfileMessaging(builder.Configuration,
-            registration => registration.AddProfileOutbox(builder.Configuration),
+            ProfileOutboxRegistration.AddProfileOutbox,
             (endpoint, context) => endpoint.UseEntityFrameworkOutbox<AppDbContext>(context));
         builder.Services.AddJWTAuthentication(builder.Configuration, builder.Environment.IsDevelopment());
         builder.Services.AddSingleton<IPasswordService, BcryptPasswordService>();

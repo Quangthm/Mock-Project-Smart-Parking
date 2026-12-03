@@ -1,5 +1,20 @@
 # Session review — independent MVP seed, Checkpoint A
 
+**3 December 2026 · SPARK-272 configuration cutover.** The normal application runner consumes the existing seed. The pricing-binding export procedure below is historical.
+
+## 3 December 2026 · Platform Policy reconciliation
+
+The Technical Lead approved SEED-A01–A06 and F06–F09 for the six-file package. Implementation baseline is `c1f141404a0791963f33ffb6814104c0c5e6c96a`, first parent `54cb4c3e89112d3f4ade3d36d35c28bc4fb461b9`, develop parent `a260544ba1e4e5a8dc977106912cde3984fd0326`. The worktree already contained independent configuration cutover changes, including the guide, session and seed output. Those edits remain.
+
+- SEED-A02/F09 replaces exact-default selection in PowerShell and Operations SQL. Ledger generation uses the current resolver, effective times and bounds, and validates the existing scenario catalogue. The Operations phase checks the observed revision evidence under lock. Preview uses catalogue values without Docker.
+- SEED-A03/04 and F07 add pinned prerequisite calls for supported schema gaps, plus the official initial policy proposal and commit. The seed validates the ledger and checks fixture phases before committing synthetic policy validity. The initial effective start covers the default 51h20m schedule. The official row uses actual creation/update timestamps and a fixture note. Prerequisite commits are reported separately.
+- SEED-A05/F06 permits existing demo structure when policy and workflow evidence is compatible. The inspected DEMO-HQ site policy has a 15-minute payment hold and conflicts with the official five-minute initial platform policy because no hold override bound applies. The null site late-enable choice is a second issue for DEMO-HQ booking. Preserve that site revision and seek separate policy-owner approval of a compatible platform publication or use an eligible Admin-ready disposable target.
+- F08 preserves installed Platform and Site revision dates on replay and Reset. An uncovered reset reference stops during preflight. Existing fixture IDs, service transaction order, credentials, quote/snapshot shapes and fingerprint algorithms remain in use.
+
+Verification used fixed `T=2026-12-03T02:00:00Z`. PowerShell syntax and offline Preview passed, including a Docker stub that rejects all invocations. Controlled ledger cases covered the official defaults, 51h20m exact floor, a six-minute hold and two-minute buffer, invalid/missing fields, equal and bounded overrides, narrow fixture horizon, short history, contiguous finite revisions, a scheduled successor and immutable site start. Controlled target and initialization tests covered pinned routing, wrong-project rejection, existing history reuse, and rejection with anchors, inactive platform history or dependent Payment evidence. Existing Platform Policy tests passed 28 cases using built assemblies. The rebuilt Payment compatibility test passed one case. Earlier AV-24 and timeout/cancellation evidence was retained.
+
+No database or application execution was authorized for this package. `smartpark-schema` was unchanged. First apply, migration and initial-policy transaction behavior, persisted replay and Reset remain live verification gates. Use `pwsh -NoProfile -File .\scripts\seed-mvp-data.ps1 -IsolatedProject smartpark-schema` only after the Lead resolves or revalidates the target-specific policy blocker. Independent architecture review and manual publication are pending.
+
 ## Session information and objective
 
 2026-11-28, SPARK-272 feature checkout, HEAD `59742a8714f1aa3cd6b4aacc592e4f151c1b5159`. Initially clean. The user approved implementing A and offline verification. Database writes require a separately identified and authorized isolated target.

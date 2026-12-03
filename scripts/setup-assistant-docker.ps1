@@ -206,11 +206,11 @@ if ($userReadEnabled -and [string]$settings['Assistant__Reads__User__Origin'] -c
     [string]$settings['SMARTPARK_USER_DOCKER_TLS_ENABLED'] -cne 'true') {
     throw 'Assistant User origin is https://user-service:8443 but SMARTPARK_USER_DOCKER_TLS_ENABLED is not true. Start User with the TLS overlay before enabling this read.'
 }
-. (Join-Path $PSScriptRoot 'discovery-docker.ps1')
-$discoveryEnvironment = Get-DiscoveryDockerEnvironment $settings $envDirectory
-if ($discoveryEnvironment.Count -gt 0) {
-    # Public CA only. Do not export the Payment service key or owner PFX password to Assistant.
-    $composeEnv['SMARTPARK_DISCOVERY_DOCKER_DIRECTORY'] = $discoveryEnvironment['SMARTPARK_DISCOVERY_DOCKER_DIRECTORY']
+foreach ($owner in @('Operations','Search')) {
+    if ($composeEnv["Assistant__Reads__${owner}__Enabled"] -eq 'true' -and
+        $composeEnv["Assistant__Reads__${owner}__Origin"] -match '^https://operation-service:8443/?$') {
+        throw 'Configure a reachable trusted HTTPS Operations origin for enabled Assistant reads before retiring the old TLS listener.'
+    }
 }
 if (!(Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not found. Start Docker Desktop and retry.' }
 $endpoint = $env:DOCKER_HOST
@@ -239,7 +239,6 @@ $schemaCompose = @('compose','--project-name',$SchemaProject,'--env-file',$EnvPa
 $assistantProject = if ($SchemaProject -eq 'smartpark-schema') { 'smartpark-app' } else { "$SchemaProject-assistant" }
 $assistantCompose = @('compose','--project-name',$assistantProject,'--env-file',$EnvPath,'-f',(Join-Path $root 'compose.assistant.yml'))
 if ($userCaPath) { $assistantCompose += @('-f', (Join-Path $root 'compose.assistant-trust.yml')) }
-if ($discoveryEnvironment.Count -gt 0) { $assistantCompose += @('-f', (Join-Path $root 'compose.assistant-discovery-trust.yml')) }
 
 # New IoT volumes initialize Assistant through Compose. Keep this fallback for
 # existing IoT volumes with an untouched Assistant base, in one transaction.

@@ -1,4 +1,7 @@
 using MediatR;
+using MassTransit.EntityFrameworkCoreIntegration;
+using SmartParking.OperationService.Persistence;
+using SmartParking.OperationService.Infrastructure.Messaging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -94,11 +97,11 @@ public sealed class ReservationQuartzDeadlineTests : IRequestHandler<CheckAdmiss
     }
 
     [Fact]
-    public void SchedulerAndDeadlineConsumerRemainRegisteredOnAdmissionOnlyHost()
+    public void SchedulerSagaAndDeadlineConsumerAreRegisteredWithoutActivationFlags()
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ReservationAdmission:Enabled"] = "true",
+            ["ReservationAdmission:BrokerUser"] = "isolated-test",
             ["ConnectionStrings:Reservation"] = "Host=127.0.0.1;Port=1;Database=unused",
             ["ReservationAdmission:BrokerPassword"] = "isolated-test",
         }).Build();
@@ -106,7 +109,24 @@ public sealed class ReservationQuartzDeadlineTests : IRequestHandler<CheckAdmiss
         services.AddReservationMessaging(config);
         Assert.Contains(services, s => s.ServiceType == typeof(ISchedulerFactory));
         Assert.Contains(services, s => s.ServiceType == typeof(RegisterReservationDeadlineConsumer));
-        Assert.DoesNotContain(services, s => s.ServiceType == typeof(ReservationAdmissionMachine));
+        Assert.Contains(services, s => s.ServiceType == typeof(ReservationAdmissionMachine));
+    }
+
+    [Fact]
+    public void NormalMessagingRegistersBothFinancialOutcomesAuditAndDurableDelivery()
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Reservation"] = "Host=unused.invalid;Database=fixture",
+            ["ReservationAdmission:BrokerUser"] = "fixture",
+            ["ReservationAdmission:BrokerPassword"] = "fixture"
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddReservationMessaging(settings);
+        Assert.Contains(services, s => s.ServiceType == typeof(ReservationPaymentSucceededConsumer));
+        Assert.Contains(services, s => s.ServiceType == typeof(ReservationZeroReceiptIssuedConsumer));
+        Assert.Contains(services, s => s.ImplementationType == typeof(OperationsAuditPublisher));
+        Assert.Contains(services, s => s.ImplementationType == typeof(BusOutboxDeliveryService<ReservationDbContext>));
     }
 
     [Theory]
@@ -116,14 +136,15 @@ public sealed class ReservationQuartzDeadlineTests : IRequestHandler<CheckAdmiss
     [InlineData("90", 90)]
     [InlineData("0", 0)]
     [InlineData("91", 0)]
-    public void AdmissionTimeoutBindingAndDisabledScheduler(string? setting, int expectedSeconds)
+    public void AdmissionTimeoutBindingAndPersistentScheduler(string? setting, int expectedSeconds)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["ReservationAdmission:OverallTimeoutSeconds"] = setting }).Build();
+            { ["ReservationAdmission:OverallTimeoutSeconds"] = setting, ["ConnectionStrings:Reservation"] = "Host=synthetic.invalid;Database=unused",
+              ["ReservationAdmission:BrokerUser"] = "synthetic", ["ReservationAdmission:BrokerPassword"] = "synthetic" }).Build();
         var services = new ServiceCollection();
         services.AddReservationMessaging(config);
         using var provider = services.BuildServiceProvider();
-        Assert.Null(provider.GetService<ISchedulerFactory>());
+        Assert.Contains(services, s => s.ServiceType == typeof(ISchedulerFactory));
         var options = provider.GetRequiredService<IOptions<ReservationAdmissionOptions>>();
         if (expectedSeconds == 0) Assert.Throws<OptionsValidationException>(() => options.Value);
         else Assert.Equal(expectedSeconds, options.Value.OverallTimeoutSeconds);

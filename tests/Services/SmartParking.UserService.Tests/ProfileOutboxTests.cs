@@ -57,12 +57,14 @@ public sealed class ProfileOutboxTests
         using var unavailableBroker = new TcpListener(IPAddress.Loopback, 0);
         unavailableBroker.Start();
         var port = ((IPEndPoint)unavailableBroker.LocalEndpoint).Port;
-        var configuration = Configuration(port, deliver: false);
+        var configuration = Configuration(port);
         using var host = Host.CreateDefaultBuilder().ConfigureLogging(log => log.ClearProviders())
             .ConfigureServices(services =>
             {
                 services.AddDbContext<AppDbContext>(options => options.UseNpgsql(fixture.ConnectionString));
-                services.AddProfileMessaging(configuration, registration => registration.AddProfileOutbox(configuration));
+                services.AddProfileMessaging(configuration, ProfileOutboxRegistration.AddProfileOutbox,
+                    (endpoint, context) => endpoint.UseEntityFrameworkOutbox<AppDbContext>(context));
+                DisableTestDelivery(services);
             }).Build();
         await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
         try
@@ -252,23 +254,33 @@ public sealed class ProfileOutboxTests
         }
     }
 
-    internal static ServiceCollection Services(string connection, int port = 5672, bool deliver = false)
+    internal static ServiceCollection Services(string connection, int port = 5672)
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.ClearProviders());
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connection));
-        var configuration = Configuration(port, deliver);
-        services.AddProfileMessaging(configuration, registration => registration.AddProfileOutbox(configuration));
+        var configuration = Configuration(port);
+        services.AddProfileMessaging(configuration, ProfileOutboxRegistration.AddProfileOutbox,
+                    (endpoint, context) => endpoint.UseEntityFrameworkOutbox<AppDbContext>(context));
+        DisableTestDelivery(services);
         return services;
     }
 
-    internal static IConfiguration Configuration(int port, bool deliver) => new ConfigurationBuilder()
+    internal static void DisableTestDelivery(IServiceCollection services)
+    {
+        foreach (var service in services.Where(s => s.ServiceType == typeof(IHostedService) &&
+            s.ImplementationType == typeof(BusOutboxDeliveryService<AppDbContext>)).ToArray())
+            services.Remove(service);
+    }
+
+    internal static IConfiguration Configuration(int port) => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Messaging:OutboxDeliveryEnabled"] = deliver.ToString(),
             ["SMARTPARK_RABBITMQ_HOST"] = "127.0.0.1",
             ["SMARTPARK_RABBITMQ_PORT"] = port.ToString(),
             ["SMARTPARK_RABBITMQ_VHOST"] = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_VHOST") ?? "smartpark",
+            ["ReservationAdmission:BrokerUser"] = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_USER") ?? "smartpark",
+            ["ReservationAdmission:BrokerPassword"] = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_PASSWORD") ?? "unused-capture-test-password",
             ["SMARTPARK_RABBITMQ_USER"] = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_USER") ?? "smartpark",
             ["SMARTPARK_RABBITMQ_PASSWORD"] = Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_PASSWORD") ?? "unused-capture-test-password"
         }).Build();

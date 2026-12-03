@@ -869,9 +869,9 @@ Initializer local đã cấu hình User TLS + public CA + User read. Sau chạy 
 Khi User TLS, Assistant keyring/corpus và DB nền đã xong:
 
 ```powershell
-./scripts/initialize-discovery-docker.ps1
-./scripts/initialize-discovery-docker.ps1 -CheckOnly
-./scripts/run-discovery-docker.ps1
+Use the normal application runner and configure the enabled Assistant reads with a reachable trusted HTTPS Operations origin.
+Use the normal application runner and configure the enabled Assistant reads with a reachable trusted HTTPS Operations origin.
+Use the normal application runner and configure the enabled Assistant reads with a reachable trusted HTTPS Operations origin.
 ```
 
 Initializer tạo CA/PFX riêng cho Facility/Operations/Payment và credential discovery có hạn 90 ngày trong thư mục được `.env` tham chiếu, không rotate JWT/User/keyring. Runner build app, probe schema, kiểm API HTTPS thật rồi mới mở Search. DB mới nhận migration discovery từ Compose; **volume cũ không tự chạy lại init SQL**. Nếu probe thiếu schema, backup và nhờ DB owner review/áp `scripts/database/migrations/20261106_facility_discovery_publication.sql`; không reset volume. `-ReplaceLegacyContainers` chỉ dùng khi có container parking/reservation cũ cần đổi tên, theo LOCAL-SETUP.
@@ -894,7 +894,7 @@ Search trong Docker dùng `https://operation-service:8443`; Facility/Payment dù
 
 `lotType` phải khớp hồ sơ được duyệt (`outdoor`, `basement`, `multi_storey`), không chọn tùy ý để vượt validation. Kỳ vọng 204; 403/404/409 phải xử lý quyền/onboarding, không sửa DB để né kiểm tra. Kiểm catalogue bằng `GET /api/public/parking-sites?lat=10.7769&lon=106.7009&radiusKm=5&vehicleType=CAR`. JWT không ghi trong lệnh shell/history hay bằng chứng.
 
-Nếu cần giá, Payment owner cấu hình tariff có hiệu lực và thêm đúng dòng `DiscoveryPricing__SiteTenants__<site-uuid>=<tenant-uuid>` vào `pricing-bindings.env` trong `SMARTPARK_DISCOVERY_DOCKER_DIRECTORY`, rồi recreate Payment bằng runner. Không lấy tên bãi để suy tenant. `items=[]` là đường đọc thành công nhưng chưa có dữ liệu phù hợp, không phải positive card PASS.
+Nếu cần giá, Payment owner cấu hình tariff có hiệu lực cho site/tenant. Operations lấy tenant từ CAR candidate hoặc trạng thái cấu trúc đang hoạt động. Thiếu tenant trả lỗi dependency. `items=[]` là đường đọc thành công nhưng chưa có dữ liệu phù hợp, không phải positive card PASS.
 
 **Giới hạn source hiện tại:** Operations dùng nguồn capacity chưa hỗ trợ (`UnsupportedDiscoveryCapacity`), nên chỗ trống có thể unknown dù site có 48 slot. Không nghiệm thu “còn N chỗ” hoặc filter available=true có kết quả dương cho đến khi có nguồn authoritative.
 
@@ -1024,7 +1024,7 @@ Luồng thực tế: FE → IoT Assistant API → kiểm JWT/role + lưu hội t
 | `compose.app.yml`, `scripts/run-app-service.ps1` | User, Facility, Operation, Payment, Notification, FE; ghép Assistant khi bật |
 | `compose.assistant.yml`, `scripts/setup-assistant-docker.ps1` | Assistant, public JWT trust, keyring và corpus mount |
 | `compose.user-tls.yml`, `compose.assistant-trust.yml` | HTTPS từ Assistant tới User để đọc xe |
-| `compose.discovery.yml`, `compose.assistant-discovery-trust.yml` | HTTPS giữa các service phục vụ tìm bãi |
+| `compose.app.yml` | Core search uses the normal app runner. Enabled Assistant reads require trusted HTTPS owner origins. |
 | `src/Services/IoTService/SmartParking.IoTService.*` | API/Application/Infrastructure/Persistence của chatbot |
 | `FE/src/components/chat`, `FE/src/roles/admin/setting/AssistantSettings.tsx` | Widget và quản trị provider |
 | `tests/Services/SmartParking.IoTService.Tests`, `tests/frontend`, `scripts/test-*` | Regression và harness cách ly |

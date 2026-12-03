@@ -395,7 +395,7 @@ public sealed class ReservationGateUseCaseTests
         services.AddSingleton<OperationsUnitOfWork>(data); services.AddSingleton<IReservationRepository>(data);
         services.AddSingleton<IParkingSessionRepository>(data); services.AddSingleton<ISlotAllocationRepository>(data);
         services.AddSingleton<IOperationsAuditPublisher>(data);
-        services.AddSingleton(new DiscoveryPolicy(false, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(5)));
+        services.AddSingleton(new DiscoveryPolicy(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(5)));
         services.AddSingleton<IDiscoveryOwners>(data);
         services.AddSingleton<IDiscoveryCapacityBatchReader>(data);
         services.AddSingleton<IOccupancyOutboxStore>(data);

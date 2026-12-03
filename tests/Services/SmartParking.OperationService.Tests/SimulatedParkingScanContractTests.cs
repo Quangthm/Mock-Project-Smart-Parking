@@ -70,7 +70,7 @@ public sealed class SimulatedParkingScanContractTests
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
             ["ReservationIntegration:Enabled"] = "true", ["ReservationIntegration:OperationsPrivateKeyPem"] = rsa.ExportPkcs8PrivateKeyPem()
         }).Build();
-        var client = new DiscoveryOwners(handler, new DiscoveryOrigins(new Uri("https://facility.test"), null, null), config);
+        var client = new DiscoveryOwners(handler, new DiscoveryOrigins(new Uri("https://facility.test"), null), config);
         if (mode is "valid" or "empty")
         {
             var scope = await client.ReadScanStructureAsync(tenant, site, default);

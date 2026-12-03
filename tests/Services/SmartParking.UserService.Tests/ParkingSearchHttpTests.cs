@@ -21,11 +21,21 @@ namespace SmartParking.UserService.Tests;
 public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
 {
     [Fact]
-    public async Task DisabledDiscoveryResolvesProductionDependenciesWithoutFixtureDataProtection()
+    public async Task RetiredDiscoveryFlagDoesNotDisableSearch()
     {
         await using var f = await SearchTestHost.Start(enabled: false, ephemeralProtection: false, validateServices: true);
-        await f.Error(Path, 503);
+        await f.Data(Path);
     }
+    [Fact]
+    public async Task MissingLocalTenantStopsClosedSitePricing()
+    {
+        await using var f = await SearchTestHost.Start(capacityMode: "missingTenant");
+        await f.Error(Path, 503);
+        Assert.Equal(new[] { Near }, Assert.Single(f.CapacitySource!.TenantBatches));
+        Assert.Equal(1, f.Owners.CandidateCalls);
+        Assert.Equal(0, f.Owners.PriceCalls);
+    }
+
     [Theory]
     [InlineData("known", 1)]
     [InlineData("full", 0)]
@@ -63,6 +73,7 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
         Assert.Equal("tariff", rows[0].GetProperty("price").GetProperty("kind").GetString());
         SearchTestHost.AssertAvailability(rows[1], "current", null, null, "unknown", null, "unknown", null);
         SearchTestHost.AssertAvailability(rows[0], "current", 0, 0, "exact", host.Clock.Now, "closed", null);
+        Assert.Equal(new[] { Near, Far }.Order(), Assert.Single(host.CapacitySource!.TenantBatches).Order());
         Assert.Equal(0, host.Owners.CandidateCalls);
     }
 
@@ -294,9 +305,6 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
         await f.Error(Path, 503);
         f.Owners.Empty = true;
         Assert.Empty((await f.Data(Path)).GetProperty("items").EnumerateArray());
-        await using var disabled = await SearchTestHost.Start(false);
-        await disabled.Error(Path, 503);
-        Assert.Equal(0, disabled.Owners.Calls);
     }
 
     [Fact]

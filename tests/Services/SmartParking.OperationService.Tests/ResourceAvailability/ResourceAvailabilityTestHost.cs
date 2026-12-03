@@ -20,6 +20,9 @@ namespace SmartParking.OperationService.Tests.PrivateDiscovery;
 
 internal sealed class ResourceAvailabilityTestHost : IDiscoveryCapacityBatchReader, IAsyncDisposable
 {
+    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] ids, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct) =>
         throw new NotSupportedException("This fixture exercises discovery reads only.");
     internal const string Route = "/internal/discovery/v1/resource-availability:read";
@@ -66,13 +69,20 @@ internal sealed class ResourceAvailabilityTestHost : IDiscoveryCapacityBatchRead
                     ["Discovery:ResourceAvailability:Enabled"] = enabled?.ToString(),
                     ["Discovery:ResourceAvailability:FacilityPublicKeyPath"] = host.keyPath,
                     ["Discovery:ResourceAvailability:MaxResponseBytes"] = responseLimit?.ToString(),
-                    ["JwtValidation:JwksUri"] = consumer ? "https://unused.invalid/jwks" : null,
+                    ["JwtValidation:JwksUri"] = consumer ? "https://unused.invalid/jwks" : "https://user.invalid/jwks",
+                    ["Services:Parking"] = "https://facility.invalid", ["Services:Payment"] = "https://payment.invalid",
+                    ["Discovery:MaxAgeSeconds"] = "60", ["Discovery:ClockSkewSeconds"] = "5",
+                    ["ReservationAdmission:BrokerUser"] = "fixture", ["ReservationAdmission:BrokerPassword"] = "fixture",
+                    ["ReservationIntegration:OperationsPrivateKeyPem"] = host.rsa.ExportPkcs8PrivateKeyPem(),
                     ["JwtValidation:Issuer"] = "SmartParking.UserService", ["JwtValidation:Audience"] = "SmartParking"
                 });
                 builder.Logging.ClearProviders();
                 builder.WebHost.UseTestServer();
                 builder.Host.ConfigureContainer<IServiceCollection>((_, services) =>
                 {
+                    foreach (var descriptor in services.Where(s => s.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                        && s.ImplementationType?.FullName != "Microsoft.AspNetCore.Hosting.GenericWebHostService").ToArray())
+                        services.Remove(descriptor);
                     services.AddSingleton<IDiscoveryCapacityBatchReader>(host);
                     services.AddSingleton<TimeProvider>(host.Clock);
                     services.PostConfigure<HttpClientFactoryOptions>("SmartParking.Jwks", o => o.HttpMessageHandlerBuilderActions.Add(b =>

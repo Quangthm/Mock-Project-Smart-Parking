@@ -65,35 +65,11 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 Initializer ghi đường dẫn tương đối từ root `.env` tới `.cache/assistant-docker`, tạo JWT/PFX/TLS riêng và bảo toàn bộ cấu hình đã có. Nó không xuất bản corpus: đặt cặp Markdown + `publication.json` đã được Admin duyệt vào thư mục knowledge, sau đó bật Guest release và làm các bước setup bên dưới. Cả chat đăng nhập cũng cần corpus hợp lệ. Máy đã có User signing key trong root `.env` nhưng chưa có Assistant/User TLS dùng `./scripts/initialize-assistant-docker.ps1 -UseExistingSigningKey`: giữ nguyên private key và xuất đúng public key, tạo PFX/keyring/TLS riêng. Nếu key chỉ ở user-secrets, chuyển đúng key sang file private và cấu hình root `.env` trước. Bộ Assistant/TLS đã có phải giữ và cấu hình thủ công; không rotate bằng initializer.
 
 
-#### Tìm bãi qua Docker (Discovery local)
+#### Discovery and reservation
 
-Sau khi User TLS, Assistant JWT/keyring/corpus và DB nền đã được setup, dùng Windows PowerShell 5.1 hoặc PowerShell 7:
+Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
 
-```powershell
-./scripts/initialize-discovery-docker.ps1
-./scripts/run-discovery-docker.ps1
-```
-
-Initializer tạo CA public và ba PFX riêng cho Facility/Operations/Payment trong `.cache`, sinh credential Operations→Payment có hạn 90 ngày, cập nhật các biến Discovery trong `.env`, giữ nguyên JWT/User TLS/keyring cũ. Chạy lại giữ nguyên credential, không tự rotate. Search vẫn tắt cho tới khi runner kiểm được HTTPS và API tìm bãi thật. Bộ thiết lập này chỉ dành cho Docker local, không phải provisioning production. Freshness dev là 60 giây, clock skew 5 giây; không phải cam kết SLA.
-
-Runner build các image mới, kiểm metadata Facility trước khi dừng app và không tự migrate. Nếu báo thiếu schema, backup và duyệt riêng `scripts/database/migrations/20261106_facility_discovery_publication.sql` trước khi áp. Không chạy lại SQL này khi các bảng/trigger đã tồn tại. Không dùng `down -v`/reset volume để xử lý. Nếu có container cũ `parking-service`/`reservation-service`, dùng `-ReplaceLegacyContainers` một lần: chỉ dừng hai app thuộc project `smartpark-app`, không xóa container/DB/volume. Container cũ được giữ để đối chiếu/rollback; trước khi start lại phải dừng service mới chiếm cổng tương ứng.
-
-```powershell
-# Build trước, chưa đổi container hoặc DB
-./scripts/run-discovery-docker.ps1 -BuildOnly
-# Sau khi image và schema phù hợp; dùng switch cuối chỉ khi chuyển container legacy
-./scripts/run-discovery-docker.ps1 -NoBuild -ReplaceLegacyContainers
-# Những lần sau, khi không đổi source
-./scripts/run-discovery-docker.ps1 -NoBuild
-```
-
-`compose.discovery.yml` dùng DNS nội bộ `facility-service`, `operation-service`, `payment-service` trên HTTPS 8443, không mở thêm cổng host. Facility nhận CA User hiện có. Assistant chỉ nhận thêm CA public Discovery, không nhận private PFX hoặc key Payment. Facility và Operations có volume keyring cursor riêng. App runner tự chọn overlay khi `SMARTPARK_DISCOVERY_DOCKER_ENABLED=true`; thay `.env` phải chạy lại runner để recreate, không chỉ Docker Desktop Start.
-
-Catalogue chỉ hiển thị bãi đã được Owner publish qua API đúng quyền; migration không tự công bố bãi. `200` với `items=[]` chứng minh đường đọc chạy và hiện chưa có bãi phù hợp đã publish, không phải bằng chứng card dương. Sau khi owner xác nhận đúng site/tenant, thêm `DiscoveryPricing__SiteTenants__<site-uuid>=<tenant-uuid>` vào file `pricing-bindings.env` trong thư mục `SMARTPARK_DISCOVERY_DOCKER_DIRECTORY` rồi recreate Payment. File này chỉ chấp nhận mapping UUID, không chứa credential. Không tự suy quyền từ tên bãi. Availability dương còn thiếu nguồn production; giữ unknown thay vì bịa chỗ trống.
-
-Chứng chỉ và service key hết hạn sau 90 ngày. Checker báo lỗi thay vì tự tạo bộ mới; gia hạn có kiểm soát và cập nhật cả producer/consumer. Thiết lập lại credential chỉ áp dụng cho môi trường mới hoặc quy trình rotate được duyệt, không xóa keyring hoặc `.env` cũ.
-
-Kiểm offline: `./scripts/test-discovery-docker.ps1`. Kiểm đầu vào máy hiện tại: `./scripts/initialize-discovery-docker.ps1 -CheckOnly`. Hai lệnh này không thay thế nghiệm thu API/Driver thật.
+Run `.\setup.ps1` to prepare the normal database and broker project. Configure broker permissions and durable bindings. For an authorized MVP seed, follow the seed guide to bootstrap the Admin, verify policy history, build the seed dependencies and disconnect other database clients. Use PowerShell 7.6 for `pwsh -NoProfile -File .\scripts\seed-mvp-data.ps1 -Preview` and then `pwsh -NoProfile -File .\scripts\seed-mvp-data.ps1`. Start the application with `.\scripts\run-app-service.ps1 -Service All`.
 
 **Smoke test cách ly cho tester.** Mở Docker Desktop ở chế độ Linux containers và chạy từ thư mục gốc bằng Windows PowerShell 5.1+ hoặc PowerShell 7+:
 
@@ -485,43 +461,38 @@ JWT/JWKS không sửa technical debt đã được [ADR 2026-11-04](docs/02-arch
 
 #### Chuẩn bị và điền `.env`
 
-Thêm thủ công các key còn thiếu từ `.env.example` vào **`.env` ở root repository**. Setup không tự merge key mới vào `.env` đã tồn tại. Không đưa broker credentials vào `FE/.env`, `VITE_*`, Git hoặc log. Giữ các flag `false` và credentials trống nếu chưa thử tính năng.
+Thêm thủ công các key còn thiếu từ `.env.example` vào **`.env` ở root repository**. Setup không tự merge key mới vào `.env` đã tồn tại. Không đưa broker credentials vào `FE/.env`, `VITE_*`, Git hoặc log. Cấu hình đủ ba tài khoản broker trước khi khởi động ứng dụng.
 
 Khi workflow sẵn sàng và user bắt đầu đợt kiểm chứng, thực hiện fresh build/focused tests và kiểm tra schema theo deployment checklist. Schema User/Operations phải có các bảng decision, admission, terms, confirmation checkpoint và outbox đúng phiên bản. `CREATE IF NOT EXISTS` không nâng cấp bảng cũ; thay đổi `.env` không sửa schema. Không dùng các bước dưới đây để reset/upgrade volume đang có dữ liệu. Policy defaults có seed riêng trong checklist; arrival late tolerance cần lựa chọn rõ ràng của site.
 
 | Key | Ý nghĩa | Giá trị khi thử local |
 |---|---|---|
-| `SMARTPARK_RESERVATION_ADMISSION_ENABLED` | Bật admission ở Operations và consumer Account-current ở UserService. | `true` |
-| `SMARTPARK_OPERATION_AUDIT_ENABLED` | Capture Gate audit event cùng transaction vào Operations outbox. | `false` nếu chỉ thử admission; xem phần Gate audit trước khi bật. |
-| `SMARTPARK_RESERVATION_USER_BROKER_USER` | Username RabbitMQ cho UserService khi bật admission. | Username broker đã provision. |
+| `SMARTPARK_RESERVATION_USER_BROKER_USER` | Username RabbitMQ cho UserService. | Username broker đã provision. |
 | `SMARTPARK_RESERVATION_USER_BROKER_PASSWORD` | Password của broker account trên. | Password tương ứng. |
-| `SMARTPARK_RESERVATION_OPERATION_BROKER_USER` | Username RabbitMQ cho Operations khi bật admission hoặc audit. | Username broker đã provision. |
+| `SMARTPARK_RESERVATION_OPERATION_BROKER_USER` | Username RabbitMQ cho Operations. | Username broker đã provision. |
 | `SMARTPARK_RESERVATION_OPERATION_BROKER_PASSWORD` | Password của broker account trên. | Password tương ứng. |
 | `SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS` | Cho phép Operations tải public verification keys qua HTTP; vẫn kiểm tra chữ ký, issuer, audience và lifetime JWT. | `true` với HTTP local/protected Compose; `false` với HTTPS production. |
-| `Messaging__OutboxDeliveryEnabled` | Cho phép relay message đã lưu trong outbox của UserService và Operations. | `true` sau khi topology sẵn sàng. `false` giữ message chờ, admission có thể timeout. |
 
-**Personal development cô lập:** có thể dùng lại giá trị thực của `SMARTPARK_RABBITMQ_USER` và `SMARTPARK_RABBITMQ_PASSWORD` cho cả hai cặp credentials mới, nếu account đó có quyền trên vhost/queues tương ứng. Đây là tài khoản RabbitMQ, không phải tài khoản Driver. Các biến chỉ chọn credentials để kết nối, **không tạo broker user**; setup không tự provision hai service account này.
+**Personal development cô lập:** có thể dùng lại giá trị thực của `SMARTPARK_RABBITMQ_USER` và `SMARTPARK_RABBITMQ_PASSWORD` cho các service, nếu account đó có quyền trên vhost/queues tương ứng. Đây là tài khoản RabbitMQ, không phải tài khoản Driver. Các biến chỉ chọn credentials để kết nối, **không tạo broker user**; setup không tự provision các service account này.
 
-Ví dụ cho admission-only trên máy cá nhân; thay toàn bộ placeholder trước khi chạy. Nếu key đã tồn tại, sửa dòng đó, không thêm dòng trùng:
+Ví dụ cho reservation trên máy cá nhân; thay toàn bộ placeholder trước khi chạy. Nếu key đã tồn tại, sửa dòng đó, không thêm dòng trùng:
 
 ```dotenv
-SMARTPARK_RESERVATION_ADMISSION_ENABLED=true
-SMARTPARK_OPERATION_AUDIT_ENABLED=false
 SMARTPARK_RESERVATION_USER_BROKER_USER=<existing-broker-username>
 SMARTPARK_RESERVATION_USER_BROKER_PASSWORD=<existing-broker-password>
 SMARTPARK_RESERVATION_OPERATION_BROKER_USER=<existing-broker-username>
 SMARTPARK_RESERVATION_OPERATION_BROKER_PASSWORD=<existing-broker-password>
+SMARTPARK_RESERVATION_FACILITY_BROKER_USER=<existing-facility-broker-username>
+SMARTPARK_RESERVATION_FACILITY_BROKER_PASSWORD=<existing-facility-broker-password>
 SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS=true
-Messaging__OutboxDeliveryEnabled=true
 ```
 
 Điền **giá trị thực**, không viết `${SMARTPARK_RABBITMQ_PASSWORD}` hay tham chiếu biến khác: `scripts/load-env.ps1` không expand chúng. Broker host/port/vhost vẫn dùng cấu hình `SMARTPARK_RABBITMQ_*` hiện có. JWKS local mặc định là `http://localhost:5035/.well-known/jwks.json` trên host và `http://user-service:8080/.well-known/jwks.json` trong Compose; chỉ UserService giữ signing private key như mục 5.5.
 
-**Môi trường dùng chung/deployment:** dùng credentials riêng và permissions giới hạn theo service như deployment checklist. Dùng chung một account local không chứng minh service isolation. Khi admission bật, credentials mới của UserService áp dụng cho **toàn bộ bus hiện có**, nên cần giữ quyền cho profile/access messaging, không chỉ reservation. `Messaging__OutboxDeliveryEnabled` cũng bật relay cho các event UserService đang chờ; kiểm tra topology profile audit hiện có trước khi bật.
 
 #### Topology và Gate audit
 
-Kiểm tra topology sẵn sàng trước khi gửi request và bật relay:
+Kiểm tra topology trước khi chạy các service:
 
 | Destination | Vai trò |
 |---|---|
@@ -534,7 +505,6 @@ MassTransit khai báo receive endpoints khi service kết nối với đủ quy�
 
 Audit owner phải tạo/bind queue **trước khi publish/relay Gate audit**, dù consumer chưa chạy. Exchange durable không giữ event cho queue được tạo sau. Script `scripts/messaging/provision-profile-audit-topology.ps1` hiện chỉ provision **profile audit**, không tạo Gate audit queue này.
 
-Sau khi topology Gate audit sẵn sàng, đặt `SMARTPARK_OPERATION_AUDIT_ENABLED=true`, điền Operations broker credentials và restart/recreate Operations. Audit có thể bật độc lập với admission. Khi audit tắt, Gate writes có thay đổi trạng thái trả `503 / AUDIT_PUBLISHING_UNAVAILABLE`; reads và completed replay không tạo hiệu ứng vẫn có thể dùng. Broker outage sau startup giữ event đã capture trong outbox để gửi lại; audit service khác sở hữu consumption/deduplication/retention. Outbox không thay thế audit log lâu dài.
 
 #### Áp dụng cấu hình và kiểm tra
 
@@ -550,7 +520,7 @@ Chọn cách chạy đang sử dụng; không cần reset database chỉ để �
 - **Visual Studio / direct `dotnet run`:** chạy `.\setup.ps1 -SkipDatabase -SkipRestore` để sync user-secrets, rồi restart hai service. Plain `dotnet run` không tự đọc root `.env`.
 - **Docker:** nếu image đã build từ source hiện tại, chạy `.\scripts\run-app-service.ps1 -Service User -NoBuild` và `.\scripts\run-app-service.ps1 -Service Operation -NoBuild` để recreate với env mới. Bỏ `-NoBuild` khi source/image chưa cập nhật. Docker Desktop Start / `docker start` không cập nhật env của container cũ.
 
-Với Driver JWT hợp lệ, request body hợp lệ và `Idempotency-Key` mới, `POST /api/reservation-requests` dự kiến trả `202` sau khi lưu receipt/outbox; dùng cùng Account để `GET` Location trả về. Timely Allowed kết thúc tại gate finalization nói trên, không tạo booking/payment. Admission tắt trả `503 / RESERVATION_ADMISSION_DISABLED`; broker credentials trống khi bắt buộc gây lỗi startup; queue/quyền/relay thiếu có thể khiến authorization timeout. Kiểm tra schema, broker connection và public JWKS nếu chưa đạt bước này; không chia sẻ credentials/JWT trong báo cáo lỗi.
+Với Driver JWT hợp lệ, request body hợp lệ và `Idempotency-Key` mới, `POST /api/reservation-requests` dự kiến trả `202` sau khi lưu receipt/outbox; dùng cùng Account để `GET` Location trả về. Timely Allowed kết thúc tại gate finalization nói trên, không tạo booking/payment. Thiếu broker credentials sẽ gây lỗi startup; queue/quyền/relay thiếu có thể khiến authorization timeout. Kiểm tra schema, broker connection và public JWKS nếu chưa đạt bước này; không chia sẻ credentials/JWT trong báo cáo lỗi.
 
 **Trạng thái kiểm chứng:** hướng dẫn dựa trên wiring hiện tại; build và PostgreSQL/RabbitMQ/runtime của slice vẫn **UNVERIFIED**. Chạy và ghi kết quả theo [deployment checklist](docs/04-testing/reports/SPARK-273-deployment-checklist.md); không coi service healthy hoặc response `202` là booking confirmed.
 
@@ -588,7 +558,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Private key generation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Public key export failed.' }
 ```
 
-If you already have the matching PEM pair, reuse it. For the host runner with pasted PEM text, set `SMARTPARK_RESERVATION_FACILITY_ENABLED=true` and, for local HTTP, `SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP=true` in the private root `.env`. Leave both Facility integration key-path settings blank. Clear any stale `ReservationIntegration:OperationsPrivateKeyPath` or `ReservationIntegration:OperationsPublicKeyPath` in the corresponding Development user-secrets, because a configured path takes precedence. Keep multiline PEM text out of `.env`; the PowerShell loader reads one line at a time.
+If you already have the matching PEM pair, reuse it. For the host runner with pasted PEM text, set, for local HTTP, `SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP=true` in the private root `.env`. Leave both Facility integration key-path settings blank. Clear any stale `ReservationIntegration:OperationsPrivateKeyPath` or `ReservationIntegration:OperationsPublicKeyPath` in the corresponding Development user-secrets, because a configured path takes precedence. Keep multiline PEM text out of `.env`; the PowerShell loader reads one line at a time.
 
 Copy the full private PEM, including its BEGIN and END lines, and use a dedicated Operations terminal:
 
@@ -611,7 +581,6 @@ For Docker with pasted PEM text, use the same copy-and-start sequence with `SMAR
 For host development using file paths, fill these values in your private root `.env`:
 
 ```dotenv
-SMARTPARK_RESERVATION_FACILITY_ENABLED=true
 SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP=true
 SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH=C:/Users/YOUR_USER/AppData/Local/SmartPark/reservation-service-keys/operations-private.pem
 SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH=C:/Users/YOUR_USER/AppData/Local/SmartPark/reservation-service-keys/operations-public.pem
@@ -639,7 +608,7 @@ Accepted JWT: RS256, issuer/sub/sender `SmartParking.OperationService`, audience
 
 Prepare the Facility/Operations schemas, reservation policy seed and per-site late-tolerance choice. Site/category commercial quota setup is optional for named CAR slots. Follow the [local Operations schema adoption](docs/02-architecture/database/microservices/03-parking-operations-service-db-docs.md#local-adoption-of-the-reservation-quota-schema) for existing Operations databases. Reconcile legacy cancellation history before sales.
 
-For durable hold/availability/Facility-applied events, configure the existing Operations bus and outbox, bind consumer queues, then enable `Messaging__OutboxDeliveryEnabled`. Facility's committed structure outcome is already durably replayed to Operations; Operations emits the applied fact in its own outbox transaction. This does not require a second Facility bus. Unconfigured messaging prevents successful structure completion; pending synchronization must recover after configuration is restored.
+For durable hold/availability/Facility-applied events, configure the existing Operations bus and outbox, bind consumer queues, then start the application services. Facility's committed structure outcome is already durably replayed to Operations; Operations emits the applied fact in its own outbox transaction. This does not require a second Facility bus. Unconfigured messaging prevents successful structure completion; pending synchronization must recover after configuration is restored.
 
 See the [event/SignalR and deployment handoff](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/6b98692b29edc421a7b282823e347fb3fa79b975/docs/05-project-management/handoffs/2026-11-10-reservation-events-and-facility-integration.md). See the [current reservation owner handoff](<docs/05-project-management/handoffs/SPARK-273 — Reservation/2026-11-18-SPARK-273-reservation-owner-handoffs.md>) for reviewed admission, recovery and release gates.
 

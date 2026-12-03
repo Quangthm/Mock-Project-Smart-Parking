@@ -42,11 +42,11 @@ public sealed class IdentityMessagingTests
         {
             builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?>
             {
-                ["Messaging:Enabled"]="true", ["Messaging:OutboxDeliveryEnabled"]="true",
+                ["Messaging:Enabled"]="true",
                 ["SMARTPARK_RABBITMQ_HOST"]="127.0.0.1",["SMARTPARK_RABBITMQ_PORT"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBIT_TEST_PORT"),
                 ["SMARTPARK_RABBITMQ_VHOST"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_VHOST") ?? "smartpark",
-                ["SMARTPARK_RABBITMQ_USER"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_USER") ?? "smartpark",
-                ["SMARTPARK_RABBITMQ_PASSWORD"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_PASSWORD")
+                ["ReservationAdmission:BrokerUser"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_USER") ?? "smartpark",
+                ["ReservationAdmission:BrokerPassword"]=Environment.GetEnvironmentVariable("SMARTPARK_RABBITMQ_PASSWORD")
                     ?? throw new InvalidOperationException("Configure the isolated broker password privately.")
             });
         });

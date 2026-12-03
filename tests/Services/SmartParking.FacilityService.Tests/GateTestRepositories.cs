@@ -18,6 +18,9 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     IOperationsAuditPublisher, IOperatorIdentityClient, IOperationsConcurrency, OperationsUnitOfWork, OperationsUnitOfWorkTransaction,
     IDiscoveryOwners, IDiscoveryCapacityBatchReader, IOccupancyOutboxStore
 {
+    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] ids, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public Guid Site { get; } = Guid.NewGuid();
     public Guid Tenant { get; } = Guid.NewGuid();
     public List<string> Calls { get; } = [];
@@ -104,7 +107,7 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
         string category, DateTimeOffset? at, ReservationInterval? stay, CancellationToken ct) => throw new NotSupportedException();
     public Task<CandidateBatch> Candidates(DiscoverySite[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
     public Task<FacilityPage> Sites(SearchFilter filter, string? cursor, CancellationToken ct) => throw new NotSupportedException();
-    public Task<PriceBatch> Prices(Guid[] ids, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
+    public Task<PriceBatch> Prices(PricingSiteScope[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
 
     public Task LockAccountAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> HasUnclassifiedCancellationAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();

@@ -1,5 +1,7 @@
 # AIChatbot — Nhật ký phát triển và bàn giao
 
+**3 December 2026 · SPARK-272 configuration cutover.** Assistant reads require a trusted HTTPS Operations origin. The Discovery overlay provisioning steps below are superseded.
+
 Cập nhật tổ chức tài liệu ngày **17/11/2026**. Đây là file duy nhất ghi quá trình triển khai AIChatbot. Hướng dẫn tester và hợp đồng API tiếp tục có tài liệu chuyên biệt.
 
 ## Cách đọc và cập nhật

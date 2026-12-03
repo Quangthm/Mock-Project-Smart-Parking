@@ -78,7 +78,7 @@ internal sealed class UserServiceDatabaseFixture : IAsyncDisposable
             {
                 ["ConnectionStrings:User"] = ConnectionString,
                 ["Messaging:Enabled"] = "false",
-                ["Messaging:OutboxDeliveryEnabled"] = "false",
+                ["ReservationAdmission:BrokerUser"] = "test-user", ["ReservationAdmission:BrokerPassword"] = "isolated-test",
                 ["Services:Parking"] = "http://parking.test/",
                 ["SMARTPARK_RABBITMQ_HOST"] = "127.0.0.1",
                 ["SMARTPARK_RABBITMQ_PORT"] = "5672",
@@ -98,9 +98,11 @@ internal sealed class UserServiceDatabaseFixture : IAsyncDisposable
         {
             // Preserve production outbox capture, but database-only HTTP tests must
             // never start the broker connection. Delivery tests explicitly opt in.
-            if (!builder.Configuration.GetValue<bool>("Messaging:Enabled") &&
-                !builder.Configuration.GetValue<bool>("Messaging:OutboxDeliveryEnabled"))
+            if (!builder.Configuration.GetValue<bool>("Messaging:Enabled"))
+            {
                 builder.Services.RemoveMassTransitHostedService();
+                ProfileOutboxTests.DisableTestDelivery(builder.Services);
+            }
             // Delivery scheduling is exercised directly in DriverWorkflowTests.
             // Remove the timer before startup so it cannot race test OTP extraction.
             foreach (var registration in builder.Services.Where(service =>

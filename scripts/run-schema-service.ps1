@@ -166,10 +166,6 @@ if ($Service -eq 'User') {
 
 # Task-scoped reservation admission configuration; credentials remain service-specific.
 if ($Service -in @('User', 'Parking', 'Reservation')) {
-    $env:ReservationAdmission__SagaConsumersEnabled = if ($env:SMARTPARK_RESERVATION_SAGA_ENABLED) { $env:SMARTPARK_RESERVATION_SAGA_ENABLED } else { 'false' }
-    if ($Service -ne 'Parking') {
-        $env:ReservationAdmission__Enabled = if ($env:SMARTPARK_RESERVATION_ADMISSION_ENABLED) { $env:SMARTPARK_RESERVATION_ADMISSION_ENABLED } else { 'false' }
-    }
     $brokerPrefix = @{
         User = 'SMARTPARK_RESERVATION_USER'
         Parking = 'SMARTPARK_RESERVATION_FACILITY'
@@ -184,20 +180,15 @@ if ($Service -in @('User', 'Parking', 'Reservation')) {
         $env:SMARTPARK_RABBITMQ_HOST = '127.0.0.1'
         $env:JwtValidation__AllowInsecureTransport = if ($env:SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS) { $env:SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS } else { 'false' }
         $env:Cors__AllowedOrigins = $env:SMARTPARK_OPERATION_CORS_ORIGINS
-        $env:Messaging__AuditEnabled = if ($env:SMARTPARK_OPERATION_AUDIT_ENABLED) { $env:SMARTPARK_OPERATION_AUDIT_ENABLED } else { 'false' }
-        if (!$env:Messaging__OutboxDeliveryEnabled) { $env:Messaging__OutboxDeliveryEnabled = 'false' }
     }
 }
 
 if ($Service -in @('Parking', 'Payment', 'Reservation')) {
-    $env:ReservationIntegration__Enabled = if ($env:SMARTPARK_RESERVATION_FACILITY_ENABLED) { $env:SMARTPARK_RESERVATION_FACILITY_ENABLED } else { 'false' }
-    if ($Service -in @('Payment', 'Reservation')) {
-        $env:ReservationIntegration__ReviewedSettlementEnabled = if ($env:SMARTPARK_RESERVATION_REVIEWED_SETTLEMENT_ENABLED) { $env:SMARTPARK_RESERVATION_REVIEWED_SETTLEMENT_ENABLED } else { 'false' }
-    }
     if ($Service -eq 'Reservation') {
         $env:ReservationIntegration__AllowHttp = if ($env:SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP) { $env:SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP } else { 'false' }
         $env:ReservationIntegration__OperationsPrivateKeyPath = if ($env:SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH) { $env:SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH } else { '' }
     } else {
+        $env:ReservationIntegration__AllowHttp = $env:SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP
         $env:ReservationIntegration__OperationsPublicKeyPath = if ($env:SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH) { $env:SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH } else { '' }
     }
 }
@@ -253,7 +244,6 @@ if ($Service -eq 'User') {
     $env:SMARTPARK_RABBITMQ_PASSWORD = $env:SMARTPARK_RABBITMQ_PASSWORD
     $env:SMARTPARK_RABBITMQ_VHOST = $env:SMARTPARK_RABBITMQ_VHOST
     $env:Cors__AllowedOrigins = $env:SMARTPARK_USER_CORS_ORIGINS
-    if (!$env:Messaging__OutboxDeliveryEnabled) { $env:Messaging__OutboxDeliveryEnabled = 'false' }
 }
 if ($Service -eq 'User') {
     if ($env:SMARTPARK_OWNER_PASSWORD) {
@@ -274,6 +264,12 @@ if ($Service -eq 'User') {
 
 # Optional .env settings override saved user-secrets only for this runner process.
 if ($Service -eq 'Payment') {
+    $env:RabbitMQ__Host = '127.0.0.1'
+    $env:RabbitMQ__Port = $env:SMARTPARK_RABBITMQ_PORT
+    $env:RabbitMQ__VirtualHost = $env:SMARTPARK_RABBITMQ_VHOST
+    $env:RabbitMQ__Username = $env:SMARTPARK_RABBITMQ_USER
+    $env:RabbitMQ__Password = $env:SMARTPARK_RABBITMQ_PASSWORD
+    $env:JwtValidation__AllowInsecureTransport = $env:SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS
     # PaymentService resolves the reservation API through Services:ReservationService:BaseUrl.
     $reservationUrl = $env:SMARTPARK_SERVICE_RESERVATION_URL
     if ([string]::IsNullOrWhiteSpace($reservationUrl)) { $reservationUrl = 'http://localhost:5055/' }

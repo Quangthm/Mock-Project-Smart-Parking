@@ -27,14 +27,6 @@ foreach ($override in $reservationKeyMounts.Files) { $composeArgs += @('-f', $ov
 foreach ($name in $reservationKeyMounts.Environment.Keys) {
     $userTlsEnvironment[$name] = $reservationKeyMounts.Environment[$name]
 }
-if ($Service -in @('Facility','Operation','Payment','All')) {
-    . (Join-Path $PSScriptRoot 'discovery-docker.ps1')
-    $discoveryEnvironment = Get-DiscoveryDockerEnvironment $settings $root
-    if ($discoveryEnvironment.Count -gt 0) {
-        $composeArgs += @('-f', (Join-Path $root 'compose.discovery.yml'))
-        foreach ($name in $discoveryEnvironment.Keys) { $userTlsEnvironment[$name] = $discoveryEnvironment[$name] }
-    }
-}
 $userTlsEnabled = ''
 if ($Service -in @('User', 'All')) { $userTlsEnabled = [string]$settings['SMARTPARK_USER_DOCKER_TLS_ENABLED'] }
 if ($userTlsEnabled -cnotin @('', 'false', 'true')) {

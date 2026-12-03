@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartParking.PaymentService.API.Common;
+using SmartParking.PaymentService.Application;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.DTOs.PassPlans;
 using SmartParking.PaymentService.Application.DTOs.Tariffs;
@@ -46,6 +47,23 @@ public sealed class LotTariffsTests
                 new TariffTimeBlockDto("DAY_SHIFT", "06:00", "18:00", dayRate),
                 new TariffTimeBlockDto("NIGHT_SHIFT", "18:00", "06:00", nightRate)
             ]);
+
+    [Fact]
+    public async Task DiscoveryReadsTheRevisionWrittenByTheOwnerWorkflow()
+    {
+        await using var db = CreateDbContext();
+        var clock = new MutableClock(DateTimeOffset.Parse("2026-12-02T04:00:00Z"));
+        var owner = new UpsertSiteTariffCommandHandler(new StubOwnerSiteAccessPort(OwnerUserId, TenantId, SiteId),
+            new SiteTariffRepository(db), clock);
+        var reader = new DiscoveryPriceHandler(new DiscoveryPriceSource(db), clock, new ParkingPricingCalculator());
+        var query = new DiscoveryPriceQuery([new(SiteId, TenantId)], "CAR", clock.GetUtcNow());
+        Assert.Equal("not_configured", Assert.Single((await reader.Handle(query, default)).Items).Reason);
+        await owner.Handle(new(SiteId, "CAR", BuildTwoBlockRequest(20_000, 30_000)), default);
+        var hourly = await reader.Handle(query, default);
+        var interval = await reader.Handle(query with { StartAt = query.At, EndAt = query.At.AddMinutes(30) }, default);
+        Assert.Equal(20_000, Assert.Single(hourly.Items).Price!.AmountVnd);
+        Assert.Equal(10_000, Assert.Single(interval.Items).Price!.AmountVnd);
+    }
 
     [Fact]
     public async Task Upsert_ImmediateAndUpdate_PersistsImmutableRevisions_AndAppliesToCalculatorImmediately()

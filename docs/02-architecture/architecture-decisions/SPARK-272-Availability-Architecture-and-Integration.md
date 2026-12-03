@@ -1,5 +1,7 @@
 # SPARK-272 availability architecture and integration
 
+**3 December 2026 · SPARK-272 configuration cutover.** Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. CAR search uses fresh Facility candidate evidence. For other sites Operations reads active local structure state. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`.
+
 ## 1. Purpose, scope and status
 
 Operations answers three different questions about a named CAR site: which ordinary bays are generally available, how many additional ordinary walk-ins the lot can accommodate, and how many bays support an entire requested stay. A site may have four free bays and capacity for only two additional walk-ins. An authorized floor view may show none of those four bays.

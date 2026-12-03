@@ -13,7 +13,7 @@ Use the [MVP Seed Dataset & Demo Guide](../SmartParking-MVP-Seed-Demo-Guide.md) 
 Use the example environment with the existing collection. Requests 01–32 retain the original regression coverage. The MVP folders add requests 33–49. Run individually and record status, trace ID, observation time, fixture T, Account role and site. Redact bearer tokens, passwords and private service evidence.
 
 1. Confirm the isolated Compose project and volumes with `docker compose --project-name <project> -f compose.schema-integration.yml ps`. Confirm the existing schemas, active Platform Admin, restored UserService BCrypt dependency, and compatible installed policy history. The schedule needs about 51h20m of compatible history. Ask the environment owner to resolve any gap using approved Strategy A. Keep APIs, host clients and writers disconnected while seeding. Check [local setup](../../../LOCAL-SETUP.md) and the [reservation workflow prerequisites](SPARK-273-manual-test-guide.md#1-prepare-the-local-stack).
-2. Use PowerShell 7.6 or newer (Core) running on .NET 10 or later, with built net10.0 Payment and Operations Domain/Application assemblies from the current checkout. Preview does not access PostgreSQL. It generates the manifest, runs the offline ledger and evaluator checks, and prints identities, timestamps and discovery bindings. The preview window is assumed. First persistence, installed schema constraints, replay, reset, and runtime behavior still require authorized rehearsal.
+2. Use PowerShell 7.6 or newer (Core) running on .NET 10 or later, with built net10.0 Payment and Operations Domain/Application assemblies from the current checkout. Preview does not access PostgreSQL. It generates the manifest, runs the offline ledger and evaluator checks, and prints identities, timestamps. The preview window is assumed. First persistence, installed schema constraints, replay, reset, and runtime behavior still require authorized rehearsal.
 3. After seed verification, configure the discovery dependencies below, then start the approved local APIs. Use **33** at `/health` for User, Facility, Operations and Payment. Their example ports are 5035, 5045, 5055 and 5065. Verify actual URLs. A health response establishes process reachability. Then sign in, verify role scope, and use **36** to confirm all five publication grants. Test Payment and Operations reads only after this preflight.
 
 ```powershell
@@ -50,17 +50,7 @@ After completed authentication, copy `data.accessToken` into the appropriate pri
 
 All five sites have deterministic development catalogue grants. MVP-01 and MVP-04 have seeded initial-site onboarding evidence. MVP-02, MVP-03 and MVP-05 use the approved synthetic additional-site exception. Production publication requires the normal Facility authority flow. Publication is separate from structural readiness and commercial configuration. An edited public profile can invalidate a grant. Use the matching built-in model in the Owner's rehearsal browser and retain the current public profile. Verify the floor/bay overlays and catalogue membership afterward.
 
-Configure the **Payment API** with these key/value pairs. For a .NET environment variable replace `:` with `__`, giving `DiscoveryPricing__SiteTenants__<site-id>`. Use your local Payment process environment or its existing development configuration provider. Restart a host process or recreate the API container after setting values. The PostgreSQL container does not consume them.
-
-| Site | Payment configuration key | Tenant UUID |
-| --- | --- | --- |
-| MVP-01 | `DiscoveryPricing:SiteTenants:382476ad-8670-5fd0-9f8a-0c56327886a3` | `382476ad-8670-5fd0-9f8a-0c56327886a3` |
-| MVP-02 | `DiscoveryPricing:SiteTenants:fa46a0d8-acdf-51ae-a828-912566f02ca6` | `382476ad-8670-5fd0-9f8a-0c56327886a3` |
-| MVP-03 | `DiscoveryPricing:SiteTenants:946dac07-2749-5149-a24a-36cb71ce8f38` | `382476ad-8670-5fd0-9f8a-0c56327886a3` |
-| MVP-04 | `DiscoveryPricing:SiteTenants:0d8ba3b2-b297-5ee8-b26e-ea4f31636aa8` | `0d8ba3b2-b297-5ee8-b26e-ea4f31636aa8` |
-| MVP-05 | `DiscoveryPricing:SiteTenants:8ed1e2ae-92c9-5efa-8232-c00a3389176c` | `0d8ba3b2-b297-5ee8-b26e-ea4f31636aa8` |
-
-Operations needs its enabled discovery configuration, HTTPS Facility and Payment origins, the existing Facility service JWT scopes for catalogue, slot candidates and site location, and `Discovery:PaymentServiceKey` matching an unexpired Payment `DiscoveryPricing:Operations` credential slot. Use the environment's matching signing and verifier material. For an authenticated internal Payment caller, a missing binding returns 403 `SERVICE_SCOPE_DENIED`; a bound site lacking a price returns `not_configured`. The public endpoint can present upstream authorization failure as a dependency error. SQL rows alone do not establish these dependencies or transport. Explicit binding per site remains a production scalability limitation. [API contract](../../03-design/api/SPARK-272-parking-search.md)
+Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. CAR search uses fresh Facility candidate evidence. For other sites Operations reads active local structure state. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`.
 
 ## Prepared geography
 

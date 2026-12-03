@@ -17,7 +17,7 @@ public sealed class PassLatePaymentReconcilerClient(HttpClient client, IConfigur
 
     public async Task RequestRefundAsync(PassLatePayment payment, CancellationToken ct)
     {
-        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled") || client.BaseAddress is null ||
+        if (client.BaseAddress is null ||
             client.BaseAddress.Scheme != Uri.UriSchemeHttps && !configuration.GetValue<bool>("ReservationIntegration:AllowHttp"))
             throw Unavailable();
         using var message = new HttpRequestMessage(HttpMethod.Post, "/internal/monthly-pass-reconciliations")
