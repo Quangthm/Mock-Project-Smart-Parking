@@ -92,6 +92,10 @@ public sealed class ParkingSearchProtectionTests(ITestOutputHelper output)
         await using var seed = db.Database.GetDbConnection().CreateCommand();
         seed.CommandText = await File.ReadAllTextAsync(System.IO.Path.Combine(root!.FullName, "scripts/database/seeds/03b-reservation-policy-defaults.sql"));
         await seed.ExecuteNonQueryAsync();
+        // Closed and stale candidates need active Operations attribution for pricing.
+        db.StructureSiteStates.AddRange(
+            new StructureSiteStateRow { SiteId = site, TenantId = tenant, Active = true },
+            new StructureSiteStateRow { SiteId = ParkingSearchHttpTests.Near, TenantId = tenant, Active = true });
         db.AddRange(local, booking);
         await db.SaveChangesAsync();
 
@@ -113,16 +117,14 @@ public sealed class ParkingSearchProtectionTests(ITestOutputHelper output)
         Assert.Equal(56, await Count(now.AddHours(2), booking.ExpectedStartTime.AddMinutes(1)));
         var visit = new ParkingSessionRow { Id = Guid.NewGuid(), TenantId = tenant, SiteId = site,
             VehicleType = "CAR", SessionStatus = "ACTIVE", EntryTime = now, CurrentSlotId = slot, LocationScannedAt = now };
-        // Facility still reports AVAILABLE when the Operations entry commits.
+        // Facility still certifies structural eligibility when the Operations entry commits.
         db.Add(visit);
         await db.SaveChangesAsync();
         Assert.Equal(55, await Count());
-        host.Owners.OccupiedSlot = slot;
         visit.RecordDeparture(DateTimeOffset.UtcNow, null);
         await db.SaveChangesAsync();
-        // The replica still reports OCCUPIED after verified departure.
+        // Operations releases the occupation after verified departure.
         Assert.Equal(56, await Count());
-        host.Owners.OccupiedSlot = null;
         booking.AcceptedOperationalPolicySnapshot = null;
         await db.SaveChangesAsync();
         // Only this reservation's named bay can be protected. The visit has departed,
@@ -137,6 +139,7 @@ public sealed class ParkingSearchProtectionTests(ITestOutputHelper output)
         foreach (var (mode, expected) in new[] { ("partial", "unknown"), ("stale", "stale") })
         {
             await using var gated = await SearchTestHost.Start(capacityMode: mode, operationsConnection: connection);
+            gated.Owners.ProtectionTenant = tenant;
             var items = (await gated.Data(Path)).GetProperty("items");
             var far = items.EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == site);
             SearchTestHost.AssertAvailability(far, "current", null, null, "unknown", null, expected, null);
