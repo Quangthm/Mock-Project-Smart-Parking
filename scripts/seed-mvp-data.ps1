@@ -916,12 +916,22 @@ AND (SELECT count(*)=6 FROM information_schema.columns WHERE table_schema='publi
 '@ }
         default { 'true' }
     }
-    Invoke-Database $Service @"
+    $state = Invoke-Database $Service @"
 SELECT CASE WHEN NOT EXISTS (SELECT FROM pg_tables WHERE schemaname='public') THEN 'empty'
     WHEN NOT ($specific) THEN 'unsupported columns or constraints'
     ELSE coalesce((SELECT string_agg(marker,',' ORDER BY marker) FROM unnest(ARRAY[$quoted]) marker
         WHERE to_regclass('public.'||marker) IS NULL),'ready') END;
 "@
+    if ($Service -eq 'user-db' -and $state -ne 'empty') {
+        $path = Join-Path $PSScriptRoot 'database/test/verify-user-access-schema.sql'
+        $verifier = Get-Content -Raw -LiteralPath $path
+        try {
+            Invoke-Database $Service $verifier @('-v','VERBOSITY=default') | Out-Null
+        } catch {
+            throw "User schema verifier failed for $IsolatedProject/$Service. Review the verifier details. For an otherwise aligned pre-SPARK-237 User database, back up and review scripts/database/migrations/20261129_user_admin_access_and_drop_permissions.sql for manual application; rerun $path. $($_.Exception.Message)"
+        }
+    }
+    $state
 }
 
 function Initialize-SeedSchemas {

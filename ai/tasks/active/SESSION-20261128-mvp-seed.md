@@ -2,6 +2,16 @@
 
 **3 December 2026 · SPARK-272 configuration cutover.** The normal application runner consumes the existing seed. The pricing-binding export procedure below is historical.
 
+## 3 December 2026 · SEED-A08 execution readiness
+
+Local HEAD, upstream and the published branch matched `fb322e82d0ebcbc84c9cb6276d255d682a3bab4e` on `feature/SPARK-272-operations-local-parking-simulation`. The develop parent was `47f32f381a2f7fa8616e5715695b412b52e802d7`. The index and worktree started clean.
+
+- SEED-F14 removes granular values from the User account and Operator grant fixture payloads. New Owner reviews use an active User with an active `ADMIN` or `PLATFORM_ADMIN` Account and no applicable lock, administrative disablement or deletion. Replay preserves the reviewer and approval requester independently. Operator ownership, assignment and creator evidence and Driver admission rows keep their existing representations.
+- SEED-F15 runs the existing read-only User Access schema verifier on the pinned User container before accepting a populated schema or starting prerequisites. The migration remains a separate, manually reviewed operator step. Aligned pre-media and empty canonical paths retain their existing behavior.
+- PowerShell syntax, diff whitespace, the simulated pinned preflight branches and fixed-time offline Preview passed. A same-process comparison with HEAD at `T=2026-12-03T02:00:00Z` matched identities, reservation and admission fingerprints, quotes, accepted snapshots, orders, transactions and invoices. A temporary in-memory PostgreSQL harness ran the canonical User schema/verifier and generated User SQL, adapting the database/role names to the harness. It rejected obsolete permission columns, a missing SPARK-237 column and all tested reviewer restrictions. Check, apply, verify and replay preserved 18 fixture accounts, 16 vehicles, 10 grants, 131 access decisions and both Owner reviews, including distinct stored requester and reviewer IDs.
+- Previous evidence remains at its recorded scope: 28 Platform Policy tests, one Payment tariff test, policy resolution and pinned routing, 80 AV-24 cases plus two timeout/cancellation cases, and 108 controlled discovery retirement cases. These cases were not rerun for SEED-A08.
+- `desktop-linux` reported all eight `smartpark-schema` containers stopped. Current database schema, reviewer, anchors and policy state could not be reread. The prior observation was a pre-SPARK-237 User schema, no MVP anchors or platform revisions, and the DEMO-HQ 15-minute hold conflict. The local PowerShell, .NET, four ledger assemblies and restored BCrypt dependency were available. No installed data, infrastructure or credentials changed. The Lead must verify the resumed target, perform any required backed-up manual migration and policy recovery, then run and verify the seed before manual publication.
+
 ## 3 December 2026 · Platform Policy reconciliation
 
 The Technical Lead approved SEED-A01–A06 and F06–F09 for the six-file package. Implementation baseline is `c1f141404a0791963f33ffb6814104c0c5e6c96a`, first parent `54cb4c3e89112d3f4ade3d36d35c28bc4fb461b9`, develop parent `a260544ba1e4e5a8dc977106912cde3984fd0326`. The worktree already contained independent configuration cutover changes, including the guide, session and seed output. Those edits remain.
