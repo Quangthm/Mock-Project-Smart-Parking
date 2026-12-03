@@ -4,7 +4,7 @@
 > **Database file**: [`01-user-access-service-db.sql`](../../../../scripts/database/microservices/01-user-access-service-db.sql)  
 > **Schema baseline**: Recorded v1.0 RC3 (Commit `6165024`, replacing v0.9), updated for the approved v1.1 one-role-per-Account clean-install model. This describes repository definitions, not an executed development database reset. Other v1.1 target gaps remain [DB25–DB27, DB30–DB33](../alignment-backlog.md#v11-schema-and-seed-alignment-pending).
 > **Message Broker**: RabbitMQ + MassTransit  
-> **Scope**: Quản lý định danh con người (`users`), tổ chức/doanh nghiệp (`tenants`), tài khoản theo ngữ cảnh (`accounts`), vai trò trực tiếp (`accounts.role_code` → `roles.code`), phương tiện (`vehicles`), vòng đời token xác thực (`user_refresh_tokens`), đăng ký OTP tài xế (`driver_registrations`), đơn đăng ký chủ bãi (`owner_applications`), phân quyền vận hành bãi (`operator_grants`), xác thực nâng cao (`auth_challenges`, `workflow_deliveries`), MFA/TOTP (`mfa_credentials`), và persistence hạ tầng durable messaging của MassTransit (`"InboxState"`, `"OutboxState"`, `"OutboxMessage"`).
+> **Scope**: Quản lý định danh con người (`users`), tổ chức/doanh nghiệp (`tenants`), tài khoản theo ngữ cảnh (`accounts`), vai trò trực tiếp (`accounts.role_code` → `roles.code`), phương tiện (`vehicles`), vòng đời token xác thực (`user_refresh_tokens`), đăng ký OTP tài xế (`driver_registrations`), đơn đăng ký chủ bãi (`owner_applications`), phân công vận hành bãi (`operator_grants`), nhật ký thay đổi quyền truy cập của Admin (`user_access_audit_events`), xác thực nâng cao (`auth_challenges`, `workflow_deliveries`), MFA/TOTP (`mfa_credentials`), và persistence hạ tầng durable messaging của MassTransit (`"InboxState"`, `"OutboxState"`, `"OutboxMessage"`).
 
 ## v1.1 simulated identity target (DB26)
 
@@ -27,7 +27,7 @@ Fresh SQL includes the additive media schema. For initialized supported database
 | Database vật lý | `smartpark_user` (PostgreSQL 16, port `5441`) |
 | Base DDL | [`01-user-access-service-db.sql`](../../../../scripts/database/microservices/01-user-access-service-db.sql) |
 | Canonical UserDb layout | Base `01-user-access-service-db.sql` contains the runtime User, Account-bound session, replay-proof, MFA, Owner setup, and MassTransit inbox/outbox schema. Fresh setup applies this base and runs the read-only verifier. Existing/partial databases still require a separately reviewed migration rather than replay. |
-| Deployment status | Base hiện tạo trực tiếp `accounts.role_code`; người vận hành thực hiện reset/recreate development DB sau khi review. Không có ALTER migration cho thay đổi role |
+| Deployment status | Base hiện tạo trực tiếp `accounts.role_code`; người vận hành thực hiện reset/recreate development DB sau khi review. Không có ALTER migration cho thay đổi role. SPARK-237 thêm cặp cột `admin_*` trên `users`/`accounts`, bảng `user_access_audit_events`, và xóa `accounts.permissions` + `operator_grants.permissions`; database đã khởi tạo cần migration thủ công đã review [`20261129_user_admin_access_and_drop_permissions.sql`](../../../../scripts/database/migrations/20261129_user_admin_access_and_drop_permissions.sql), không tự áp dụng |
 | Runtime deviation | `roles` seed 7 mã thay vì 4 mã SRS; xem §5 |
 
 ---
@@ -48,7 +48,8 @@ Client → API Gateway (JWT RS256)
           │ user_refresh_tokens │ ← Token lifecycle
           │ driver_registrations│ ← OTP đăng ký
           │ owner_applications  │ ← Đơn chủ bãi
-          │ operator_grants     │ ← Phân quyền vận hành
+          │ operator_grants     │ ← Phân công vận hành (account/site)
+          │ user_access_audit_events │ ← Audit thay đổi quyền của Admin
           │ "InboxState"        │ ← MassTransit inbox framework state
           │ "OutboxState"       │ ← MassTransit bus-outbox batch state
           │ "OutboxMessage"     │ ← Durable serialized messages chờ/đã relay
@@ -82,7 +83,7 @@ Lưu trữ **thông tin định danh vật lý của một con người** trong 
 | **FR-AUTH-01** | C | Đăng ký và xác minh OTP theo §3.1.1; giá trị xác thực bảo mật bị ràng buộc cứng |
 | **FR-AUTH-02** | C | Xác thực theo §3.1.4, bao gồm logout, session/renewal termination, từ chối yêu cầu với account bị khóa |
 | **FR-AUTH-03** | C | Driver chỉ được sửa `full_name`, `avatar_url` qua profile-edit thông thường; thay `email`/`phone` phải dùng re-verification flow riêng; role/status không customer-editable |
-| **FR-AUTH-06** | C | Với mỗi protected operation: kiểm tra fixed role, account eligibility, tenant/site/resource scope và freshness theo operation matrix |
+| **FR-AUTH-06** | C | Với mỗi protected operation: kiểm tra current role/permission, resource scope, **và** current account access state — token hợp lệ không đủ nếu account bị lock |
 | **FR-AUTH-05** | C | Admin duyệt Owner registration sau khi có đủ company name, email, phone |
 | **BR-AUTH-01–03** | — | Scoped roles; confirmed profile-edit/contact/password boundaries |
 | **§3.1.1** | — | OTP valid 5 phút; sau 3 lần nhập sai → khóa 15 phút |
@@ -107,7 +108,11 @@ Lưu trữ **thông tin định danh vật lý của một con người** trong 
 | `access_version` | `BIGINT NOT NULL DEFAULT 0` | Phiên bản access state dùng để phát hành sự kiện thay đổi quyền truy cập có thứ tự; không tự quyết định request authorization | Application increments it with the relevant access mutation | Access-event contract |
 | `email_verified_at` | `TIMESTAMPTZ NULL` | Thời điểm email được xác thực thành công qua mã OTP | Application gán = `NOW()` khi xác thực thành công | FR-AUTH-03 |
 | `phone_verified_at` | `TIMESTAMPTZ NULL` | Thời điểm số điện thoại được xác thực thành công qua mã OTP | Application gán = `NOW()` khi xác thực thành công | FR-AUTH-03 |
-| `status` | `VARCHAR(50) NOT NULL DEFAULT 'ACTIVE'` | Trạng thái vòng đời của tài khoản người dùng. `PENDING_VERIFICATION`: Chờ xác thực OTP. `REJECTED`: Bị từ chối duyệt | Mặc định `ACTIVE` khi tạo. Chỉ Admin được thay đổi `status`, không phải customer | FR-AUTH-02; FR-AUTH-05; FR-AUTH-06 |
+| `status` | `VARCHAR(50) NOT NULL DEFAULT 'ACTIVE'` | Trạng thái vòng đời của tài khoản người dùng. `PENDING_VERIFICATION`: Chờ xác thực OTP. `REJECTED`: Bị từ chối duyệt. Đây là trạng thái lifecycle; khóa/tắt bởi Admin được lưu riêng ở cặp `admin_*` bên dưới và không ghi đè cột này | Mặc định `ACTIVE` khi tạo. Chỉ Admin được thay đổi `status`, không phải customer | FR-AUTH-02; FR-AUTH-05; FR-AUTH-06 |
+| `admin_locked_at` | `TIMESTAMPTZ NULL` | Thời điểm Admin khóa tài khoản (SPARK-237). Khác `locked_until` (khóa tạm do brute-force). `NULL` = không bị khóa bởi Admin | Application gán `NOW()` khi action `LOCK_USER` commit; xóa khi `UNLOCK_USER` | FR-AUTH-02; FR-AUTH-06 |
+| `admin_locked_reason` | `VARCHAR(500) NULL` | Lý do bắt buộc của lần khóa bởi Admin; dùng cho audit và hiển thị an toàn | Lấy từ `reason` của request, đã trim và không rỗng | FR-AUTH-06 |
+| `admin_disabled_at` | `TIMESTAMPTZ NULL` | Thời điểm Admin vô hiệu hóa tài khoản (SPARK-237). Độc lập với khóa và với trạng thái duyệt/provisioning. `NULL` = không bị vô hiệu hóa bởi Admin | Application gán `NOW()` khi `DISABLE_USER` commit; xóa khi `RE_ENABLE_USER` | FR-AUTH-06 |
+| `admin_disabled_reason` | `VARCHAR(500) NULL` | Lý do bắt buộc của lần vô hiệu hóa bởi Admin | Lấy từ `reason` của request, đã trim và không rỗng | FR-AUTH-06 |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Thời điểm tạo bản ghi. Dùng cho audit và báo cáo | Tự sinh bởi database tại thời điểm INSERT | §4.3 (Audit); FR-AUTH-05 |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Thời điểm cập nhật bản ghi lần cuối. Cần được cập nhật thủ công bởi Application mỗi khi có UPDATE | Application cập nhật = `NOW()` tại mỗi UPDATE | — |
 | `deleted_at` | `TIMESTAMPTZ NULL` | **Soft-delete**: thời điểm xóa logic. `NULL` = chưa xóa; có giá trị = đã xóa. Cho phép giữ lại lịch sử và toàn vẹn dữ liệu tham chiếu | Application gán = `NOW()` thay vì DELETE vật lý | FR-AUTH-03; §5.1 (Data retention) |
@@ -119,6 +124,9 @@ Lưu trữ **thông tin định danh vật lý của một con người** trong 
 | `chk_users_status` | `CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL', 'PENDING_VERIFICATION', 'REJECTED'))` | Giới hạn trạng thái tài khoản hợp lệ |
 | `uq_active_user_phone` | `UNIQUE(phone) WHERE deleted_at IS NULL` | Đảm bảo mỗi số điện thoại chỉ thuộc về một user chưa bị xóa; cho phép tái sử dụng số điện thoại sau soft-delete |
 | `uq_active_user_email_normalized` | `UNIQUE(lower(email)) WHERE deleted_at IS NULL AND email IS NOT NULL` | Case-insensitive uniqueness cho email; `lower()` tránh trường hợp `User@email.com` và `user@email.com` bị coi là khác nhau |
+| `idx_users_status` | `status` | Tra cứu/lọc danh bạ theo trạng thái lifecycle |
+| `chk_users_admin_lock_pair` | `CHECK ((admin_locked_at IS NULL AND admin_locked_reason IS NULL) OR (admin_locked_at IS NOT NULL AND admin_locked_reason IS NOT NULL AND length(btrim(admin_locked_reason)) > 0))` | Cặp khóa Admin phải cùng NULL hoặc cùng có giá trị với lý do không rỗng |
+| `chk_users_admin_disable_pair` | `CHECK ((admin_disabled_at IS NULL AND admin_disabled_reason IS NULL) OR (admin_disabled_at IS NOT NULL AND admin_disabled_reason IS NOT NULL AND length(btrim(admin_disabled_reason)) > 0))` | Cặp vô hiệu hóa Admin phải cùng NULL hoặc cùng có giá trị với lý do không rỗng |
 
 ---
 
@@ -189,8 +197,10 @@ Tách bạch **định danh con người** (`users`) khỏi **ngữ cảnh vận
 | `user_id` | `UUID NOT NULL` | FK vật lý đến `users.id`; liên kết account với con người sở hữu nó | Gán bằng `users.id` của user đang đăng nhập/được tạo tài khoản | FR-AUTH-02 |
 | `role_code` | `VARCHAR(50) NOT NULL` | Một vai trò duy nhất của Account; FK đến `roles.code` với `ON DELETE RESTRICT`; không unique | Gán trực tiếp khi tạo account trong registration/provisioning/bootstrap | FR-AUTH-04; FR-AUTH-05; FR-AUTH-06 |
 | `tenant_id` | `UUID NULL` | **FK nội bộ** trỏ đến `tenants.id` trong UserDb (`ON DELETE SET NULL`). `NULL` với Driver account (không thuộc tenant nào). Khác `NULL` với Owner/Operator account | Gán khi duyệt Owner application hoặc khi Owner tạo Operator account; đảm bảo tính toàn vẹn tổ chức | §2.3.1; FR-AUTH-04 |
-| `site_id` | `UUID NULL` | **Cross-service Logical ID** trỏ đến `parking_sites.id` trong Parking Service DB. Dùng để giới hạn scope của Operator vào một site cụ thể. `NULL` với Owner account (scope toàn tenant) | Được gán khi Owner assign Operator vào site cụ thể | FR-AUTH-04, assignment to an owned facility |
-| `permissions` | `TEXT[] NULL` | Cột ghi nhận schema hiện tại, không thuộc target MVP | Legacy runtime evidence | FR-AUTH-06 |
+| `site_id` | `UUID NULL` | **Cross-service Logical ID** trỏ đến `parking_sites.id` trong Parking Service DB. Dùng để giới hạn scope của Operator vào một site cụ thể. `NULL` với Owner account (scope toàn tenant) | Được gán khi Owner assign Operator vào site cụ thể | §2.3.1 (OPERATOR_MANAGE scope) |
+| `admin_disabled_at` | `TIMESTAMPTZ NULL` | Thời điểm Admin vô hiệu hóa riêng Account này (SPARK-237); chỉ chặn Account đó, các Account khác cùng User vẫn độc lập | Application gán `NOW()` khi `DISABLE_ACCOUNT` commit; xóa khi `RE_ENABLE_ACCOUNT` | FR-AUTH-06 |
+| `admin_disabled_reason` | `VARCHAR(500) NULL` | Lý do bắt buộc của lần vô hiệu hóa Account | Lấy từ `reason` của request, đã trim và không rỗng | FR-AUTH-06 |
+| ~~`permissions`~~ | **Đã xóa (SPARK-237)** | Mảng permission cấp Account đã bị loại bỏ; quyền hiện tại suy ra từ `role_code` và site scope, không từ cột này | — | — |
 | `status` | `VARCHAR(50) NOT NULL DEFAULT 'ACTIVE'` | Trạng thái vòng đời của account trong ngữ cảnh này. Hoạt động độc lập với `users.status` — một user ACTIVE có thể có account LOCKED tại một tenant cụ thể. FR-AUTH-06 yêu cầu kiểm tra **cả hai** | Mặc định `ACTIVE`; Owner/Admin có thể thay đổi | FR-AUTH-02; FR-AUTH-06 |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Thời điểm tạo account | Tự sinh bởi database | — |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Thời điểm cập nhật lần cuối | Application cập nhật tại mỗi UPDATE | — |
@@ -203,6 +213,8 @@ Tách bạch **định danh con người** (`users`) khỏi **ngữ cảnh vận
 | `FK_accounts_users` | `REFERENCES users(id) ON DELETE CASCADE` | Xóa user thì xóa luôn toàn bộ account của user đó |
 | `accounts_role_code_fkey` | `FOREIGN KEY (role_code) REFERENCES roles(code) ON DELETE RESTRICT` | Không cho xóa Role đang được Account tham chiếu; Account bắt buộc có một Role hợp lệ |
 | `chk_accounts_status` | `CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL', 'PENDING_VERIFICATION'))` | Giới hạn trạng thái account hợp lệ |
+| `chk_accounts_admin_disable_pair` | `CHECK ((admin_disabled_at IS NULL AND admin_disabled_reason IS NULL) OR (admin_disabled_at IS NOT NULL AND admin_disabled_reason IS NOT NULL AND length(btrim(admin_disabled_reason)) > 0))` | Cặp vô hiệu hóa Admin của Account phải cùng NULL hoặc cùng có giá trị với lý do không rỗng |
+| `idx_accounts_status` | `status` | Tra cứu Account theo trạng thái lifecycle |
 | `idx_accounts_user_id` | `user_id` | Tra cứu nhanh toàn bộ account của một user |
 | `idx_accounts_role_code` | `role_code` (nonunique) | Tra cứu Account theo Role; nhiều Account được phép dùng cùng Role |
 | `idx_accounts_tenant_id` | `tenant_id` | Liệt kê toàn bộ account thuộc một tenant (dùng khi Owner/Admin quản lý) |
@@ -237,7 +249,7 @@ The recorded role table and aliases remain schema facts. D05 excludes MVP role m
 | Mã yêu cầu | Loại | Nội dung liên quan |
 |---|---|---|
 | **FR-AUTH-03** | C | Chỉ role phù hợp mới được phép thực hiện profile-edit |
-| **FR-AUTH-06** | C | Mỗi protected operation kiểm tra fixed role qua `accounts.role_code`, eligibility và resource scope theo freshness của operation |
+| **FR-AUTH-06** | C | Mỗi protected operation kiểm tra `accounts.role_code`, current access state, permission và resource scope tương ứng |
 | **§2.3** | — | Định nghĩa 4 actor: Driver, Operator, Owner, Admin. Runtime dùng 7 role code: 4 mã actor gốc + 3 alias (`BUSINESS_OWNER`, `SITE_OPERATOR`, `PLATFORM_ADMIN`) |
 | **§2.3.1** | — | Permission matrix xác định capability của từng role |
 
@@ -259,9 +271,9 @@ Quan hệ là **Account N : 1 Role**: mỗi Account bắt buộc có đúng mộ
 
 Registration, provisioning và bootstrap ghi `role_code` cùng Account. SQL seed giữ nguyên 7 Role code; Driver dùng `DRIVER`, Owner provisioning dùng `BUSINESS_OWNER`, Operator provisioning dùng `SITE_OPERATOR`, Admin bootstrap dùng `ADMIN`. Các Account/tenant/site/grant liên quan tiếp tục giữ quan hệ hiện có.
 
-**Current UserService implementation evidence.** Protected local requests use `ICurrentActor` → `ICurrentAccessService` → `CurrentAccessContext`. Persistence returns User, session-bound Account, current Role and session. Some Application paths still read action flags. See [SPARK-248 implementation review](../../../04-testing/reports/SPARK-248/own-profile-review.md).
+Luồng protected request dùng `ICurrentActor` → `ICurrentAccessService` → `CurrentAccessContext`. Persistence trả về trạng thái User, đúng Account gắn với session, Role hiện tại và session; Application quyết định tính hợp lệ, role/token consistency, action permission và resource scope. Mutation được bảo vệ giữ thứ tự khóa **User → Account → Role → Session**; khóa Account bảo vệ `role_code`, không cần khóa một bản ghi gán role riêng. Xem [SPARK-248 implementation review](../../../04-testing/reports/SPARK-248/own-profile-review.md).
 
-**Approved target (28 November).** Each Account has one fixed role. Preserve User, Account and session eligibility, actual site assignment, tenant scope and resource checks under the applicable freshness rules. A second Account cannot authorize an invalid session-bound Account. `accounts.permissions` and `operator_grants.permissions` remain documented schema evidence. See the [decision amendment](../../../05-project-management/decision-log/2026-11-28-mvp-decisions-amendment.md#a-fixed-roles-and-resource-scope).
+`accounts.permissions` và `operator_grants.permissions` đã bị loại bỏ bởi SPARK-237. Quyền hiện tại được suy ra từ `role_code` của Account, site scope được phân công và trạng thái khóa/vô hiệu hóa; không còn mảng permission lưu trữ. Role không thay thế kiểm tra quyền hành động hoặc tenant/site/lot scope. Một Account khác cùng User chỉ được tham gia scope theo quy tắc membership cùng User/cùng Role rõ ràng; không được cứu một session-bound Account không còn hợp lệ hoặc cho mượn Role khác. Admin không tự động có quyền vận hành hay tài chính. Own-profile dùng current access cho tất cả role được hỗ trợ; role/status/permissions không được tự sửa qua profile.
 
 ---
 
@@ -470,7 +482,7 @@ Partner Registration retains the Owner role and persists a pending User/Account/
 |---|---|---|
 | **FR-AUTH-05** | C | Admin duyệt Owner registration sau khi xác nhận đủ company name, email, phone; role changes remain audited |
 | **§3.1.1** | — | Owner registration yêu cầu company name, email, phone; phải qua Admin approval trước khi active |
-| **§2.3.1** | — | The eligible Admin Account reviews Owner applications within its fixed platform responsibilities. |
+| **§2.3.1** | — | `ACCOUNT_ADMIN`: Admin approves Owner registration |
 | **US-A01** | US | "Là Admin, tôi muốn phê duyệt hoặc từ chối đơn đăng ký chủ bãi xe" |
 
 ### 9B.3 Bảng thuộc tính chi tiết
@@ -516,21 +528,21 @@ V11-02/D09 target: only initial pending uploaded documents may be Admin-replaced
 
 ---
 
-## 10. Bảng `operator_grants` — Phân quyền vận hành bãi
+## 10. Bảng `operator_grants` — Phân công vận hành bãi
 
 ### 10.1 Mục đích nghiệp vụ
 
-This section records the existing `operator_grants` schema and historical permission-array behavior. The approved target keeps actual Operator-to-site assignments and authorizes the documented responsibilities of the fixed Operator role at assigned sites.
+Lưu trữ **provenance của việc phân công** một Operator account vào site cụ thể: ai tạo và khi nào. SPARK-237 đã loại bỏ mảng quyền chi tiết (`permissions`) khỏi bảng này. Quyền vận hành hiện được suy ra từ Account `SITE_OPERATOR` đang hoạt động và site scope được phân công, không từ một danh sách quyền lưu trữ. Bảng vẫn là 1-1 với Operator account và giữ giá trị audit của người tạo.
 
 ### 10.2 Traceability Mapping
 
 | Mã yêu cầu | Loại | Nội dung liên quan |
 |---|---|---|
-| **FR-AUTH-04** | R | Owner provisions Operators and assigns eligible owned facilities. |
-| **FR-AUTH-06** | C | Check the fixed Operator role, relevant site assignment and domain eligibility. |
-| **§2.3.1** | — | The active role matrix defines documented operations. The codes in the constraints below describe legacy storage. |
-| **BR-AUTH-01** | — | Fixed roles with actual lot assignment |
-| **US-OW03** | US | "Là Owner, tôi muốn quản lý nhân viên vận hành và phân quyền cho họ" |
+| **FR-AUTH-04** | R | Operator provisioning và lot assignment: Owner tạo account Operator và gắn vào tenant/site |
+| **FR-AUTH-06** | C | Protected operations kiểm tra current Account, site scope được phân công và trạng thái khóa/vô hiệu hóa, không qua mảng permission |
+| **§2.3.1** | — | Permission matrix được biểu diễn bằng role + site scope; mảng quyền chi tiết đã bị SPARK-237 loại bỏ |
+| **BR-AUTH-01** | — | Scoped roles — lot-scoped assignment |
+| **US-OW03** | US | "Là Owner, tôi muốn quản lý nhân viên vận hành và phân công cho họ" |
 
 ### 10.3 Bảng thuộc tính chi tiết
 
@@ -539,19 +551,9 @@ This section records the existing `operator_grants` schema and historical permis
 | `account_id` | `UUID PK` | FK đến account Operator được cấp quyền. Dùng làm Primary Key vì mỗi account chỉ có một bộ `operator_grants` (1-1 relationship) | Gán bằng `accounts.id` của Operator account | FR-AUTH-04; §2.3.1 |
 | `created_by` | `UUID NOT NULL` | FK đến `users.id` của Owner đã tạo grant | Gán bằng `users.id` của Owner đang thực hiện cấp quyền | FR-AUTH-04; §2.3.1 (audit) |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Thời điểm cấp quyền; phục vụ audit trail | Tự sinh bởi database | §2.3.1; §4.3 |
-| `permissions` | `TEXT[] NOT NULL` | Mảng các quyền vận hành được cấp cho Operator tại site | Legacy runtime behavior | FR-AUTH-04; FR-AUTH-06; §2.3.1 |
+| ~~`permissions`~~ | **Đã xóa (SPARK-237)** | Mảng quyền vận hành đã bị loại bỏ; authorization dùng Account role + site scope | — | — |
 
-**Danh sách quyền và ý nghĩa:**
-
-| Quyền | Ý nghĩa nghiệp vụ | Mapping SRS |
-|---|---|---|
-| `DEVICE_MANAGE` | Operator được phép quản lý thiết bị (camera, cổng, sensor) tại lot được phân công | §2.3.1 |
-| `DEVICE_STATUS_VIEW` | Operator được phép xem trạng thái thiết bị tại lot được phân công | §2.3.1 |
-| `CASH_COLLECT` | Operator được phép ghi nhận thu tiền mặt qua CASH_COLLECT interface | §2.3.1 |
-| `APPEAL_REVIEW` | Operator được phép xem xét và phê duyệt khiếu nại của Driver | §2.3.1 |
-| `SLOT_OVERRIDE` | Operator được phép can thiệp thủ công (override) trạng thái slot | §2.3.1 |
-| `EMERGENCY_GATE_RELEASE` | Operator được phép mở cổng cưỡng bức trong tình huống khẩn cấp | §2.3.1 |
-| `VIOLATION_REVIEW` | Operator được phép xác minh vi phạm đỗ xe tại bãi | §2.3.1 |
+Bảng không còn cột quyền. Các mã `DEVICE_MANAGE`, `DEVICE_STATUS_VIEW`, `CASH_COLLECT`, `APPEAL_REVIEW`, `SLOT_OVERRIDE`, `EMERGENCY_GATE_RELEASE`, `VIOLATION_REVIEW` chỉ còn là lịch sử thiết kế; API tạo Operator hiện từ chối field `permissions` và không endpoint nào đọc một mảng quyền từ bảng này.
 
 ### 10.4 Constraints & Indexes
 
@@ -559,10 +561,56 @@ This section records the existing `operator_grants` schema and historical permis
 |---|---|---|
 | `FK_operator_grants_accounts` | `REFERENCES accounts(id) ON DELETE CASCADE` | Xóa account thì xóa grants |
 | `FK_operator_grants_creator` | `REFERENCES users(id) ON DELETE RESTRICT` | Không cho xóa user nếu vẫn còn grant do user đó tạo |
-| `chk_operator_permissions_count` | `CHECK (cardinality(permissions) BETWEEN 1 AND 7)` | Phải cấp ít nhất 1 quyền, tối đa 7 quyền (bằng tổng số quyền hợp lệ) |
-| `chk_operator_permissions_no_null` | `CHECK (array_position(permissions, NULL) IS NULL)` | Không cho phép giá trị NULL trong mảng permissions |
-| `chk_operator_permissions_valid` | `CHECK (permissions <@ ARRAY['DEVICE_MANAGE','DEVICE_STATUS_VIEW','CASH_COLLECT','APPEAL_REVIEW','SLOT_OVERRIDE','EMERGENCY_GATE_RELEASE','VIOLATION_REVIEW']::TEXT[])` | Allowed values in the existing legacy array constraint |
 | `idx_operator_grants_creator` | `created_by` | Tra cứu tất cả grants do một Owner cụ thể tạo ra |
+
+Ba CHECK cũ của mảng quyền (`chk_operator_permissions_count`, `chk_operator_permissions_no_null`, `chk_operator_permissions_valid`) đã bị xóa cùng cột `permissions`.
+
+---
+
+## 10A. Bảng `user_access_audit_events` — Nhật ký thay đổi quyền truy cập của Admin
+
+### 10A.1 Mục đích nghiệp vụ
+
+Ghi lại **mọi thay đổi quyền truy cập do Admin thực hiện** trên một User hoặc một Account (SPARK-237). Bảng là nguồn audit cục bộ trong UserDb và cũng là bản ghi định danh cho projection sang Notification & Audit. Mỗi bản ghi lưu actor, target, hành động, trạng thái trước/sau, lý do bắt buộc, correlation và số session bị thu hồi. Bảng chỉ được ghi trong cùng transaction với thay đổi trạng thái, không cập nhật hay xóa bởi nghiệp vụ thông thường.
+
+### 10A.2 Traceability Mapping
+
+| Mã yêu cầu | Loại | Nội dung liên quan |
+|---|---|---|
+| **FR-AUTH-06** | C | Kiểm tra current Admin access và ghi audit cho mỗi thay đổi quyền |
+| **US-A01** | US | Admin quản lý tài khoản người dùng |
+| **DEC-ADM-01/05** | — | Lock và disable là hai restriction riêng; re-enable bắt buộc lý do |
+
+### 10A.3 Bảng thuộc tính chi tiết
+
+| Tên Cột | Kiểu & Ràng buộc | Ý nghĩa nghiệp vụ | Nguồn gốc dữ liệu / Cách sinh | Mapping SRS |
+|---|---|---|---|---|
+| `event_id` | `UUID PK` | Định danh sự kiện audit; dùng làm `MessageId` cho `AuditProjectionEvent` để chống trùng | Application sinh khi commit | FR-AUTH-06 |
+| `actor_user_id` | `UUID NOT NULL` | Admin đã thực hiện thay đổi; FK `users(id)` `ON DELETE RESTRICT` | Từ current actor của request | FR-AUTH-06 |
+| `actor_role` | `VARCHAR(50) NOT NULL` | Role của actor tại thời điểm thay đổi | Từ current access context | FR-AUTH-06 |
+| `target_user_id` | `UUID NOT NULL` | User bị thay đổi; FK `users(id)` `ON DELETE RESTRICT` | Từ route `{id}` | FR-AUTH-06 |
+| `target_account_id` | `UUID NULL` | Account bị thay đổi khi scope là `ACCOUNT`; `NULL` với thao tác cấp User | Từ route `{accountId}` | FR-AUTH-06 |
+| `scope` | `VARCHAR(20) NOT NULL` | `USER` hoặc `ACCOUNT` | Suy ra từ action | FR-AUTH-06 |
+| `action` | `VARCHAR(30) NOT NULL` | Một trong sáu hành động: `LOCK_USER`, `UNLOCK_USER`, `DISABLE_USER`, `RE_ENABLE_USER`, `DISABLE_ACCOUNT`, `RE_ENABLE_ACCOUNT` | Từ request `action` | FR-AUTH-06 |
+| `prior_state` | `JSONB NOT NULL` | Snapshot trạng thái liên quan trước thay đổi | Application chụp trong transaction | FR-AUTH-06 |
+| `resulting_state` | `JSONB NOT NULL` | Snapshot sau thay đổi | Application chụp trong transaction | FR-AUTH-06 |
+| `reason` | `VARCHAR(500) NOT NULL` | Lý do bắt buộc, đã trim, không rỗng | Từ request `reason` | FR-AUTH-06 |
+| `idempotency_key` | `VARCHAR(128) NULL` | Khóa idempotency của request, nếu có | Header `Idempotency-Key` hoặc body | FR-AUTH-06 |
+| `request_fingerprint` | `VARCHAR(128) NULL` | SHA-256 của `scope|userId|accountId|action|reason` để so khớp replay | Application tính | FR-AUTH-06 |
+| `correlation_id` | `VARCHAR(128) NULL` | Correlation cho tracing và projection | Từ request/context | — |
+| `revoked_session_count` | `INT NOT NULL DEFAULT 0` | Số session bị thu hồi bởi thay đổi này | Application đếm sau khi revoke | FR-AUTH-06 |
+| `occurred_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Thời điểm sự kiện | Database/Application | §4.3 (Audit) |
+
+### 10A.4 Constraints & Indexes
+
+| Tên / Index | Định nghĩa / Cột | Ý nghĩa |
+|---|---|---|
+| `fk_user_access_audit_target_account` | `FOREIGN KEY (target_account_id, target_user_id) REFERENCES accounts(id, user_id) ON DELETE RESTRICT` | Account đích phải thuộc đúng User đích |
+| `chk_user_access_audit_scope_target` | `CHECK ((scope = 'USER' AND target_account_id IS NULL) OR (scope = 'ACCOUNT' AND target_account_id IS NOT NULL))` | Scope `ACCOUNT` bắt buộc có Account, scope `USER` thì không |
+| `chk_user_access_audit_scope_action` | `CHECK ((scope = 'USER' AND action IN ('LOCK_USER','UNLOCK_USER','DISABLE_USER','RE_ENABLE_USER')) OR (scope = 'ACCOUNT' AND action IN ('DISABLE_ACCOUNT','RE_ENABLE_ACCOUNT')))` | Action phải khớp scope |
+| `idx_user_access_audit_target_user` | `(target_user_id, occurred_at)` | Tra cứu lịch sử theo User |
+| `idx_user_access_audit_target_account` | `(target_account_id, occurred_at) WHERE target_account_id IS NOT NULL` | Tra cứu lịch sử theo Account |
+| `uq_user_access_audit_idempotency` | `UNIQUE (actor_user_id, idempotency_key) WHERE idempotency_key IS NOT NULL` | Một actor không tái sử dụng cùng khóa idempotency |
 
 ---
 
@@ -847,6 +895,9 @@ system_terms_and_conditions (1) ──── (0..N) owner_applications  [terms_i
 accounts (N) ──── (1) roles  [role_code → code, NOT NULL, ON DELETE RESTRICT]
 accounts (1) ──── (N) vehicles  [account_id trong vehicles]
 accounts (1) ──── (0..1) operator_grants
+
+users (1) ──── (N) user_access_audit_events  [actor_user_id, target_user_id]
+accounts (1) ──── (0..N) user_access_audit_events  [(target_account_id, target_user_id) composite FK]
 
 operator_grants.created_by ──── users.id  [audit FK]
 owner_applications.reviewed_by ──── users.id [audit FK]

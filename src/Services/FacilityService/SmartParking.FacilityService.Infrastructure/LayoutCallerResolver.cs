@@ -12,7 +12,7 @@ public sealed class LayoutCallerResolver(
     HttpClient client,
     IHttpContextAccessor context,
     IOwnerAuthorizer owners,
-    ISlotOperatorAuthorizer operators) : ILayoutCallerResolver
+    IOperatorSiteAuthorizer operators) : ILayoutCallerResolver
 {
     public async Task<LayoutCaller> ResolveAsync(Guid siteId, CancellationToken ct)
     {
@@ -88,6 +88,9 @@ public sealed class LayoutCallerResolver(
         try
         {
             var scope = await operators.ScopeAsync(siteId, ct);
+            if (scope.UserId != userId || scope.TenantId == Guid.Empty)
+                throw new StructureException("IDENTITY_UNAVAILABLE", "Operator authority returned a mismatched site scope.");
+
             return new(LayoutCallerKind.Operator, userId, [scope.TenantId], true);
         }
         catch (StructureException error) when (error.Code == "FORBIDDEN")

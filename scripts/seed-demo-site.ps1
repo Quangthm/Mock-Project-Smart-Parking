@@ -216,8 +216,7 @@ SELECT
       AND a.tenant_id = :'tenant_id'::uuid
       AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
       AND a.status = 'ACTIVE' AND a.deleted_at IS NULL
-      AND a.role_code = 'BUSINESS_OWNER' AND a.site_id IS NULL
-      AND (a.permissions IS NULL OR 'OPERATOR_MANAGE' = ANY(a.permissions)))::text || '|' ||
+      AND a.role_code = 'BUSINESS_OWNER' AND a.site_id IS NULL)::text || '|' ||
   (SELECT count(*)
      FROM operator_grants g
      JOIN accounts a ON a.id = g.account_id

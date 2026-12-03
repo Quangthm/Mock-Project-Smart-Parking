@@ -143,11 +143,17 @@ export function SignIn({ flow = "password" }: { flow?: "password" | "email-otp" 
         setError(recoveryError instanceof Error ? recoveryError.message : "Unable to resume registration. Please try again.")
         return
       }
-      const msg = error instanceof AuthApiError && error.code === "AUTH_FAILED"
+      const accessMessages: Record<string, string> = {
+        USER_DISABLED: "Your account has been disabled by an administrator. Please contact support.",
+        ACCOUNT_DISABLED: "This role account has been disabled. Please contact an administrator.",
+        ACCOUNT_LOCKED: "This account is temporarily locked. Please try again later or contact support.",
+      }
+      const accessMessage = error instanceof AuthApiError ? accessMessages[error.code ?? ""] : undefined
+      const msg = accessMessage ?? (error instanceof AuthApiError && error.code === "AUTH_FAILED"
         ? "Email or password is incorrect. New to SmartParking? Select Sign Up below."
         : error instanceof Error
           ? error.message
-          : "Sign in failed. Please try again."
+          : "Sign in failed. Please try again.")
 
       if (
         error instanceof AuthApiError &&

@@ -12,8 +12,8 @@ public sealed class IdentitySchemaTests
     {
         await using var fixture = await UserServiceDatabaseFixture.CreateAsync();
         var verifiedAt = new DateTimeOffset(2026, 10, 14, 12, 0, 0, TimeSpan.Zero);
-        var active = Operator("active@example.com", UserStatus.Active, "ACTIVE", verifiedAt);
-        var pending = Operator("pending@example.com", UserStatus.PendingVerification, "PENDING_VERIFICATION", null);
+        var active = Operator("active@example.com", "+84912345678", UserStatus.Active, "ACTIVE", verifiedAt);
+        var pending = Operator("pending@example.com", "+84912345679", UserStatus.PendingVerification, "PENDING_VERIFICATION", null);
         await fixture.SeedTenantsAsync(active.Accounts.Single().TenantId!.Value, pending.Accounts.Single().TenantId!.Value);
 
         await using (var db = fixture.Open())
@@ -38,11 +38,11 @@ public sealed class IdentitySchemaTests
         Assert.Null(AccountRolePolicy.CurrentRole(awaitingVerification));
     }
 
-    private static User Operator(string email, UserStatus status, string accountStatus, DateTimeOffset? phoneVerifiedAt)
+    private static User Operator(string email, string phone, UserStatus status, string accountStatus, DateTimeOffset? phoneVerifiedAt)
     {
         var user = new User
         {
-            Id = Guid.NewGuid(), Email = email, Phone = "+84912345678", FullName = "Schema Test Operator",
+            Id = Guid.NewGuid(), Email = email, Phone = phone, FullName = "Schema Test Operator",
             PasswordHash = "unused-schema-test-hash", Status = status, PhoneVerifiedAt = phoneVerifiedAt
         };
         var account = new Account

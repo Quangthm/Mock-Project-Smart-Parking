@@ -1,0 +1,199 @@
+{
+  "privateCurrentRequest": {
+    "binding": {
+      "tenantId": "11111111-1111-4111-8111-111111111111",
+      "siteId": "22222222-2222-4222-8222-222222222222",
+      "configurationVersion": "66666666-6666-4666-8666-666666666666",
+      "modelAssetRevision": "fixture-model-content-v1",
+      "registeredMappingRevision": "fixture-registered-mapping-v1",
+      "category": "CAR",
+      "evaluation": {
+        "mode": "current"
+      }
+    },
+    "structuralObservedAt": "2026-12-01T09:00:00Z",
+    "registered": {
+      "pointComplete": true,
+      "stayComplete": false,
+      "resources": [
+        {
+          "slotId": "44444444-4444-4444-8444-444444444444",
+          "eligibleAtPoint": false,
+          "eligibleThroughoutStay": null,
+          "fixedBackup": false
+        },
+        {
+          "slotId": "55555555-5555-4555-8555-555555555555",
+          "eligibleAtPoint": true,
+          "eligibleThroughoutStay": null,
+          "fixedBackup": false
+        }
+      ]
+    },
+    "visible": {
+      "complete": true,
+      "resources": [
+        {
+          "slotId": "44444444-4444-4444-8444-444444444444",
+          "vehicleType": "CAR",
+          "eligible": false,
+          "fixedBackup": false
+        },
+        {
+          "slotId": "55555555-5555-4555-8555-555555555555",
+          "vehicleType": "CAR",
+          "eligible": true,
+          "fixedBackup": false
+        }
+      ]
+    }
+  },
+  "privateFuturePointRequest": {
+    "binding": {
+      "tenantId": "11111111-1111-4111-8111-111111111111",
+      "siteId": "22222222-2222-4222-8222-222222222222",
+      "configurationVersion": "66666666-6666-4666-8666-666666666666",
+      "modelAssetRevision": "fixture-model-content-v1",
+      "registeredMappingRevision": "fixture-registered-mapping-v1",
+      "category": "CAR",
+      "evaluation": {
+        "mode": "futurePoint",
+        "targetAt": "2026-12-01T10:00:00Z"
+      }
+    },
+    "structuralObservedAt": "2026-12-01T09:00:00Z",
+    "registered": {
+      "pointComplete": true,
+      "stayComplete": false,
+      "resources": [
+        {
+          "slotId": "55555555-5555-4555-8555-555555555555",
+          "eligibleAtPoint": true,
+          "eligibleThroughoutStay": null,
+          "fixedBackup": false
+        }
+      ]
+    },
+    "visible": {
+      "complete": true,
+      "resources": [
+        {
+          "slotId": "55555555-5555-4555-8555-555555555555",
+          "vehicleType": "CAR",
+          "eligible": true,
+          "fixedBackup": false
+        }
+      ]
+    }
+  },
+  "privateIntervalRequest": {
+    "binding": {
+      "tenantId": "11111111-1111-4111-8111-111111111111",
+      "siteId": "22222222-2222-4222-8222-222222222222",
+      "configurationVersion": "66666666-6666-4666-8666-666666666666",
+      "modelAssetRevision": "fixture-model-content-v1",
+      "registeredMappingRevision": "fixture-registered-mapping-v1",
+      "category": "CAR",
+      "evaluation": {
+        "mode": "interval",
+        "startAt": "2026-12-01T10:00:00Z",
+        "endAt": "2026-12-01T11:00:00Z"
+      }
+    },
+    "structuralObservedAt": "2026-12-01T09:00:00Z",
+    "registered": {
+      "pointComplete": true,
+      "stayComplete": true,
+      "resources": [
+        {
+          "slotId": "55555555-5555-4555-8555-555555555555",
+          "eligibleAtPoint": true,
+          "eligibleThroughoutStay": true,
+          "fixedBackup": false
+        }
+      ]
+    },
+    "visible": {
+      "complete": true,
+      "resources": [
+        {
+          "slotId": "55555555-5555-4555-8555-555555555555",
+          "vehicleType": "CAR",
+          "eligible": true,
+          "fixedBackup": false
+        }
+      ]
+    }
+  },
+  "privateCurrentResponse": {
+    "success": true,
+    "traceId": "example-trace",
+    "data": {
+      "binding": {
+        "tenantId": "11111111-1111-4111-8111-111111111111",
+        "siteId": "22222222-2222-4222-8222-222222222222",
+        "configurationVersion": "66666666-6666-4666-8666-666666666666",
+        "modelAssetRevision": "fixture-model-content-v1",
+        "registeredMappingRevision": "fixture-registered-mapping-v1",
+        "category": "CAR",
+        "evaluation": {
+          "mode": "current"
+        }
+      },
+      "pointComplete": true,
+      "stayComplete": false,
+      "visibleComplete": true,
+      "g": {
+        "quality": "exact",
+        "exact": 1,
+        "minimum": 1
+      },
+      "w": {
+        "quality": "exact",
+        "exact": 1,
+        "minimum": 1
+      },
+      "b": {
+        "quality": "inapplicable",
+        "exact": null,
+        "minimum": null
+      },
+      "resources": [
+        {
+          "slotId": "44444444-4444-4444-8444-444444444444",
+          "actuallyOccupied": true,
+          "occupiedAtTarget": true,
+          "calculation": {
+            "commercialCommitment": false,
+            "unpaidCommitment": false,
+            "advanceProtection": false,
+            "effectiveAllocation": false,
+            "fixedBackup": false,
+            "eligibleAtPoint": false,
+            "overlay": "UNRESERVED",
+            "generallyAvailable": false,
+            "intervalCompatible": null
+          }
+        },
+        {
+          "slotId": "55555555-5555-4555-8555-555555555555",
+          "actuallyOccupied": false,
+          "occupiedAtTarget": false,
+          "calculation": {
+            "commercialCommitment": false,
+            "unpaidCommitment": false,
+            "advanceProtection": false,
+            "effectiveAllocation": false,
+            "fixedBackup": false,
+            "eligibleAtPoint": true,
+            "overlay": "UNRESERVED",
+            "generallyAvailable": true,
+            "intervalCompatible": null
+          }
+        }
+      ],
+      "outcome": "evaluated",
+      "reason": null
+    }
+  }
+}

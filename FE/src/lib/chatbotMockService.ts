@@ -15,7 +15,7 @@ const guidance: Record<Role, Guidance[]> = {
   ],
   operator: [
     { question: "Where can I view my assignments?", answer: "If your account has access, open My assignments in your Operator dashboard to see your assigned sites." },
-    { question: "How do I handle check-in?", answer: "If your account has access, open Check-in and check-out in your Operator dashboard. The actions available there depend on your permissions." },
+    { question: "How do I handle check-in?", answer: "If your account has access, open Check-in and check-out in your Operator dashboard to manage vehicles at your assigned sites." },
     { question: "Where can I view driver tickets?", answer: "Open Driver tickets in your Operator dashboard if your account has access to that section." },
   ],
   admin: [

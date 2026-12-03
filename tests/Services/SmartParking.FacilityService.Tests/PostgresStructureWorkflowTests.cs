@@ -4,7 +4,9 @@ using MassTransit;
 using MediatR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SmartParking.Contracts.Facility;
 using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
+using SmartParking.FacilityService.Application.Common.Interfaces.Services;
 using SmartParking.FacilityService.Application.Common.Security;
 using Npgsql;
 using System.Text.Json;
@@ -60,7 +62,10 @@ public sealed class PostgresStructureWorkflowTests
         var motorcycle = await fixture.Service.AddSlotAsync(fixture.Owner, fixture.SiteId, fixture.UnitId, "A02", VehicleType.MOTORCYCLE);
         var start = DateTimeOffset.UtcNow.AddHours(2);
         var end = start.AddHours(1);
-        var maintenance = new PostgresMaintenanceWindowStore(fixture.Parking);
+        var maintenance = new PostgresMaintenanceWindowStore(
+            fixture.Parking,
+            fixture.ParkingContext,
+            maintenancePublisher: new RecordingMaintenancePublisher());
         var window = await maintenance.CreateAsync(fixture.Owner, fixture.SiteId, start.UtcDateTime, end.UtcDateTime, "planned", default);
 
         // Run the real consumer and validation pipeline over a disposable transport.
@@ -119,13 +124,17 @@ public sealed class PostgresStructureWorkflowTests
                 return reply.Outcome;
             }
 
-            Assert.Equal("DEPENDENCY_UNAVAILABLE", await Outcome(slot, start, end));
+            // SPARK-405 owner-local create commits directly as acknowledged, so the overlapping interval is immediately INELIGIBLE.
+            Assert.Equal("INELIGIBLE", await Outcome(slot, start, end));
             Assert.Equal("DEPENDENCY_UNAVAILABLE", await Outcome(slot, default, end));
             Assert.Equal("DEPENDENCY_UNAVAILABLE", await Outcome(slot, end, start));
             Assert.Equal("ELIGIBLE", await Outcome(slot, start.AddHours(-1), start));
             Assert.Equal("INELIGIBLE", await Outcome(Guid.NewGuid(), start, end));
             Assert.Equal("INELIGIBLE", await Outcome(motorcycle, end, end.AddHours(1)));
-            // The writer produces pending windows. Seed the legacy effective state to test the reader.
+            // Legacy pending rows still fail closed until acknowledged.
+            await fixture.ExecuteAsync(fixture.Parking,
+                $"UPDATE structure_maintenance_windows SET enforcement_state='pending', enforcement_ref=NULL, acknowledged_at=NULL WHERE id='{window.Id}'");
+            Assert.Equal("DEPENDENCY_UNAVAILABLE", await Outcome(slot, start, end));
             await fixture.ExecuteAsync(fixture.Parking,
                 $"UPDATE structure_maintenance_windows SET enforcement_state='acknowledged', enforcement_ref='{Guid.NewGuid()}', acknowledged_at=now() WHERE id='{window.Id}'");
             Assert.Equal("INELIGIBLE", await Outcome(slot, start, end));
@@ -156,44 +165,6 @@ public sealed class PostgresStructureWorkflowTests
         Assert.Equal("reservations", model.FindEntityType(typeof(ReservationRow))!.GetTableName());
         Assert.Equal("structure_edit_holds", model.FindEntityType(typeof(StructureEditHoldRow))!.GetTableName());
         Assert.All(model.GetEntityTypes(), entity => Assert.NotNull(entity.FindPrimaryKey()));
-    }
-
-    [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task CommittedEditSurvivesLostResponseAndRecoversWithANewApplicationInstance()
-    {
-        await using var fixture = await DatabaseFixture.CreateAsync();
-        var slotId = await fixture.Service.AddSlotAsync(fixture.Owner, fixture.SiteId, fixture.UnitId, "A01", VehicleType.CAR);
-        await fixture.ExecuteAsync(fixture.Reservation, $"""
-            INSERT INTO site_capacity_pools(tenant_id,site_id,spatial_unit_id,vehicle_type,total_capacity,max_reservation_quota)
-            VALUES ('{fixture.Owner.TenantId}','{fixture.SiteId}',NULL,'CAR',1,1),
-                   ('{fixture.Owner.TenantId}','{fixture.SiteId}','{fixture.UnitId}','CAR',1,1)
-            """);
-        fixture.Transport.FailAfterRelease = true;
-
-        await Assert.ThrowsAsync<StructureException>(() => fixture.Service.ChangeAsync(
-            fixture.Owner, fixture.SiteId, structure => structure.RemoveSlot(slotId)));
-
-        var pending = Assert.Single(await fixture.Store.PendingAsync(fixture.SiteId, CancellationToken.None));
-        Assert.Equal("ready", pending.State);
-        Assert.Equal(new[] { slotId }, pending.Outcome!.RemovedSlots);
-
-        // Recreate both store and Application service as on a process restart.
-        var restartedStore = new PostgresStructureSynchronizationRepository(fixture.Parking, fixture.Gates);
-        var restarted = new StructureSynchronizationHandlers(restartedStore, fixture.Transport);
-        Assert.Empty(await restarted.RecoverPendingAsync(CancellationToken.None));
-        Assert.Empty(await restartedStore.PendingAsync(fixture.SiteId, CancellationToken.None));
-        Assert.Equal(1L, await fixture.ScalarAsync(fixture.Parking,
-            "SELECT count(*) FROM parking_slots WHERE deleted_at IS NOT NULL"));
-        Assert.Equal(0L, await fixture.ScalarAsync(fixture.Reservation,
-            "SELECT count(*) FROM structure_edit_holds"));
-        Assert.Equal(2L, await fixture.ScalarAsync(fixture.Reservation,
-            "SELECT count(*) FROM site_capacity_pools WHERE total_capacity=0 AND max_reservation_quota=0 AND backup_count=0"));
-        // The tombstone table no longer exists; removal must not depend on writing to it.
-        Assert.Equal(1L, await fixture.ScalarAsync(fixture.Reservation,
-            "SELECT CASE WHEN to_regclass('structure_removed_resources') IS NULL THEN 1 ELSE 0 END"));
-        Assert.Equal(1L, await fixture.ScalarAsync(fixture.Reservation,
-            $"SELECT count(*) FROM structure_release_receipts WHERE token='{pending.Token}'"));
-
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres")]
@@ -358,92 +329,6 @@ public sealed class PostgresStructureWorkflowTests
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task RecoveryFenceWaitsForUnacknowledgedPhysicalCommitAndReturnsReadyPayload()
-    {
-        await using var fixture = await DatabaseFixture.CreateAsync();
-        var pending = new StructureSynchronization(Guid.NewGuid(), fixture.Owner.TenantId, fixture.SiteId, null, "preparing", null);
-        await fixture.Store.PrepareAsync(pending, CancellationToken.None);
-        var outcome = new StructureOutcome(true, [], [], [new(null, "CAR", 0)]);
-
-        await using var connection = await fixture.Parking.OpenConnectionAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
-        await using var update = new NpgsqlCommand(
-            "UPDATE structure_synchronizations SET state='ready',outcome=$2::jsonb WHERE token=$1",
-            connection, transaction);
-        update.Parameters.AddWithValue(pending.Token);
-        update.Parameters.AddWithValue(JsonSerializer.Serialize(outcome, StructureSynchronizationJson.Options));
-        await update.ExecuteNonQueryAsync();
-
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var recovery = fixture.Store.FencePreparationAsync(pending.Token, deadline.Token);
-        // Prove recovery reached PostgreSQL and is actually waiting for the row.
-        while (await fixture.ScalarAsync(fixture.Parking, """
-            SELECT count(*) FROM pg_stat_activity
-            WHERE datname=current_database() AND wait_event_type='Lock'
-                AND query LIKE '%state=''aborting''%'
-            """) == 0)
-        {
-            await Task.Delay(10, deadline.Token);
-        }
-        // Complete the in-flight physical transaction. PostgreSQL's row lock makes
-        // the competing UPDATE observe ready instead of cancelling preparation.
-        await transaction.CommitAsync();
-        var durable = await recovery;
-        Assert.Equal("ready", durable.State);
-        Assert.NotNull(durable.Outcome);
-        Assert.Equal(0, durable.Outcome.Capacities.Single().Capacity);
-    }
-
-    [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task RecoveryWinningTheFenceForcesAllLatePhysicalWritesToRollBack()
-    {
-        await using var fixture = await DatabaseFixture.CreateAsync();
-        var pending = new StructureSynchronization(Guid.NewGuid(), fixture.Owner.TenantId, fixture.SiteId, null, "preparing", null);
-        await fixture.Store.PrepareAsync(pending, CancellationToken.None);
-        var edit = await new PostgresParkingStructureRepository(fixture.Parking).BeginEditAsync(
-            fixture.Owner, fixture.SiteId, new([], false), null, CancellationToken.None);
-
-        await using (edit)
-        {
-            var fenced = await fixture.Store.FencePreparationAsync(pending.Token, CancellationToken.None);
-            Assert.Equal("aborting", fenced.State);
-            edit.Structure.AddSlot(fixture.UnitId, "LATE", VehicleType.CAR);
-            var outcome = StructureOutcomeBuilder.Build(edit.Structure, new HashSet<Guid>(), new HashSet<Guid>());
-
-            await Assert.ThrowsAsync<StructureException>(() =>
-                edit.CommitAsync(pending.Token, outcome, null, null, CancellationToken.None));
-        }
-        Assert.Equal(0L, await fixture.ScalarAsync(fixture.Parking, "SELECT count(*) FROM parking_slots"));
-    }
-
-
-    [StructurePostgresFact, Trait("Category", "Postgres")]
-    public async Task GateConnectionsLeaveATwoConnectorQueryPoolAvailable()
-    {
-        await using var fixture = await DatabaseFixture.CreateAsync();
-        var settings = new NpgsqlConnectionStringBuilder(
-            Environment.GetEnvironmentVariable("SMARTPARK_STRUCTURE_TEST_CONNECTION"))
-        {
-            Database = fixture.Parking.ConnectionString is { } connectionString
-                ? new NpgsqlConnectionStringBuilder(connectionString).Database : throw new InvalidOperationException(),
-            MaxPoolSize = 2
-        };
-        await using var querySource = NpgsqlDataSource.Create(settings.ConnectionString);
-        await using var gates = new ParkingGateConnectionPool(settings.ConnectionString, 2);
-        var store = new PostgresStructureSynchronizationRepository(querySource, gates);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-
-        await using var first = await store.TryLockSiteAsync(Guid.NewGuid(), deadline.Token);
-        await using var second = await store.TryLockSiteAsync(Guid.NewGuid(), deadline.Token);
-        Assert.NotNull(first);
-        Assert.NotNull(second);
-        // Both gates are retained, yet query connectors must still be available.
-        await store.PendingAsync(null, deadline.Token);
-        await using var rejected = await store.TryLockSiteAsync(Guid.NewGuid(), deadline.Token);
-        Assert.Null(rejected);
-    }
-
-    [StructurePostgresFact, Trait("Category", "Postgres")]
     public async Task CompletedOperationCannotBeRevertedByAForegroundErrorUpdate()
     {
         await using var fixture = await DatabaseFixture.CreateAsync();
@@ -465,6 +350,8 @@ public sealed class PostgresStructureWorkflowTests
     {
         await using var fixture = await DatabaseFixture.CreateAsync();
         await fixture.ExecuteAsync(fixture.Reservation, $"""
+            INSERT INTO structure_site_state(site_id,tenant_id,active)
+            VALUES ('{fixture.SiteId}','{fixture.Owner.TenantId}',TRUE);
             INSERT INTO site_capacity_pools(tenant_id,site_id,vehicle_type,total_capacity,max_reservation_quota,current_reserved_count)
             VALUES ('{fixture.Owner.TenantId}','{fixture.SiteId}','CAR',1,1,1);
             """);
@@ -701,7 +588,7 @@ public sealed class PostgresStructureWorkflowTests
         var end = now.AddHours(2);
 
         var created = await windows.CreateAsync(fixture.Owner, fixture.SiteId, start, end, "Repaving", null, null, CancellationToken.None);
-        Assert.Equal("pending", created.EnforcementState);
+        Assert.Equal("acknowledged", created.EnforcementState);
         Assert.Null(created.CancelledAt);
 
         // A future closure is scheduled, never MAINTENANCE, and the lot stays lifecycle-ACTIVE.
@@ -745,7 +632,7 @@ public sealed class PostgresStructureWorkflowTests
 
         // Growing is allowed and re-arms the pending acknowledgement state.
         var grown = await windows.ExtendAsync(fixture.Owner, fixture.SiteId, window.Id, null, end.AddHours(1), CancellationToken.None);
-        Assert.Equal("pending", grown.EnforcementState);
+        Assert.Equal("acknowledged", grown.EnforcementState);
         Assert.True((grown.End - end.AddHours(1)).Duration() < TimeSpan.FromMilliseconds(1));
 
         // A window that already ended cannot be extended (seeded to the past: create rejects past starts).
@@ -758,24 +645,29 @@ public sealed class PostgresStructureWorkflowTests
             fixture.Owner, fixture.SiteId, ended.Id, null, now.AddHours(6), CancellationToken.None));
         Assert.Equal("STRUCTURE_IN_USE", endedError.Code);
 
-        // A live closure covering `now` blocks cancelling a future window (reopening cannot bypass it).
-        // Kept clearly inside the gap before the grown window so boundary rounding cannot interfere.
+        // A live site-wide closure covering `now` blocks cancelling an overlapping live scoped window
+        // (reopening that scope early cannot bypass the enclosing closure).
         var current = Guid.NewGuid();
+        var liveUnit = Guid.NewGuid();
         var currentStart = now.AddMinutes(-30);
         var currentEnd = now.AddMinutes(30);
         await fixture.ExecuteAsync(fixture.Parking, $"""
-            INSERT INTO structure_maintenance_windows(id,tenant_id,site_id,service_window,reason,created_by,enforcement_state)
-            VALUES ('{current}','{fixture.Owner.TenantId}','{fixture.SiteId}',
-                tstzrange('{currentStart:O}','{currentEnd:O}','[)'),'Current closure','{fixture.Owner.UserId}','pending')
+            INSERT INTO structure_maintenance_windows(id,tenant_id,site_id,unit_id,slot_id,service_window,reason,created_by,enforcement_state)
+            VALUES
+                ('{current}','{fixture.Owner.TenantId}','{fixture.SiteId}',NULL,NULL,
+                 tstzrange('{currentStart:O}','{currentEnd:O}','[)'),'Current site closure','{fixture.Owner.UserId}','acknowledged'),
+                ('{liveUnit}','{fixture.Owner.TenantId}','{fixture.SiteId}','{fixture.UnitId}',NULL,
+                 tstzrange('{currentStart:O}','{currentEnd:O}','[)'),'Current unit closure','{fixture.Owner.UserId}','acknowledged')
             """);
         var blocked = await Assert.ThrowsAsync<StructureException>(() => windows.CancelAsync(
-            fixture.Owner, fixture.SiteId, grown.Id, CancellationToken.None));
+            fixture.Owner, fixture.SiteId, liveUnit, CancellationToken.None));
         Assert.Equal("STRUCTURE_IN_USE", blocked.Code);
         Assert.Equal(1L, await fixture.ScalarAsync(fixture.Parking,
-            $"SELECT count(*) FROM structure_maintenance_windows WHERE id='{grown.Id}' AND cancelled_at IS NULL"));
+            $"SELECT count(*) FROM structure_maintenance_windows WHERE id='{liveUnit}' AND cancelled_at IS NULL"));
 
-        // Cancelling the closure that covers now is allowed, then the future window can be cancelled too.
+        // Cancelling the enclosing live site-wide closure first is allowed; afterwards the unit-scoped and remaining windows can be cancelled too.
         await windows.CancelAsync(fixture.Owner, fixture.SiteId, current, CancellationToken.None);
+        await windows.CancelAsync(fixture.Owner, fixture.SiteId, liveUnit, CancellationToken.None);
         await windows.CancelAsync(fixture.Owner, fixture.SiteId, grown.Id, CancellationToken.None);
         await windows.CancelAsync(fixture.Owner, fixture.SiteId, ended.Id, CancellationToken.None);
         Assert.Equal(0L, await fixture.ScalarAsync(fixture.Parking,
@@ -909,7 +801,21 @@ public sealed class PostgresStructureWorkflowTests
     }
 
     private static PostgresMaintenanceWindowTestFacade MaintenanceWindows(DatabaseFixture fixture)
-        => new(new PostgresMaintenanceWindowStore(fixture.Parking), fixture);
+        => new(new PostgresMaintenanceWindowStore(
+            fixture.Parking,
+            fixture.ParkingContext,
+            maintenancePublisher: new RecordingMaintenancePublisher()), fixture);
+
+    private sealed class RecordingMaintenancePublisher : IFacilityMaintenancePublisher
+    {
+        public List<FacilityMaintenanceChangedV1> Events { get; } = [];
+
+        public Task StageChangedAsync(FacilityMaintenanceChangedV1 message, CancellationToken ct = default)
+        {
+            Events.Add(message);
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class PostgresMaintenanceWindowTestFacade(IMaintenanceWindowStore store, IOwnerAuthorizer owners)
     {
@@ -921,7 +827,7 @@ public sealed class PostgresStructureWorkflowTests
                 throw new StructureException("FORBIDDEN", "Current parking management access is required.");
             (start, end) = (Utc(start), Utc(end));
             MaintenanceWindowRules.ValidateCreate(unitId, slotId, reason, start, end, DateTime.UtcNow);
-            return await store.CreateAsync(owner, siteId, start, end, reason.Trim(), ct);
+            return await store.CreateAsync(owner, siteId, start, end, reason.Trim(), ct, unitId, slotId);
         }
 
         public async Task<ServiceState> StateAsync(
@@ -963,11 +869,10 @@ public sealed class PostgresStructureWorkflowTests
     }
 
     private static PostgresStructureOperationTestFacade Operations(DatabaseFixture fixture)
-        => new(new StructureOperationStore(fixture.Parking, fixture.Gates), new ResolvedPlanner(), fixture.UnitOfWork, fixture);
+        => new(new StructureOperationStore(fixture.Parking, fixture.Gates), fixture.UnitOfWork, fixture);
 
     private sealed class PostgresStructureOperationTestFacade(
         IStructureOperationStore store,
-        IStructureImpactPlanner planner,
         StructureEditHandlers unitOfWork,
         IOwnerAuthorizer owners)
     {
@@ -994,23 +899,6 @@ public sealed class PostgresStructureWorkflowTests
             operation = await store.ReadAsync(owner, site, operation.Id, cancellationToken);
             if (operation.Status == "completed") return operation;
 
-            await unitOfWork.RecoverAsync(owner, site, cancellationToken);
-            operation = await store.ReadAsync(owner, site, operation.Id, cancellationToken);
-            if (operation.Status == "completed") return operation;
-
-            var plan = await planner.PlanAsync(owner, site, operation.Id, edit, cancellationToken);
-            if (plan.Status != "resolved")
-            {
-                return await store.UpdateAsync(
-                    owner, operation.Id, plan.Status == "failed" ? "failed" : "pending",
-                    plan.Reason, plan.Impact, cancellationToken);
-            }
-
-            await store.UpdateAsync(
-                owner, operation.Id, "pending",
-                "Impact resolved; awaiting physical commit and projection acknowledgement.",
-                plan.Impact, cancellationToken);
-
             try
             {
                 await using (var session = await unitOfWork.BeginEditAsync(
@@ -1024,24 +912,16 @@ public sealed class PostgresStructureWorkflowTests
             }
             catch (StructureBatchException error)
             {
-                await store.UpdateAsync(owner, operation.Id, "failed", error.Message, plan.Impact, cancellationToken);
+                await store.UpdateAsync(owner, operation.Id, "failed", error.Message, null, cancellationToken);
                 throw;
             }
             catch (StructureException error)
             {
-                var status = error.Code is "STRUCTURE_IN_USE" or "STRUCTURE_BUSY" or "COMMITMENTS_UNAVAILABLE"
-                    ? "pending" : "failed";
+                var status = error.Code == "STRUCTURE_BUSY" ? "pending" : "failed";
                 return await store.UpdateAsync(
-                    owner, operation.Id, status, error.Message, plan.Impact, cancellationToken);
+                    owner, operation.Id, status, error.Message, null, cancellationToken);
             }
         }
-    }
-
-    private sealed class ResolvedPlanner : IStructureImpactPlanner
-    {
-        public Task<ReallocationPlan> PlanAsync(
-            OwnerScope owner, Guid siteId, Guid operationId, StructureEdit edit, CancellationToken cancellationToken)
-            => Task.FromResult(new ReallocationPlan("resolved", null, "{}"));
     }
 
     private sealed class PostgresStructureTestFacade(
@@ -1107,6 +987,7 @@ public sealed class PostgresStructureWorkflowTests
         private readonly string reservationDatabase;
         public NpgsqlDataSource Parking { get; }
         public NpgsqlDataSource Reservation { get; }
+        public ParkingDbContext ParkingContext { get; }
         private ReservationDbContext ReservationContext { get; }
         // A fresh context on the fixture's reservation database, used for cross-connection tests.
         public ReservationDbContext CreateReservationContext() =>
@@ -1114,7 +995,6 @@ public sealed class PostgresStructureWorkflowTests
         public OwnerScope Owner { get; } = new(Guid.NewGuid(), Guid.NewGuid());
         public Guid SiteId { get; private set; }
         public Guid UnitId { get; private set; }
-        public PostgresStructureSynchronizationRepository Store { get; }
         public ParkingGateConnectionPool Gates { get; }
         public OperationStructureTestHarness ReservationService { get; }
         public ReservationBridge Transport { get; }
@@ -1130,17 +1010,17 @@ public sealed class PostgresStructureWorkflowTests
             var settings = new NpgsqlConnectionStringBuilder(admin) { Database = parking };
             var parkingConnection = settings.ConnectionString;
             Parking = NpgsqlDataSource.Create(parkingConnection);
+            ParkingContext = new ParkingDbContext(new DbContextOptionsBuilder<ParkingDbContext>()
+                .UseNpgsql(Parking).Options);
             settings.Database = reservation;
             Reservation = NpgsqlDataSource.Create(settings.ConnectionString);
             ReservationContext = new ReservationDbContext(new DbContextOptionsBuilder<ReservationDbContext>()
                 .UseNpgsql(Reservation).Options);
             Gates = new(parkingConnection);
-            Store = new(Parking, Gates);
             ReservationService = new(ReservationContext);
             Transport = new(ReservationService);
-            var synchronization = new StructureSynchronizationHandlers(Store, Transport);
             Repository = new PostgresParkingStructureRepository(Parking);
-            UnitOfWork = new StructureEditHandlers(Repository, this, this, Transport, Store, StructureTestMediator.Create(synchronization));
+            UnitOfWork = new StructureEditHandlers(Repository, this, this);
             Service = new PostgresStructureTestFacade(Repository, UnitOfWork);
         }
 
@@ -1223,6 +1103,7 @@ public sealed class PostgresStructureWorkflowTests
         public async ValueTask DisposeAsync()
         {
             await Gates.DisposeAsync();
+            await ParkingContext.DisposeAsync();
             await ReservationContext.DisposeAsync();
             await Parking.DisposeAsync();
             await Reservation.DisposeAsync();

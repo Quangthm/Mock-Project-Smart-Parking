@@ -36,11 +36,10 @@ public sealed class CurrentAccessTests
     }
 
     [Fact]
-    public async Task OperationalPermissionRevocationDoesNotRevokeOwnProfileAccess()
+    public async Task ActiveAccountKeepsOwnProfileAccessWithoutOperationalGrants()
     {
         var fixture = new AuthTestFixture();
         var actor = await OwnProfileTests.ActorAsync(fixture);
-        fixture.User.Accounts.Single().Permissions = [];
         var current = await TestAccess.Service(fixture, actor, fixture.Clock).RequireAsync(default);
         Assert.Equal("DRIVER", current.RoleCode);
         Assert.Equal("driver", current.Role);

@@ -97,7 +97,6 @@ public sealed class OwnerRegistrationService(IIdentityWorkflowStore db, IPasswor
     private async Task RequireAdmin(Guid id, CancellationToken ct, bool lockRows = false)
     {
         await authorization.RequireOwnerReviewAsync(id, lockRows, ct);
-        await AccountWorkflowService.RequirePermissionAsync(db, id, "ACCOUNT_ADMIN", ct);
         if (!await db.IsActiveAdminAsync(id, ct))
             throw Error("FORBIDDEN", "Active Admin access is required.", 403);
     }

@@ -4,11 +4,15 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SmartParking.FacilityService.API.Middleware;
 using SmartParking.FacilityService.Application;
+using SmartParking.FacilityService.Application.Availability;
 using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
+using SmartParking.FacilityService.Application.Common.Interfaces.Services;
 using SmartParking.FacilityService.Application.DTOs;
 using SmartParking.FacilityService.Domain;
 using SmartParking.FacilityService.Persistence;
 using SmartParking.FacilityService.Infrastructure;
+using SmartParking.FacilityService.Infrastructure.Availability;
+using SmartParking.FacilityService.Infrastructure.Messaging;
 using SmartParking.FacilityService.Application.Reservations;
 
 namespace SmartParking.FacilityService.API;
@@ -50,8 +54,6 @@ public static class FacilityHost
             builder.Configuration.GetConnectionString("Parking")
                 ?? throw new InvalidOperationException("Configure ConnectionStrings:Parking."),
             builder.Configuration.GetValue("Services:ParkingGateLimit", 16)));
-        builder.Services.AddScoped<IStructureSynchronizationRepository, PostgresStructureSynchronizationRepository>();
-        builder.Services.AddHostedService<StructureSynchronizationWorker>();
         builder.Services.AddScoped<IOccupancyProjectionRepository, OccupancyProjectionRepository>();
         // Occupancy projection is enabled only when the broker is configured; without it the
         // projection tables stay untouched and the operator layout keeps serving its snapshot.
@@ -61,7 +63,6 @@ public static class FacilityHost
             builder.Services.AddHostedService<OccupancyProjectionWorker>();
         }
         builder.Services.AddScoped<IStructureOperationStore, StructureOperationStore>();
-        builder.Services.AddHttpClient<IStructureImpactPlanner, StructureImpactPlanner>(c => { c.BaseAddress = new Uri(builder.Configuration["Services:Reservation"] ?? "http://localhost:5055/"); c.Timeout = TimeSpan.FromSeconds(15); c.DefaultRequestHeaders.Add("X-Service-Key", key); });
         var configuredOrigins = builder.Configuration["Cors:AllowedOrigins"];
         var allowedOrigins = !string.IsNullOrWhiteSpace(configuredOrigins)
             ? configuredOrigins.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
@@ -70,14 +71,28 @@ public static class FacilityHost
         builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
         builder.Services.AddHttpClient<OperatorSiteClient>(c => { c.BaseAddress = new(builder.Configuration["Services:User"] ?? "http://localhost:5035/"); c.Timeout = TimeSpan.FromSeconds(10); });
         builder.Services.AddScoped<IOperatorSiteAuthorizer>(s => s.GetRequiredService<OperatorSiteClient>());
+        builder.Services.Configure<FacilityResourceAvailabilityOptions>(
+            builder.Configuration.GetSection(FacilityResourceAvailabilityOptions.SectionName));
+        builder.Services.AddSingleton<IModelAssetContentSource, FileSystemModelAssetContentSource>();
+        builder.Services.AddSingleton<IModelMappingIdentityResolver, ModelMappingIdentityResolver>();
+        builder.Services.AddSingleton<IFacilityDiscoveryTokenSigner, RsaFacilityDiscoveryTokenSigner>();
+        builder.Services.AddHttpClient<ResourceAvailabilityClient>(c =>
+        {
+            c.BaseAddress = new(builder.Configuration["Discovery:ResourceAvailability:BaseAddress"]
+                ?? builder.Configuration["Services:Reservation"]
+                ?? "http://localhost:5055/");
+            c.Timeout = Timeout.InfiniteTimeSpan;
+        });
+        builder.Services.AddScoped<IResourceAvailabilityClient>(s => s.GetRequiredService<ResourceAvailabilityClient>());
         builder.Services.AddScoped<IOperatorOperationsStore, OperatorOperationsStore>();
         builder.Services.AddScoped<OperatorOperationsService>();
         builder.Services.AddScoped<IOperatorGateSlotRepository, OperatorGateSlotRepository>();
         builder.Services.AddScoped<IMaintenanceWindowStore, PostgresMaintenanceWindowStore>();
+        builder.Services.AddScoped<IEmergencyRestrictionStore, PostgresEmergencyRestrictionStore>();
 
         // Application Layer CQRS & Pipeline Behaviors
         builder.Services.AddApplicationServices();
-        builder.Services.AddReservationSlotMessaging(builder.Configuration);
+        builder.Services.AddFacilityMessaging(builder.Configuration);
         builder.Services.AddExceptionHandler<FacilityExceptionHandler>();
         ApiErrors.Configure(builder.Services);
         builder.Services.AddReservationServiceAuthentication(builder.Configuration);

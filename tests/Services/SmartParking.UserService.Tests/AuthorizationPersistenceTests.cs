@@ -29,9 +29,9 @@ public sealed class AuthorizationPersistenceTests
                 """);
         var owner = new User { Id = Guid.NewGuid(), FullName = "Owner", PasswordHash = "unused",
             Accounts = [
-                new Account { Id = Guid.NewGuid(), RoleCode = "BUSINESS_OWNER", TenantId = allowedTenant,
-                    Permissions = ["OPERATOR_MANAGE", "PARKING_MANAGE"] },
-                new Account { Id = Guid.NewGuid(), RoleCode = "BUSINESS_OWNER", TenantId = deniedTenant, Permissions = [] }
+                new Account { Id = Guid.NewGuid(), RoleCode = "BUSINESS_OWNER", TenantId = allowedTenant },
+                new Account { Id = Guid.NewGuid(), RoleCode = "BUSINESS_OWNER", TenantId = deniedTenant,
+                    AdminDisabledAt = clock.Now, AdminDisabledReason = "Tenant disabled" }
             ] };
         db.Users.Add(owner);
         await db.SaveChangesAsync();
@@ -47,9 +47,9 @@ public sealed class AuthorizationPersistenceTests
         parking.Sites[siteB] = allowedTenant;
         parking.Sites[deniedSite] = deniedTenant;
         CreateOperatorDto Request(params Guid[] sites) => new() { FullName = "Operator", Email = "operator@example.test",
-            SiteIds = sites, Permissions = ["DEVICE_MANAGE"] };
+            SiteIds = sites };
 
-        // Permission from the first membership cannot authorize the second tenant.
+        // An active membership on the first tenant cannot authorize an admin-disabled membership on the second tenant.
         Assert.Equal("SITE_ACCESS_DENIED", (await Assert.ThrowsAsync<AuthException>(() =>
             provisioning.Handle(new CreateOperatorCommand(owner.Id.Value, Request(deniedSite)), default))).Code);
         Assert.Empty(await db.OperatorGrants.ToListAsync());
@@ -73,9 +73,9 @@ public sealed class AuthorizationPersistenceTests
         Assert.Equal(2, (await operatorAccess.OperatorAssignmentsAsync(created.Id, default)).Count);
         await db.OperatorGrants.Where(g => g.AccountId == target.Id).ExecuteDeleteAsync();
         Assert.Equal("FORBIDDEN", (await Assert.ThrowsAsync<AuthException>(() =>
-            operatorAccess.OperatorScopeAsync(target.SiteId!.Value, OperatorScopeAction.AssignedSite, default))).Code);
+            operatorAccess.OperatorScopeAsync(target.SiteId!.Value, default))).Code);
         Assert.Equal(allowedTenant, Assert.Single((await operatorAccess.OperatorScopeAsync(bound.SiteId!.Value,
-            OperatorScopeAction.AssignedSite, default)).TenantIds));
+            default)).TenantIds));
         await db.Accounts.Where(a => a.Id == bound.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, "LOCKED"));
         Assert.Equal("FORBIDDEN", (await Assert.ThrowsAsync<AuthException>(() =>
             operatorAccess.OperatorAssignmentsAsync(created.Id, default))).Code);

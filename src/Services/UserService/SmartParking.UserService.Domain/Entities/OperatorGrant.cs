@@ -7,5 +7,4 @@ public sealed class OperatorGrant
     public Account Account { get; set; } = null!;
     public Guid CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
-    public string[] Permissions { get; set; } = [];
 }

@@ -25,8 +25,6 @@ public sealed class OperationalLayoutReadPathTests
             new GetOperationalLayoutQuery(Guid.NewGuid(), null, null), CancellationToken.None);
 
         Assert.Equal(0, commitments.ReadSnapshotCalls);
-        Assert.Equal(0, commitments.AcquireCalls);
-        Assert.Equal(0, commitments.ReleaseCalls);
 
         // The reader's full-site masked counts flow through the single redaction choke point.
         Assert.Equal(14, layout.Metrics.ReservedCount);
@@ -37,9 +35,6 @@ public sealed class OperationalLayoutReadPathTests
     private sealed class RecordingCommitments : IStructureCommitments
     {
         public int ReadSnapshotCalls { get; private set; }
-        public int AcquireCalls { get; private set; }
-        public int ReleaseCalls { get; private set; }
-        public int ForceReleaseCalls { get; private set; }
 
         public Task<CommitmentSnapshot> ReadSnapshotAsync(
             Guid tenantId, Guid siteId, CancellationToken cancellationToken)
@@ -47,31 +42,6 @@ public sealed class OperationalLayoutReadPathTests
             ReadSnapshotCalls++;
             throw new InvalidOperationException(
                 "ReadOperationalAsync must not read a structure commitment snapshot.");
-        }
-
-        public Task<CommitmentSnapshot> AcquireAsync(
-            Guid tenantId, Guid siteId, Guid token, CancellationToken cancellationToken)
-        {
-            AcquireCalls++;
-            throw new InvalidOperationException(
-                "ReadOperationalAsync must not acquire a structure commitment hold.");
-        }
-
-        public Task ReleaseAsync(
-            Guid tenantId, Guid siteId, Guid token, StructureOutcome? outcome,
-            CancellationToken cancellationToken)
-        {
-            ReleaseCalls++;
-            throw new InvalidOperationException(
-                "ReadOperationalAsync must not release a structure commitment hold.");
-        }
-
-        public Task ForceReleaseAsync(
-            Guid tenantId, Guid siteId, CancellationToken cancellationToken)
-        {
-            ForceReleaseCalls++;
-            throw new InvalidOperationException(
-                "ReadOperationalAsync must not force-release a structure commitment hold.");
         }
     }
 

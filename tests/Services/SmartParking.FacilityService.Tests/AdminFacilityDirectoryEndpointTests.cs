@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http;
 using SmartParking.FacilityService.API;
 using SmartParking.FacilityService.Application.Common.Interfaces.Persistence;
-using SmartParking.FacilityService.Infrastructure;
 
 namespace SmartParking.FacilityService.Tests;
 
@@ -89,9 +88,6 @@ public sealed class AdminFacilityDirectoryEndpointTests
                 services.PostConfigureAll<HttpClientFactoryOptions>(options =>
                     options.HttpMessageHandlerBuilderActions.Add(handler =>
                         handler.PrimaryHandler = new AdminFacilityDirectoryIdentityHandler(calls)));
-                var worker = services.FirstOrDefault(descriptor =>
-                    descriptor.ImplementationType == typeof(StructureSynchronizationWorker));
-                if (worker is not null) services.Remove(worker);
             });
         });
 }

@@ -104,5 +104,11 @@ public sealed class SimulatePaidGateDepartureCommandHandler(
                 }
             }
         }
+        // The consumer may own the outer transaction; emit Operations booking/session invalidation only
+        // so checkout UI refreshes session state even if Facility slot release fails or is a no-op.
+        realtimeOutbox.AddSnapshotRequired(request.SiteId, request.OccurredAt, ["bookings"]);
+        await work.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        await GateDeparture.ReleaseScannedSlotAsync(session, gateSlots, ct);
     }
 }

@@ -61,7 +61,6 @@ public sealed class OwnProfileTests
         var events = new RecordingProfilePublisher();
         f.User.AvatarUrl = "https://legacy.example.test/" + new string('a', 300);
         f.User.Phone = "+84912345678";
-        f.User.Accounts.Single().Permissions = [];
         var password = f.User.PasswordHash;
         var handler = new UpdateOwnProfileCommandHandler(f, TestAccess.Service(f, actor, f.Clock), actor, events, f.Clock);
         var response = await handler.Handle(new("  Nguyễn  An  "), default);
@@ -71,7 +70,6 @@ public sealed class OwnProfileTests
         Assert.Equal("+84912345678", f.User.Phone);
         Assert.Equal(password, f.User.PasswordHash);
         Assert.Equal(UserStatus.Active, f.User.Status);
-        Assert.Empty(f.User.Accounts.Single().Permissions!);
         Assert.Equal("ACTIVE", f.User.Accounts.Single().Status);
         var fact = Assert.IsType<UserProfileNameChanged>(Assert.Single(events.Events));
         Assert.Equal(actor.AccountId, fact.ActorAccountId);
@@ -145,7 +143,6 @@ public sealed class OwnProfileTests
         Assert.Null(f.User.Phone);
         Assert.Equal(UserStatus.Active, f.User.Status);
         Assert.Equal("DRIVER", f.User.Accounts.Single().RoleCode);
-        Assert.Null(f.User.Accounts.Single().Permissions);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, (await host.Client.DeleteAsync("/api/auth/me/avatar")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("/api/profile/me")).StatusCode);
     }
@@ -260,18 +257,5 @@ public sealed class OwnProfileTests
             Client.DefaultRequestHeaders.Authorization = new("Bearer", data.GetProperty("accessToken").GetString());
         }
         public async ValueTask DisposeAsync() => await app.DisposeAsync();
-    }
-}
-
-internal sealed class RecordingProfilePublisher : IEventPublisher
-{
-    public List<IIntegrationEventMessage> Events { get; } = [];
-    public Task PublishAsync<T>(T message, CancellationToken cancellationToken) where T : class, IIntegrationEventMessage
-    {
-        cancellationToken.ThrowIfCancellationRequested(); Events.Add(message); return Task.CompletedTask;
-    }
-    public async Task PublishManyAsync<T>(IEnumerable<T> messages, CancellationToken cancellationToken) where T : class, IIntegrationEventMessage
-    {
-        foreach (var message in messages) await PublishAsync(message, cancellationToken);
     }
 }
