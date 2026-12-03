@@ -888,13 +888,13 @@ function Get-SeedSchemaState([string]$Service) {
             'system_terms_and_conditions','media_assets','media_holds','tenants','uq_active_vehicle_plate')
         'facility-db'=@('tenants','parking_sites','parking_slots','spatial_units','spatial_unit_capacities','slot_compatibilities',
             'owner_onboarding_provisions','structure_backup_policies','structure_maintenance_windows',
-            'facility_discovery_publications','facility_discovery_version','processed_events','slot_sequence_watermarks','occupancy_release_ledger')
+            'facility_discovery_publications','facility_discovery_version')
         'payment-db'=@('tariffs','policy_revisions','reservation_quotes','payment_orders','payment_transactions','invoices',
             'subscription_financial_terms','subscription_financial_term_revisions')
         'operations-db'=@('operational_policies','operational_policy_drafts','reservation_terms','reservations','reservation_requests',
             'parking_sessions','slot_allocations','reservation_cancellation_evidence','reservation_admission_sagas','structure_site_state',
             'structure_edit_holds','site_capacity_pools','structure_release_receipts','reservation_quota_configs','parking_pass_plans',
-            'parking_pass_plan_revisions','subscribed_vehicles','outbox_events','site_event_sequences','uq_operational_policy_revision')
+            'parking_pass_plan_revisions','subscribed_vehicles','outbox_events','uq_operational_policy_revision')
     }[$Service]
     $quoted = ($markers | ForEach-Object { "'$_'" }) -join ','
     $specific = switch ($Service) {
@@ -938,8 +938,8 @@ function Initialize-SeedSchemas {
     $order = [ordered]@{'user-db'='User';'facility-db'='Parking';'payment-db'='Payment';'operations-db'='Operation'}
     $supported = @{
         'user-db'=@('media_assets,media_holds')
-        'facility-db'=@('occupancy_release_ledger,processed_events,slot_sequence_watermarks')
-        'operations-db'=@('outbox_events,site_event_sequences')
+        'facility-db'=@()
+        'operations-db'=@('outbox_events')
         'payment-db'=@()
     }
     $discoveryMissing = 'facility_discovery_publications,facility_discovery_version'

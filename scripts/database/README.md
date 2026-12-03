@@ -20,19 +20,25 @@ will disagree in ways that look like application bugs.
 Six service databases use **seven** canonical SQL files: Facility loads both `02` and
 `03a`. Fresh Compose initialization mounts only `microservices/*.sql`:
 
-- `02-facility-service-db.sql` includes SPARK-244 projection ledgers, MassTransit
-  inbox/outbox (including preflight/post-verification), and discovery publication
+- `02-facility-service-db.sql` includes the Facility MassTransit
+  inbox/outbox with preflight and post-upgrade verification, and discovery publication
   tables/functions/triggers. No existing site is automatically published.
 - `03b-reservation-operations-service-db.sql` includes the realtime event outbox,
-  lease column/indexes and per-site sequence allocator.
+  lease column and indexes used to claim and broadcast pending refreshes.
 - `06-iot-recognition-service-db.sql` declares the final Assistant management,
   connection-test, Account-owned conversation/message/request and current-chat schema.
 
 For an initialized supported base, `apply-workflow-migrations.ps1` skips the full
-base and reuses bounded, rerunnable canonical sections for Facility projection/outbox
+base and reuses bounded, rerunnable canonical sections for the Facility transactional outbox
 and Operations realtime outbox. Facility outbox runs in a transaction with a five-second
 lock timeout, verifies column/constraint/index compatibility, and aborts on conflict.
-The quoted MassTransit relation probes use SQL stdin for Windows PowerShell 5.1.
+Operations checks the realtime worker's column types, nullability and event primary
+key inside the upgrade transaction. Its existing MassTransit section provisions the
+three EF tables and indexes. The runner probes quoted MassTransit names via SQL stdin
+on both services. For an existing Operations MassTransit installation with an unknown
+shape, compare its columns, keys and indexes with section SPARK-393 before rollout.
+Existing Facility projection ledgers and the Operations per-site sequence allocator
+can remain in place with their historical rows.
 Do not reset volumes to repair an incompatible schema or erase pending messages.
 
 Discovery and Assistant **existing-data upgrades remain manually reviewed**. Their
@@ -83,7 +89,7 @@ service, canonical microservice base scripts mounted as init scripts) and driven
 `setup.ps1`. `parking_sessions.location_scanned_at` is part of the initial
 `microservices/03b-reservation-operations-service-db.sql` schema. There is no
 Operation scan overlay. For an existing OperationDb, the workflow script only
-verifies this column; it does not alter an initialized database. A missing column
+verifies this column. Its outbox upgrades apply independently. A missing column
 requires a separately reviewed migration or an explicitly authorized clean rebuild.
 - User & Access MFA, refresh/replay, and Owner lot-setup requirements are part of `microservices/01-user-access-service-db.sql`.
 - Facility owner-onboarding, structure synchronizations, slot constraints, maintenance windows, and operator support tables are consolidated directly into `microservices/02-facility-service-db.sql`.

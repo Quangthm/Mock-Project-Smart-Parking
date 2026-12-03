@@ -28,7 +28,7 @@ internal sealed class FacilityDiscoveryFixture : IAsyncDisposable
         DataSource = NpgsqlDataSource.Create(settings.ConnectionString);
     }
 
-    public static async Task<FacilityDiscoveryFixture> CreateAsync(params string[] additionalDdl)
+    public static async Task<FacilityDiscoveryFixture> CreateAsync()
     {
         var admin = Environment.GetEnvironmentVariable("SMARTPARK_STRUCTURE_TEST_CONNECTION")
             ?? throw new InvalidOperationException(
@@ -45,7 +45,7 @@ internal sealed class FacilityDiscoveryFixture : IAsyncDisposable
         try
         {
             var root = FindRepositoryRoot();
-            foreach (var file in DdlFiles.Concat(additionalDdl))
+            foreach (var file in DdlFiles)
                 await fixture.ExecuteAsync(await File.ReadAllTextAsync(Path.Combine(root, file)));
             await fixture.SeedAsync();
             return fixture;
