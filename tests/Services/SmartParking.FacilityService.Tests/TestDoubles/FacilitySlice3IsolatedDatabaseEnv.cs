@@ -76,7 +76,6 @@ internal sealed partial class FacilitySlice3IsolatedDatabaseEnv : IAsyncDisposab
             {
                 "scripts/database/microservices/02-facility-service-db.sql",
                 "scripts/database/microservices/03a-parking-structure-ops-service-db.sql",
-                "scripts/database/integration/realtime-projection.sql",
                 "scripts/database/integration/facility-transactional-outbox.sql"
             })
             {

@@ -14,8 +14,7 @@ internal sealed class OccupancyProjectionFixture : IAsyncDisposable
     private static readonly string[] DdlFiles =
     [
         "scripts/database/microservices/02-facility-service-db.sql",
-        "scripts/database/microservices/03a-parking-structure-ops-service-db.sql",
-        "scripts/database/integration/realtime-projection.sql"
+        "scripts/database/microservices/03a-parking-structure-ops-service-db.sql"
     ];
 
     private readonly string adminConnection;
