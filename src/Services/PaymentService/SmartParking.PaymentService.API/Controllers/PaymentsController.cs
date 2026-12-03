@@ -134,7 +134,9 @@ public class PaymentsController : ControllerBase
             PenaltyReason: request.PenaltyReason,
             IdempotencyKey: request.IdempotencyKey,
             DepositAmount: request.DepositAmount,
-            DevelopmentTestAmount: request.DevelopmentTestAmount
+            DevelopmentTestAmount: request.DevelopmentTestAmount,
+            BaseFeeCovered: request.BaseFeeCovered,
+            FineAttributionJson: request.FineAttributionJson
         );
 
         var result = await _mediator.Send(command, cancellationToken);

@@ -94,7 +94,10 @@ internal sealed class CancellationTestHarness :
         var sess = Sessions.FirstOrDefault(s => s.ReservationId == r.Id && s.ExitTime == null)
                    ?? Sessions.FirstOrDefault(s => s.ReservationId == r.Id);
         var ev = CancellationEvidences.SingleOrDefault(e => e.ReservationId == r.Id);
-        return Task.FromResult<BookingReadResult?>(new(r, alloc?.SlotId, alloc?.AllocationStatus, sess?.Id, sess?.SessionStatus, ev?.Reason));
+        return Task.FromResult<BookingReadResult?>(new(r, alloc?.SlotId, alloc?.AllocationStatus, sess?.Id,
+            CancellationReason: ev?.Reason,
+            CancelledAt: ev?.CancelledAt,
+            PhysicalSessionState: sess?.SessionStatus));
     }
 
     public Task<IReadOnlyList<BookingReadResult>> ListOwnBookingsAsync(Guid accountId, int take, DateTimeOffset? before, Guid? beforeId, CancellationToken ct, DateTimeOffset? from = null, DateTimeOffset? to = null) =>
@@ -129,6 +132,12 @@ internal sealed class CancellationTestHarness :
 
     public Task<IReadOnlyList<ReservationPolicyRevision>> ReadEffectiveAsync(Guid tenantId, Guid siteId, DateTimeOffset at, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ReservationPolicyRevision>>(Policies);
+
+    Task<ParkingSessionRow?> IParkingSessionRepository.FindByIdAsync(Guid sessionId, CancellationToken cancellationToken) =>
+        Task.FromResult(Sessions.SingleOrDefault(s => s.Id == sessionId));
+    public Task<IReadOnlyList<ParkingSessionRow>> ListByAccountAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ParkingSessionRow>>(Sessions.Where(s => s.AccountId == accountId)
+            .OrderByDescending(s => s.EntryTime).ToArray());
 
     public Task<ParkingSessionRow?> FindByReservationAsync(Guid tenantId, Guid siteId, Guid reservationId, bool active, CancellationToken ct) =>
         Task.FromResult(Sessions.FirstOrDefault(s => s.TenantId == tenantId && s.SiteId == siteId && s.ReservationId == reservationId && (active ? s.ExitTime == null : s.ExitTime != null)));

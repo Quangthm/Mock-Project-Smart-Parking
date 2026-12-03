@@ -5,13 +5,13 @@ using Microsoft.Extensions.DependencyInjection;
 using SmartParking.NotificationAuditService.Application;
 using SmartParking.NotificationAuditService.Application.Common.Interfaces.Persistence;
 using SmartParking.NotificationAuditService.Application.Common.Interfaces.Ports;
-using SmartParking.NotificationAuditService.Application.Contracts.Notifications;
 using SmartParking.NotificationAuditService.Domain.Enums;
 using SmartParking.NotificationAuditService.Infrastructure.Adapters.Delivery;
 using SmartParking.NotificationAuditService.Infrastructure.Consumers;
 using SmartParking.NotificationAuditService.Persistence.Context;
 using SmartParking.NotificationAuditService.Persistence.Repositories;
 using SmartParking.NotificationAuditService.Persistence.Seed;
+using SmartParking.OperationService.Application.Reservations;
 using SmartParking.PaymentService.Domain.Events;
 
 namespace SmartParking.NotificationAuditService.Tests.Infrastructure;
@@ -59,35 +59,35 @@ public class NotificationConsumersIntegrationTests
         try
         {
             var eventId = Guid.NewGuid();
-            var driverId = Guid.NewGuid();
+            var accountId = Guid.NewGuid();
+            var userId = Guid.NewGuid();
             var reservationId = Guid.NewGuid();
+            var confirmedAt = DateTimeOffset.UtcNow;
 
-            var message = new ReservationConfirmedNotificationEvent
-            {
-                EventId = eventId,
-                ReservationId = reservationId,
-                DriverId = driverId,
-                SiteId = Guid.NewGuid(),
-                SiteName = "Central Lot",
-                SlotCode = "C-01",
-                StartTime = DateTimeOffset.UtcNow,
-                EndTime = DateTimeOffset.UtcNow.AddHours(2),
-                OccurredAt = DateTimeOffset.UtcNow
-            };
+            var message = new ReservationConfirmedV1(
+                EventId: eventId,
+                ReservationId: reservationId,
+                AccountId: accountId,
+                TenantId: Guid.NewGuid(),
+                SiteId: Guid.NewGuid(),
+                ConfirmedAt: confirmedAt,
+                UserId: userId);
 
             await harness.Bus.Publish(message);
 
             var consumerHarness = harness.GetConsumerHarness<ReservationNotificationConsumer>();
-            Assert.True(await consumerHarness.Consumed.Any<ReservationConfirmedNotificationEvent>());
+            Assert.True(await consumerHarness.Consumed.Any<ReservationConfirmedV1>());
 
             using var scope = provider.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<NotificationAuditDbContext>();
-            var saved = await db.DurableNotifications.FirstOrDefaultAsync(n => n.RecipientId == driverId);
+            var saved = await db.DurableNotifications.FirstOrDefaultAsync(n => n.RecipientId == userId);
 
             Assert.NotNull(saved);
             Assert.Equal(NotificationStatus.DELIVERED, saved.Status);
-            Assert.Equal($"RES_{eventId}_{driverId}", saved.IdempotencyKey);
+            Assert.Equal($"RES_{eventId}_{userId}", saved.IdempotencyKey);
             Assert.Equal("RESERVATION_CONFIRMED", saved.TemplateCode);
+            Assert.Equal("Đặt chỗ đỗ xe thành công", saved.Title);
+            Assert.Contains(reservationId.ToString(), saved.Message);
         }
         finally
         {
@@ -278,6 +278,81 @@ public class NotificationConsumersIntegrationTests
             Assert.Equal("GUEST", audit.ActorRole);
             Assert.Equal(Guid.Empty, audit.ActorId);
             Assert.Equal(orderId, audit.ResourceId);
+        }
+        finally
+        {
+            await harness.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task PaymentConsumer_WhenReservationDepositWithUserIdPublished_ShouldPersistDepositCopyKeyedByUserId()
+    {
+        var services = new ServiceCollection();
+        var dbName = Guid.NewGuid().ToString();
+
+        services.AddDbContext<NotificationAuditDbContext>(opt =>
+            opt.UseInMemoryDatabase(dbName));
+
+        services.AddLogging();
+        services.AddApplicationServices();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<INotificationTemplateRepository, NotificationTemplateRepository>();
+        services.AddScoped<ICentralAuditProjectionRepository, CentralAuditProjectionRepository>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+        services.AddScoped<INotificationChannelAdapter, InAppDeliveryAdapter>();
+        services.AddScoped<INotificationChannelAdapter, LocalEmailCaptureAdapter>();
+        services.AddScoped<INotificationChannelAdapter, LocalSmsFixtureAdapter>();
+        services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
+
+        services.AddMassTransitTestHarness(cfg =>
+        {
+            cfg.AddConsumer<PaymentNotificationConsumer>();
+        });
+
+        var provider = services.BuildServiceProvider();
+        var harness = provider.GetRequiredService<ITestHarness>();
+        await harness.Start();
+
+        try
+        {
+            var eventId = Guid.NewGuid();
+            var accountId = Guid.NewGuid();
+            var userId = Guid.NewGuid();
+
+            await harness.Bus.Publish(new PaymentSucceededV1
+            {
+                EventId = eventId,
+                OccurredAt = DateTimeOffset.UtcNow,
+                CorrelationId = "123456",
+                PaymentOrderId = Guid.NewGuid(),
+                PaymentTransactionId = Guid.NewGuid(),
+                PaymentMethod = "PAYOS",
+                TenantId = Guid.NewGuid(),
+                SiteId = Guid.NewGuid(),
+                ReferenceType = "RESERVATION",
+                ReferenceId = Guid.NewGuid(),
+                PlateNumber = "51A-123.45",
+                AccountId = accountId,
+                UserId = userId,
+                Amount = 40_000m,
+                ParkingFee = 40_000m,
+                Currency = "VND",
+                SettlementClassification = "REVIEWED_RESERVATION_ORDER_PAID"
+            });
+
+            var consumerHarness = harness.GetConsumerHarness<PaymentNotificationConsumer>();
+            Assert.True(await consumerHarness.Consumed.Any<PaymentSucceededV1>());
+
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<NotificationAuditDbContext>();
+
+            var saved = await db.DurableNotifications.FirstOrDefaultAsync(n => n.RecipientId == userId);
+            Assert.NotNull(saved);
+            Assert.Equal($"PAY_{eventId}_{userId}", saved.IdempotencyKey);
+            Assert.Equal("Thanh toán đặt cọc thành công", saved.Title);
+            Assert.DoesNotContain("ân hạn 15 phút", saved.Message);
         }
         finally
         {

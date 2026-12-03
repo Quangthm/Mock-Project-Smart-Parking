@@ -3,12 +3,14 @@ import { Modal } from "../../../components/ui/Modal"
 import { LotActionMenu } from "./LotActionMenu"
 import { useApp } from "../../../context/AppContext"
 import { useServerRefresh } from "../../../lib/serverRefresh"
+import type { Site } from "../../../lib/parkingApi"
 import { RoundedSelect } from "../../../components/ui/RoundedSelect"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { PageHeader } from "../../../components/ui/PageHeader"
 import { useLotManagement } from "./useLotManagement"
 import { LotDetailModal } from "./LotDetailModal"
 import { LotEditModal } from "./LotEditModal"
+import { PublishLotDialog } from "./PublishLotDialog"
 
 const lotColumns = [
   { id: "setup", label: "Setup", width: 200 },
@@ -41,6 +43,7 @@ export function LotManagement({ siteFilterId = "all" }: { siteFilterId?: string 
     if (!model.loading && !model.refreshing && !model.editSite && !model.detailSite) model.refresh()
   })
   const [settings, setSettings] = useState(defaultSettings)
+  const [publishSite, setPublishSite] = useState<Site | null>(null)
   const [draft, setDraft] = useState<TableSettings | null>(null)
   const [page, setPage] = useState(1)
   const [dragColumn, setDragColumn] = useState<LotColumnId | null>(null)
@@ -303,6 +306,7 @@ export function LotManagement({ siteFilterId = "all" }: { siteFilterId?: string 
                           { label: "Breakdown", icon: "chart", run: () => setDetailSite({ site, setup, metrics, structure, structureError }) },
                           { label: "Structure", icon: "grid", run: () => handleNavigateToStructure(site.id) },
                           { label: "Edit", icon: "clipboard", run: () => setEditSite(site) },
+                          { label: "Publish to map", icon: "map-pin", run: () => setPublishSite(site) },
                         ]}
                         onMore={() => setDraft(settings)} />
                     </td>
@@ -418,6 +422,7 @@ export function LotManagement({ siteFilterId = "all" }: { siteFilterId?: string 
       </Modal>}
       <LotDetailModal model={model} />
       <LotEditModal model={model} />
+      {publishSite && <PublishLotDialog key={publishSite.id} site={publishSite} onClose={() => setPublishSite(null)} />}
     </div>
   )
 }

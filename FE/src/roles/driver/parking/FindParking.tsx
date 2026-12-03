@@ -3,18 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import * as maptilersdk from "@maptiler/sdk"
 import { animate } from "animejs"
 import "@maptiler/sdk/dist/maptiler-sdk.css"
-import { driverData as store } from "../data/data"
-import type { LotType, ParkingLot, ParkingSlot } from "../../../lib/types"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { PageHeader } from "../../../components/ui/PageHeader"
 import { getDrivingRoute, type DrivingRoute } from "../../../lib/routingApi"
-import { ParkingDetailsPanel, type VehicleCapacityInfo } from "./ParkingDetailsPanel"
+import { ParkingDetailsPanel } from "./ParkingDetailsPanel"
 import { useApp } from "../../../context/AppContext"
-import { searchDiscoveryLots, type DiscoveryLotItem, type OriginSource } from "../../../lib/driverDiscoveryApi"
-import { parkingApi } from "../../../lib/parkingApi"
-import { getSessionGeneration } from "../../../lib/authApi"
-import { driverParkingLayout } from "../../../lib/driverSlotMapping"
-import { distanceKm, validCoordinates, type LatLng } from "../../../lib/parkingCoordinates"
+import { DiscoveryError, discoveryAvailabilityLabel, discoveryPriceLabel, getLastBookedLocation, searchDiscoveryLots, type DiscoveryLotItem, type DiscoveryLotType, type DiscoverySearchParams, type DiscoverySort, type DiscoveryVehicleType } from "../../../lib/driverDiscoveryApi"
+import type { BookingEntryIntent } from "../booking/bookingEntry"
+import { validCoordinates, type LatLng } from "../../../lib/parkingCoordinates"
 
 type MapState = "loading" | "ready" | "missing-key" | "error"
 type MapStyleName = "streets" | "satellite" | "hybrid"
@@ -23,106 +19,37 @@ function mapStyleUrl(style: MapStyleName, apiKey: string, theme: "light" | "dark
   const styleId = style === "streets" && theme === "dark" ? "streets-v4-dark" : mapStyleIds[style]
   return `https://api.maptiler.com/maps/${styleId}/style.json?key=${encodeURIComponent(apiKey)}`
 }
-const lotTypeLabels: Record<LotType, string> = { outdoor: "Outdoor", basement: "Underground", "multi-storey": "Indoor (Multi-storey)" }
-const serverSiteId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-const maxLayoutRequests = 3
-type DriverLayout = ReturnType<typeof driverParkingLayout>
-type DriverParkingLot = ParkingLot & { layoutUnavailable?: boolean }
-
-function availableSpaces(lot: ParkingLot) { return Array.isArray(lot.slots) ? lot.slots.filter((slot) => slot.status === "available").length : 0 }
-function hasAvailabilityData(lot: DriverParkingLot) {
-  return !lot.layoutUnavailable && Array.isArray(lot.slots)
-}
-function availabilityLevel(lot: DriverParkingLot) {
-  if (!hasAvailabilityData(lot)) return "unknown"
-  const available = availableSpaces(lot)
-  if (available === 0) return "full"
-  const capacity = Math.max(lot.slots.length, lot.totalSlots || 0)
-  return capacity > 0 && available / capacity < 0.3 ? "limited" : "open"
-}
-function formatRate(rate: number) { return Number.isFinite(rate) ? `${rate.toLocaleString("vi-VN")} VND` : "Rate unavailable" }
+const lotTypeLabels: Record<DiscoveryLotType, string> = { outdoor: "Outdoor", basement: "Underground", multi_storey: "Indoor (Multi-storey)" }
+const defaultCenter = { lat: 10.7769, lng: 106.7009 }
 const routeSourceId = "smartparking-driving-route"
 const routeLayerId = "smartparking-driving-route-line"
-// Shown verbatim when the browser denies or cannot provide GPS (AC-1 manual fallback).
-const GPS_DENIED_MESSAGE = "GPS access was denied. You can manually enter an address to search nearby parking."
-// ISO-4217 currencies with no minor unit, so the minor amount is already the display amount.
-const zeroDecimalCurrencies = new Set(["VND", "JPY", "KRW", "IDR", "CLP", "ISK", "HUF"])
-function amountToMajorUnits(amountMinor: number, currency: string) {
-  if (!Number.isFinite(amountMinor)) return NaN
-  return zeroDecimalCurrencies.has(currency.toUpperCase()) ? amountMinor : amountMinor / 100
-}
-function mapDiscoveryLotType(value: string): LotType {
-  if (value === "BASEMENT") return "basement"
-  if (value === "MULTI_STOREY") return "multi-storey"
-  return "outdoor"
-}
-// Discovery returns lot-level facts only, so availability is projected onto the
-// existing ParkingLot.slots shape (one available slot per reported free space).
-// UNKNOWN availability keeps `slots` non-array so the current UI renders it as unknown.
-function mapDiscoveryLot(item: DiscoveryLotItem): ParkingLot {
-  const { status, availableCount } = item.availability
-  let slots: ParkingSlot[]
-  if (status === "FULL") {
-    slots = []
-  } else if (status === "AVAILABLE" && typeof availableCount === "number" && Number.isFinite(availableCount)) {
-    slots = Array.from({ length: Math.max(0, Math.trunc(availableCount)) }, (_, index) => ({
-      id: `${item.siteId}-slot-${index + 1}`,
-      number: String(index + 1),
-      floor: 1,
-      status: "available" as const,
-    }))
-  } else {
-    slots = undefined as unknown as ParkingSlot[]
-  }
-  return {
-    // AC-2: discovery siteId is carried through unchanged; never regenerated or hashed.
-    id: item.siteId,
-    ownerId: "",
-    name: item.siteName,
-    type: mapDiscoveryLotType(item.lotType),
-    address: item.addressLine,
-    slots,
-    totalSlots: NaN,
-    floors: 1,
-    devices: [],
-    hourlyRate: amountToMajorUnits(item.tariff.currentAmountMinor, item.tariff.currency),
-    dailyRate: NaN,
-    nightRate: NaN,
-    gracePeriodMinutes: NaN,
-    subscriptionMonthly: NaN,
-    subscriptionYearly: NaN,
-    status: "active",
-    lat: item.coordinates.latitude,
-    lng: item.coordinates.longitude,
-    createdAt: item.freshness.generatedAt,
-  }
-}
+type MapLot = DiscoveryLotItem & LatLng & { id: string }
+type SearchOrigin = { point: LatLng; label: string }
 
-export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
-  onBook: (lot: ParkingLot) => void
+export function FindParking({ onBook, onDetailsOpenChange, visible = true, guest = false, bookingBusy = false }: {
+  onBook: (intent: BookingEntryIntent) => void
   onDetailsOpenChange?: (open: boolean) => void
   visible?: boolean
+  guest?: boolean
+  bookingBusy?: boolean
 }) {
   const { theme, user } = useApp()
-  const [sourceLots, setSourceLots] = useState(() => store.getLots())
-  const [originSource, setOriginSource] = useState<OriginSource>("CURRENT_GPS")
-  const [discoveryLots, setDiscoveryLots] = useState<ParkingLot[] | null>(null)
-  // Manual-origin mode uses discovery results; every other origin keeps the store pipeline.
-  const manualLots = originSource === "MANUAL" ? discoveryLots : null
-  const activeSourceLots = manualLots ?? sourceLots
-  const activeLots = useMemo(() => activeSourceLots.filter((lot) => lot.status === "active"), [activeSourceLots])
-  const validLots = useMemo(() => activeLots.filter(validCoordinates), [activeLots])
-  const generation = getSessionGeneration()
-  const layoutRequests = useMemo(() => ({ requested: new Set<string>(), inFlight: 0 }), [generation])
-  const [layoutState, setLayoutState] = useState(() => ({ generation, layouts: new Map<string, DriverLayout>() }))
-  const currentLayouts = layoutState.generation === generation ? layoutState.layouts : null
-  const lots = useMemo(() => activeLots.map<DriverParkingLot>(lot => {
-    const layout = currentLayouts?.get(lot.id)
-    if (layout) return { ...lot, slots: layout.slots, totalSlots: layout.totalSlots }
-    // Owner setup can leave local template counts or empty bays in the store.
-    if (serverSiteId.test(lot.id) && !manualLots) return { ...lot, slots: [], totalSlots: NaN, layoutUnavailable: true }
-    return lot
-  }), [activeLots, currentLayouts, manualLots])
+  const [items, setItems] = useState<DiscoveryLotItem[]>([])
+  const [resultsKey, setResultsKey] = useState("")
+  const [origin, setOrigin] = useState<SearchOrigin | null>(null)
+  const [vehicleType, setVehicleType] = useState<DiscoveryVehicleType | "">("")
+  const [radiusKm, setRadiusKm] = useState(5)
+  const [sort, setSort] = useState<DiscoverySort>("distance")
+  const [stay, setStay] = useState({ mode: "current", start: "", end: "", minPrice: "", maxPrice: "" })
+  const [keyword, setKeyword] = useState("")
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState("")
+  const [searched, setSearched] = useState(false)
+  const [searchNotice, setSearchNotice] = useState("")
+  const searchRequest = useRef<AbortController | null>(null)
+  const originRequest = useRef<AbortController | null>(null)
+  const pageRequest = useRef<{ key: string; cursor: string } | null>(null)
   const mapElement = useRef<HTMLDivElement>(null)
   const mapFrameRef = useRef<HTMLDivElement>(null)
   const mapMenuRef = useRef<HTMLDivElement>(null)
@@ -133,31 +60,17 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
   const appliedMapStyleRef = useRef("")
   const markersRef = useRef(new Map<string, maptilersdk.Marker>())
   const locationMarkerRef = useRef<maptilersdk.Marker | null>(null)
-  const locationWatchRef = useRef<number | null>(null)
-  const locationTimerRef = useRef<number | null>(null)
-  const locationRequestRef = useRef(0)
   const routeRequestRef = useRef<AbortController | null>(null)
   const routeSequenceRef = useRef(0)
-  const [layoutRevision, setLayoutRevision] = useState(0)
-  const mountedRef = useRef(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const selected = lots.find(lot => lot.id === selectedId)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [searchCollapsed, setSearchCollapsed] = useState(true)
   const [resultsOpen, setResultsOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [searchHistory, setSearchHistory] = useState<string[]>([])
   const [coordinateError, setCoordinateError] = useState("")
-  const selectedLayout = selectedId ? currentLayouts?.get(selectedId) : undefined
-  const vehicleCapacity: VehicleCapacityInfo = selectedLayout
-    ? { status: "ready", car: selectedLayout.car, motorcycle: selectedLayout.motorcycle }
-    : { status: "unavailable", car: null, motorcycle: null }
   const [query, setQuery] = useState("")
   const [availableOnly, setAvailableOnly] = useState(false)
-  const [sortByPrice, setSortByPrice] = useState(false)
-  const [maxPrice, setMaxPrice] = useState<number | null>(null)
-  const [maxDistance, setMaxDistance] = useState<number | null>(null)
-  const [lotType, setLotType] = useState<LotType | "all">("all")
+  const [lotType, setLotType] = useState<DiscoveryLotType | "all">("all")
   const [location, setLocation] = useState<LatLng | null>(null)
   const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null)
   const [locationError, setLocationError] = useState("")
@@ -183,44 +96,102 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
     const entrance = animate(searchPanelRef.current, { opacity: [0, 1], y: [-8, 0], duration: 220, ease: "outCubic" })
     return () => { entrance.cancel() }
   }, [searchCollapsed])
-  const parkingCenter = useMemo(() => validLots.length ? {
-    lat: validLots.reduce((sum, lot) => sum + lot.lat, 0) / validLots.length,
-    lng: validLots.reduce((sum, lot) => sum + lot.lng, 0) / validLots.length,
-  } : null, [validLots])
-  const priceOptions = useMemo(() => [...new Set(lots.map((lot) => lot.hourlyRate).filter(Number.isFinite))].sort((a, b) => a - b), [lots])
-  const historyKey = `sp_parking_search_history_${user?.id ?? "guest"}`
+  const starts = new Date(stay.start).getTime()
+  const ends = new Date(stay.end).getTime()
+  const interval = stay.mode === "interval" && Number.isFinite(starts) && Number.isFinite(ends) &&
+    starts < ends && ends - starts <= 86_400_000
+    ? { startAt: new Date(starts).toISOString(), endAt: new Date(ends).toISOString() }
+    : null
+  const minPrice = stay.minPrice === "" ? undefined : Number(stay.minPrice)
+  const maxPrice = stay.maxPrice === "" ? undefined : Number(stay.maxPrice)
+  const validPrice = (minPrice === undefined || Number.isSafeInteger(minPrice)) &&
+    (maxPrice === undefined || Number.isSafeInteger(maxPrice)) &&
+    (minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice)
+  const params: DiscoverySearchParams | null = origin && vehicleType && (stay.mode === "current" || (interval && validPrice)) ? {
+    lat: origin.point.lat, lon: origin.point.lng, vehicleType, radiusKm, availableOnly, keyword, sort,
+    lotType: lotType === "all" ? undefined : lotType,
+    ...(interval ? { ...interval, timeZone: "Asia/Ho_Chi_Minh", minTotalVnd: minPrice, maxTotalVnd: maxPrice } : {}),
+  } : null
+  const paramsKey = params ? JSON.stringify(params) : ""
+  const lots = useMemo<MapLot[]>(() => resultsKey === paramsKey
+    ? items.map(item => ({ ...item, id: item.siteId, lat: item.latitude, lng: item.longitude })) : [], [items, resultsKey, paramsKey])
+  const validLots = useMemo(() => lots.filter(validCoordinates), [lots])
+  const selected = lots.find(lot => lot.id === selectedId)
+
+  async function loadPage(request: DiscoverySearchParams, continuation: string | null, controller: AbortController) {
+    setSearchLoading(true)
+    setSearchError("")
+    if (!continuation) {
+      setItems([])
+      setCursor(null)
+      pageRequest.current = null
+      setSearchNotice("")
+    }
+    try {
+      let page
+      try {
+        page = await searchDiscoveryLots({ ...request, cursor: continuation ?? undefined }, controller.signal)
+      } catch (error) {
+        if (!continuation || controller.signal.aborted || !(error instanceof DiscoveryError) ||
+          !["SEARCH_CHANGED", "CURSOR_EXPIRED", "INVALID_CURSOR"].includes(error.code)) throw error
+        setItems([])
+        setCursor(null)
+        pageRequest.current = null
+        setSearchNotice("Results changed. Showing the first page again.")
+        page = await searchDiscoveryLots(request, controller.signal)
+        continuation = null
+      }
+      if (controller.signal.aborted) return
+      setResultsKey(JSON.stringify(request))
+      setItems(prior => continuation
+        ? [...prior, ...page.items.filter(item => !prior.some(existing => existing.siteId === item.siteId))]
+        : page.items)
+      setCursor(page.nextCursor)
+      pageRequest.current = page.nextCursor ? { key: JSON.stringify(request), cursor: page.nextCursor } : null
+      setSearched(true)
+    } catch (error) {
+      if (controller.signal.aborted) return
+      const code = error instanceof DiscoveryError ? error.code : ""
+      setSearchError(code === "RATE_LIMITED" ? "Too many searches. Try again in a moment."
+        : code === "VALIDATION_FAILED" ? "Check the dates and search filters."
+          : code === "DEPENDENCY_TIMEOUT" ? "Parking search timed out. Try again."
+            : "Unable to load parking information. Try again.")
+    } finally {
+      if (!controller.signal.aborted) setSearchLoading(false)
+    }
+  }
+
+  const [searchVersion, setSearchVersion] = useState(0)
   useEffect(() => {
-    try { setSearchHistory(JSON.parse(localStorage.getItem(historyKey) || "[]")) }
-    catch { setSearchHistory([]) }
-  }, [historyKey])
-  function rememberSearch(value: string) {
-    const term = value.trim()
-    if (!term) return
-    setSearchHistory((previous) => {
-      const next = [term, ...previous.filter((item) => item.toLocaleLowerCase() !== term.toLocaleLowerCase())].slice(0, 5)
-      localStorage.setItem(historyKey, JSON.stringify(next))
-      return next
-    })
+    if (!visible || !paramsKey) {
+      setSearchLoading(false)
+      if (!paramsKey) { setItems([]); setCursor(null); setSearched(false); setSearchError(""); setSearchNotice(""); pageRequest.current = null }
+      return
+    }
+    const controller = new AbortController()
+    searchRequest.current = controller
+    const next: DiscoverySearchParams = JSON.parse(paramsKey)
+    const frame = requestAnimationFrame(() => { void loadPage(next, null, controller) })
+    return () => {
+      cancelAnimationFrame(frame)
+      controller.abort()
+      if (searchRequest.current !== controller) searchRequest.current?.abort()
+    }
+  }, [paramsKey, visible, searchVersion])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(query.trim()), 350)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  function loadMore() {
+    if (!params || !cursor || searchLoading || pageRequest.current?.key !== paramsKey ||
+      pageRequest.current.cursor !== cursor || query.trim() !== keyword) return
+    searchRequest.current?.abort()
+    const controller = new AbortController()
+    searchRequest.current = controller
+    void loadPage(params, cursor, controller)
   }
-  function clearSearchHistory() {
-    try { localStorage.removeItem(historyKey) }
-    catch { /* The in-memory list can still be cleared if storage is unavailable. */ }
-    setSearchHistory([])
-  }
-  const matchingLots = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase()
-    return lots.filter((lot) => (!search || `${lot.name} ${lot.address}`.toLocaleLowerCase().includes(search)) &&
-      (lotType === "all" || lot.type === lotType) &&
-      (maxPrice === null || (Number.isFinite(lot.hourlyRate) && lot.hourlyRate <= maxPrice)) &&
-      (maxDistance === null || (location && validCoordinates(lot) && distanceKm(location, lot) <= maxDistance)))
-      .map((lot) => ({ lot, distance: location && validCoordinates(lot) ? distanceKm(location, lot) : null }))
-      .sort((a, b) => sortByPrice ? (Number.isFinite(a.lot.hourlyRate) ? a.lot.hourlyRate : Infinity) - (Number.isFinite(b.lot.hourlyRate) ? b.lot.hourlyRate : Infinity) :
-        location ? (a.distance ?? Infinity) - (b.distance ?? Infinity) : a.lot.name.localeCompare(b.lot.name))
-  }, [location, lotType, lots, maxDistance, maxPrice, query, sortByPrice])
-  const results = useMemo(
-    () => availableOnly ? matchingLots.filter(({ lot }) => availableSpaces(lot) > 0) : matchingLots,
-    [availableOnly, matchingLots],
-  )
 
   function cameraPadding() {
     const mobile = window.matchMedia("(max-width: 900px)").matches
@@ -263,54 +234,17 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape) }
   }, [mapStyleOpen])
   useEffect(() => {
-    const refresh = () => setSourceLots(store.getLots())
-    window.addEventListener("sp-data-change", refresh)
-    return () => window.removeEventListener("sp-data-change", refresh)
-  }, [])
-  useEffect(() => {
-    mountedRef.current = true
-    return () => { mountedRef.current = false }
-  }, [])
-  // Facility currently exposes layout per site. Request each matching site once
-  // per visit, prioritizing an opened site, with no interval or store writes.
-  useEffect(() => {
-    if (!visible) return
-    const candidates = new Set(detailsOpen && selectedId ? [selectedId] : [])
-    matchingLots.forEach(({ lot }) => candidates.add(lot.id))
-    for (const id of candidates) {
-      if (layoutRequests.inFlight >= maxLayoutRequests) break
-      if (!serverSiteId.test(id) || layoutRequests.requested.has(id)) continue
-      layoutRequests.requested.add(id)
-      layoutRequests.inFlight += 1
-      void parkingApi.operationalLayout(id).then(layout => {
-        if (!mountedRef.current || generation !== getSessionGeneration()) return
-        if (layout.siteId.toLowerCase() !== id.toLowerCase() || !Array.isArray(layout.slots)) return
-        setLayoutState(previous => {
-          const layouts = new Map(previous.generation === generation ? previous.layouts : undefined)
-          layouts.set(id, driverParkingLayout(layout))
-          return { generation, layouts }
-        })
-      }).catch(() => {
-        // An unavailable layout leaves availability unknown.
-      }).finally(() => {
-        layoutRequests.inFlight -= 1
-        if (mountedRef.current && generation === getSessionGeneration()) setLayoutRevision(value => value + 1)
-      })
-    }
-  }, [visible, matchingLots, detailsOpen, selectedId, layoutRevision, generation, layoutRequests])
-  useEffect(() => {
-    if (selectedId && !selected) {
+    if (selectedId && !selected && searched && resultsKey === paramsKey && !searchLoading && !searchError) {
       closeDirections()
       setSelectedId(null)
       setDetailsOpen(false)
     }
-  }, [selectedId, selected])
+  }, [selectedId, selected, searched, resultsKey, paramsKey, searchLoading, searchError])
   useEffect(() => () => {
     routeSequenceRef.current += 1
     routeRequestRef.current?.abort()
-    locationRequestRef.current += 1
-    if (locationWatchRef.current !== null) navigator.geolocation?.clearWatch(locationWatchRef.current)
-    if (locationTimerRef.current !== null) window.clearTimeout(locationTimerRef.current)
+    originRequest.current?.abort()
+    searchRequest.current?.abort()
   }, [])
   useEffect(() => {
     if (!visible) return
@@ -332,17 +266,12 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
       appliedMapStyleRef.current = initialStyle
       const map = new maptilersdk.Map({
         container, style: initialStyle,
-        ...(parkingCenter ? { center: [parkingCenter.lng, parkingCenter.lat] as [number, number], zoom: 13 } : {}),
+        center: [defaultCenter.lng, defaultCenter.lat], zoom: 12,
         navigationControl: false, geolocateControl: false, fullscreenControl: false,
       })
       mapInstance.current = map
       map.on("load", () => {
         if (cancelled) return
-        if (validLots.length) {
-          const bounds = new maptilersdk.LngLatBounds()
-          validLots.forEach((lot) => bounds.extend([lot.lng, lot.lat]))
-          map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 14, duration: 0 })
-        }
         setMapState("ready")
       })
       map.on("error", () => { if (!cancelled && !map.loaded()) setMapState("error") })
@@ -427,21 +356,21 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
       const element = markersRef.current.get(lot.id)?.getElement()
       const button = element?.querySelector(".parking-map-label")
       if (!element || !button) continue
-      const level = availabilityLevel(lot)
-      const available = hasAvailabilityData(lot) ? availableSpaces(lot) : null
+      const label = discoveryAvailabilityLabel(lot)
+      const available = lot.fieldStatus.availability.freshness === "stale" ? null : lot.availability.availableCount
+      const level = available === null ? "unknown" : available > 0 ? "open" : "full"
       const count = button.querySelector(".parking-map-label-count")
       const meta = button.querySelector(".parking-map-label-meta")
       const hover = element.querySelector(".parking-map-hover-status")
       element.className = `parking-map-marker is-${level}`
       button.className = `parking-map-label is-${level}`
       button.classList.toggle("is-selected-parking-marker", detailsOpen && lot.id === selectedId)
-      button.setAttribute("aria-label", `${lot.name}, ${available === null ? "availability unknown" : `${available} spaces available`}. View parking details`)
+      button.setAttribute("aria-label", lot.name + ", " + label + ". View parking details")
       if (count) count.textContent = available === null ? "?" : String(available)
-      if (meta) meta.textContent = available === null ? "Availability unknown" : `${available} free`
+      if (meta) meta.textContent = label
       if (hover) {
-        hover.className = `parking-map-hover-status is-${level}`
-        const status = level === "open" ? "Available" : level === "limited" ? "Limited spaces" : "Full"
-        hover.textContent = available === null ? "Availability unknown" : `${status} · ${available} spaces free`
+        hover.className = "parking-map-hover-status is-" + level
+        hover.textContent = label
       }
     }
   }, [lots, mapState, selectedId, detailsOpen])
@@ -460,10 +389,6 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
     map.flyTo({ center: [selected.lng, selected.lat], zoom: Math.max(map.getZoom(), 15),
       padding: cameraPadding(), duration: reduced ? 0 : 850, essential: false })
   }, [selectedId, selected?.lng, selected?.lat, mapState, searchCollapsed, detailsOpen, visible])
-  useEffect(() => {
-    const visibleIds = new Set(results.map(({ lot }) => lot.id))
-    markersRef.current.forEach((marker, id) => { marker.getElement().style.display = visibleIds.has(id) || id === selected?.id ? "" : "none" })
-  }, [results, selected, mapState])
   useEffect(() => {
     locationMarkerRef.current?.remove()
     locationMarkerRef.current = null
@@ -548,111 +473,102 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
     map.on("style.load", draw)
     return () => { map.off("style.load", draw) }
   }, [route, mapState, mapStyle, searchCollapsed, detailsOpen, visible])
-  function findMyLocation(applyNearFilter = false) {
-    if (!navigator.geolocation) {
-      setLocating(false)
-      setLocation(null)
-      setLocationAccuracy(null)
-      setOriginSource("MANUAL")
-      setLocationError(GPS_DENIED_MESSAGE)
-      return
-    }
-    if (locationWatchRef.current !== null) navigator.geolocation.clearWatch(locationWatchRef.current)
-    if (locationTimerRef.current !== null) window.clearTimeout(locationTimerRef.current)
-    const requestId = ++locationRequestRef.current
-    let best: GeolocationPosition | null = null
-    let completed = false
-    setLocationError("")
-    setLocation(null)
-    setLocationAccuracy(null)
-    setLocating(true)
-    const stopWatching = () => {
-      if (locationWatchRef.current !== null) navigator.geolocation.clearWatch(locationWatchRef.current)
-      if (locationTimerRef.current !== null) window.clearTimeout(locationTimerRef.current)
-      locationWatchRef.current = null
-      locationTimerRef.current = null
-    }
-    const finish = (position: GeolocationPosition | null, message = "Your current location could not be determined. Check location permissions and try again.") => {
-      if (completed || requestId !== locationRequestRef.current) return
-      completed = true
-      stopWatching()
-      setLocating(false)
-      if (!position) { setLocationError(message); return }
-      const next = { lat: position.coords.latitude, lng: position.coords.longitude }
-      setLocation(next)
-      setLocationAccuracy(position.coords.accuracy)
-      // GPS succeeded: leave manual mode so the store-based pipeline stays authoritative.
-      setOriginSource("CURRENT_GPS")
-      setManualError("")
-      setDiscoveryLots(null)
-      if (applyNearFilter && position.coords.accuracy <= 5000) setMaxDistance(5)
-      if (applyNearFilter && position.coords.accuracy > 5000) {
-        setMaxDistance(null)
-        setLocationError("Location is too approximate for a 5 km search. Try again with device location enabled.")
-      }
-      const zoom = position.coords.accuracy > 5000 ? 10 : position.coords.accuracy > 1000 ? 12 : 14
-      mapInstance.current?.flyTo({ center: [next.lng, next.lat], zoom, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 850 })
-    }
-    // AC-1: a denied permission falls back to the manual address input instead of failing.
-    const fallbackToManual = () => {
-      if (completed || requestId !== locationRequestRef.current) return
-      completed = true
-      stopWatching()
-      setLocating(false)
-      setLocation(null)
-      setLocationAccuracy(null)
-      setOriginSource("MANUAL")
-      setLocationError(GPS_DENIED_MESSAGE)
-    }
-    locationWatchRef.current = navigator.geolocation.watchPosition((position) => {
-      const point = { lat: position.coords.latitude, lng: position.coords.longitude }
-      if (!validCoordinates(point) || !Number.isFinite(position.coords.accuracy)) return
-      if (!best || position.coords.accuracy < best.coords.accuracy) best = position
-      if (position.coords.accuracy <= 150) finish(position)
-    }, (error) => {
-      if (error.code === 1) { fallbackToManual(); return }
-      finish(best, "Your current location could not be determined. Please try again.")
-    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
-    if (!completed) locationTimerRef.current = window.setTimeout(() => finish(best), 10000)
+  function applyOrigin(point: LatLng, label: string, zoom = 14) {
+    setOrigin({ point, label })
+    mapInstance.current?.flyTo({ center: [point.lng, point.lat], zoom, duration: 0 })
   }
-  async function searchByManualOrigin() {
-    const address = manualOrigin.trim()
-    if (!address) { setManualError("Enter an address to search nearby parking."); return }
-    const apiKey = import.meta.env.VITE_MAPTILER_API_KEY
-    if (!apiKey) { setManualError("Address search needs a MapTiler API key. Add VITE_MAPTILER_API_KEY to use manual search."); return }
-    setManualError("")
+
+  function findMyLocation(allowHistory = false) {
+    originRequest.current?.abort()
+    const controller = new AbortController()
+    originRequest.current = controller
+    setManualLoading(false)
+    setLocating(true)
     setLocationError("")
-    setManualLoading(true)
-    let point: LatLng
-    try {
-      const response = await fetch(`https://api.maptiler.com/geocoding/${encodeURIComponent(address)}.json?key=${encodeURIComponent(apiKey)}&limit=1`)
-      if (!response.ok) throw new Error("geocoding failed")
-      const body: unknown = await response.json()
-      const center = (body as { features?: Array<{ center?: [number, number] }> }).features?.[0]?.center
-      if (!Array.isArray(center) || center.length < 2 || !Number.isFinite(center[0]) || !Number.isFinite(center[1]) || !validCoordinates({ lat: center[1], lng: center[0] })) {
-        setManualLoading(false)
-        setManualError("No matching address was found. Try a nearby landmark or street name.")
+    const fallback = async (message: string) => {
+      if (controller.signal.aborted) return
+      setLocationError(message)
+      if (allowHistory && !guest && user?.role === "driver") {
+        try {
+          const last = await getLastBookedLocation(controller.signal)
+          if (controller.signal.aborted) return
+          if (last && validCoordinates({ lat: last.latitude, lng: last.longitude })) {
+            applyOrigin({ lat: last.latitude, lng: last.longitude }, "Previous booking location")
+            setLocationError("")
+          }
+        } catch {
+          if (!controller.signal.aborted) setLocationError("Could not load your previous booking location. Choose an address or map area.")
+        }
+      }
+      if (!controller.signal.aborted) setLocating(false)
+    }
+    if (!navigator.geolocation) { void fallback("Location is unavailable in this browser. Choose an address or map area."); return }
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (controller.signal.aborted) return
+      const point = { lat: coords.latitude, lng: coords.longitude }
+      if (!validCoordinates(point) || !Number.isFinite(coords.accuracy) || coords.accuracy > 5000) {
+        void fallback("Device location is too approximate. Choose an address or map area.")
         return
       }
-      point = { lat: center[1], lng: center[0] }
-    } catch {
-      setManualLoading(false)
-      setManualError("Address search is unavailable right now. Please try again.")
-      return
-    }
-    setLocation(point)
-    setLocationAccuracy(null)
-    setOriginSource("MANUAL")
-    setDiscoveryLots(null)
-    mapInstance.current?.flyTo({ center: [point.lng, point.lat], zoom: 14, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 850 })
+      setLocation(point)
+      setLocationAccuracy(coords.accuracy)
+      setLocating(false)
+      applyOrigin(point, "Your location")
+    }, error => {
+      void fallback(error.code === 1 ? "Location permission was denied. Choose an address or map area."
+        : error.code === 3 ? "Finding your location timed out. Choose an address or map area."
+          : "Your device location is unavailable. Choose an address or map area.")
+    }, { enableHighAccuracy: true, timeout: 7000, maximumAge: 30_000 })
+  }
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => findMyLocation(true))
+    return () => { cancelAnimationFrame(frame); originRequest.current?.abort() }
+  }, [guest, user?.id])
+
+  function searchThisArea() {
+    originRequest.current?.abort()
+    setLocating(false)
+    setManualLoading(false)
+    setManualError("")
+    setLocationError("")
+    const center = mapInstance.current?.getCenter()
+    const point = center ? { lat: center.lat, lng: center.lng } : origin?.point ?? defaultCenter
+    if (!validCoordinates(point)) return
+    setOrigin({ point, label: "Selected map area" })
+    setSearchVersion(value => value + 1)
+    setResultsOpen(true)
+  }
+
+  async function searchByManualOrigin() {
+    const address = manualOrigin.trim()
+    const apiKey = import.meta.env.VITE_MAPTILER_API_KEY
+    if (!address || !apiKey) { setManualError("Enter an address with MapTiler configured, or search the map area."); return }
+    originRequest.current?.abort()
+    const controller = new AbortController()
+    originRequest.current = controller
+    setLocating(false)
+    setManualLoading(true)
+    setManualError("")
+    setLocationError("")
     try {
-      const discovery = await searchDiscoveryLots({ originSource: "MANUAL", latitude: point.lat, longitude: point.lng, manualOrigin: address })
-      setDiscoveryLots(discovery.items.map(mapDiscoveryLot))
-      if (!discovery.items.length) setManualError("No parking lots were found near this address. Try a different location.")
+      const response = await fetch("https://api.maptiler.com/geocoding/" + encodeURIComponent(address) + ".json?key=" + encodeURIComponent(apiKey) + "&limit=1", {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+      })
+      if (!response.ok) throw new Error("Geocoding failed")
+      const body = await response.json() as { features?: Array<{ center?: [number, number] }> }
+      const center = body.features?.[0]?.center
+      if (controller.signal.aborted) return
+      if (!center || !validCoordinates({ lat: center[1], lng: center[0] })) {
+        setManualError("No matching address was found. Try a nearby landmark.")
+        return
+      }
+      applyOrigin({ lat: center[1], lng: center[0] }, address)
+      setResultsOpen(true)
     } catch {
-      setManualError("Parking search is unavailable right now. Please try again.")
+      if (!controller.signal.aborted) setManualError("Address search is unavailable. Try again or select a map area.")
     } finally {
-      setManualLoading(false)
+      if (!controller.signal.aborted) setManualLoading(false)
     }
   }
   function changeMapStyle(style: MapStyleName) {
@@ -673,8 +589,8 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
       window.setTimeout(() => map?.resize(), 200)
     }
   }
-  function selectLot(lot: ParkingLot) {
-    if (selected?.id !== lot.id) closeDirections()
+  function selectLot(lot: MapLot) {
+    closeDirections()
     setSelectedId(lot.id)
     setCoordinateError(validCoordinates(lot) ? "" : "This parking lot has invalid coordinates. The map cannot move to it.")
     setDetailsOpen(true)
@@ -683,7 +599,6 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
 
   function collapseSearch() {
     setSearchCollapsed(true)
-    setQuery("")
     setResultsOpen(false)
   }
 
@@ -699,62 +614,73 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
               <button type="button" className="find-parking-location" onClick={collapseSearch} aria-label="Collapse parking search" title="Collapse parking search"><span className="find-parking-collapse-icon"><UntitledIcon name="chevron-down" size={18} /></span></button>
             </div>
           </div>
-          <label className="sr-only" htmlFor="find-parking-query">Search by parking name or address</label>
-          <input id="find-parking-query" name="parking-search" className="input sp-search-input" value={query} onFocus={() => setResultsOpen(true)} onChange={(event) => { setQuery(event.target.value); setResultsOpen(true) }} onKeyDown={(event) => { if (event.key === "Enter") rememberSearch(query) }} placeholder="Search name or address…" autoComplete="off" />
-          {originSource === "MANUAL" && <form className="mt-2.5 flex items-stretch gap-2" onSubmit={(event) => { event.preventDefault(); void searchByManualOrigin() }} aria-label="Search parking near a manual address">
-            <label className="sr-only" htmlFor="find-parking-manual-origin">Search parking near an address</label>
-            <input id="find-parking-manual-origin" name="parking-manual-origin" className="input sp-search-input min-w-0 flex-1" value={manualOrigin} onChange={(event) => setManualOrigin(event.target.value)} placeholder="Enter an address, e.g. Bến Thành" autoComplete="street-address" disabled={manualLoading} />
-            <button type="submit" className="btn-primary shrink-0" disabled={manualLoading || !manualOrigin.trim()}>{manualLoading ? "Searching..." : "Search"}</button>
-          </form>}
-          {originSource === "MANUAL" && manualError && <p className="find-parking-location-error" role="alert">{manualError}</p>}
-          {searchHistory.length > 0 && <div className="find-parking-history" aria-label="Recent searches">
-            <div className="find-parking-history-heading">
-              <strong>Recent Searches</strong>
-              <button type="button" className="find-parking-history-clear" aria-label="Clear recent searches" title="Clear recent searches" onClick={clearSearchHistory}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 3h4l1 4H9l1-4ZM6.5 7l.8 13h9.4l.8-13M10 11v5m4-5v5" /></svg>
-              </button>
+          <div className="find-parking-search-controls" role="group" aria-label="Parking search options">
+            <form className="find-parking-location-form" onSubmit={event => { event.preventDefault(); void searchByManualOrigin() }}>
+              <input aria-label="Address or landmark" className="input sp-search-input min-w-0 flex-1" value={manualOrigin} onChange={event => setManualOrigin(event.target.value)} placeholder="Address or landmark" />
+              <button className="btn-outline" type="submit" disabled={manualLoading || !manualOrigin.trim()}>{manualLoading ? "Locating…" : "Locate"}</button>
+            </form>
+            <div className="find-parking-search-selects">
+              <RoundedSelect className="min-w-0 w-full" aria-label="Vehicle type" value={vehicleType} onChange={event => setVehicleType(event.target.value as DiscoveryVehicleType)}>
+                <option value="" disabled>Select vehicle type</option><option value="CAR">Car</option><option value="MOTORCYCLE">Motorcycle</option>
+              </RoundedSelect>
+              <RoundedSelect aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>
+                {[5, 10, 20, 50].map(km => <option key={km} value={km}>{km} km</option>)}
+              </RoundedSelect>
             </div>
-            {searchHistory.map((item) => <button key={item} type="button" onClick={() => { setQuery(item); setResultsOpen(true) }}><UntitledIcon name="clock" size={16} />{item}</button>)}
-          </div>}
-          <button type="button" className="find-parking-filter-toggle" aria-expanded={filtersOpen} aria-controls="find-parking-filter-options" onClick={() => setFiltersOpen((open) => !open)}><UntitledIcon name="filter" size={16} />Filters<UntitledIcon name="chevron-down" size={15} /></button>
-          {filtersOpen && <div id="find-parking-filter-options" className="find-parking-filters" aria-label="Parking filters">
-            <button type="button" className={availableOnly ? "is-active" : ""} aria-pressed={availableOnly} onClick={() => setAvailableOnly((value) => !value)}>Available</button>
-            <button type="button" className={sortByPrice ? "is-active" : ""} aria-pressed={sortByPrice} onClick={() => setSortByPrice((value) => !value)}>Lowest price</button>
-            <RoundedSelect aria-label="Maximum hourly price" value={maxPrice ?? "all"} onChange={(event) => setMaxPrice(event.target.value === "all" ? null : Number(event.target.value))}>
-              <option value="all">Any price</option>
-              {priceOptions.map((price) => <option key={price} value={price}>Up to {formatRate(price)}/hr</option>)}
-            </RoundedSelect>
-            <RoundedSelect aria-label="Maximum distance" value={maxDistance ?? "all"} disabled={!location} title={!location ? "Use your location to filter by distance" : undefined} onChange={(event) => setMaxDistance(event.target.value === "all" ? null : Number(event.target.value))}>
-              <option value="all">Any distance</option>
-              {[1, 3, 5, 10].map((km) => <option key={km} value={km}>Within {km} km</option>)}
-            </RoundedSelect>
-            <RoundedSelect aria-label="Parking type" value={lotType} onChange={(event) => setLotType(event.target.value as LotType | "all")}>
-              <option value="all">All parking types</option>
-              {Object.entries(lotTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </RoundedSelect>
-            <button type="button" className={maxDistance === 5 ? "is-active" : ""} aria-pressed={maxDistance === 5} onClick={() => { if (maxDistance === 5) setMaxDistance(null); else if (location) setMaxDistance(5); else findMyLocation(true) }}>Near You (&lt; 5 km)</button>
-          </div>}
-          {locationError && <p className="find-parking-location-error" role="status">{locationError}</p>}
+            <input aria-label="Search by parking name" className="input sp-search-input" value={query} maxLength={100} onChange={event => { setQuery(event.target.value); setResultsOpen(true) }} placeholder="Search by parking name" />
+            <button type="button" className="find-parking-filter-toggle" aria-expanded={filtersOpen} aria-controls="find-parking-filter-options" onClick={() => setFiltersOpen(open => !open)}>
+              <UntitledIcon name="filter" size={16} />Filters<UntitledIcon name="chevron-down" size={15} />
+            </button>
+            {filtersOpen && <div id="find-parking-filter-options" className="find-parking-filters !flex !flex-wrap gap-2" aria-label="Parking filters">
+              <button type="button" className={availableOnly ? "is-active" : ""} aria-pressed={availableOnly} onClick={() => setAvailableOnly(value => !value)}>Available only</button>
+              <RoundedSelect aria-label="Sort parking" value={sort} onChange={event => setSort(event.target.value as DiscoverySort)}>
+                <option value="distance">Nearest</option><option value="price">Lowest price</option><option value="availability">Most available</option>
+              </RoundedSelect>
+              <RoundedSelect aria-label="Parking type" value={lotType} onChange={event => setLotType(event.target.value as DiscoveryLotType | "all")}>
+                <option value="all">All parking types</option>
+                {Object.entries(lotTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </RoundedSelect>
+              <RoundedSelect aria-label="Availability mode" value={stay.mode} onChange={event => setStay(value => ({ ...value, mode: event.target.value }))}>
+                <option value="current">Current availability</option><option value="interval">Choose a stay</option>
+              </RoundedSelect>
+              {stay.mode === "interval" && <div className="grid w-full min-w-0 gap-2">
+                <label>Arrival<input type="datetime-local" className="input w-full min-w-0" value={stay.start} onChange={event => setStay(value => ({ ...value, start: event.target.value }))} /></label>
+                <label>Departure<input type="datetime-local" className="input w-full min-w-0" value={stay.end} onChange={event => setStay(value => ({ ...value, end: event.target.value }))} /></label>
+                <label>Minimum total (VND)<input inputMode="numeric" className="input w-full" value={stay.minPrice} onChange={event => setStay(value => ({ ...value, minPrice: event.target.value.replace(/[^0-9]/g, "") }))} /></label>
+                <label>Maximum total (VND)<input inputMode="numeric" className="input w-full" value={stay.maxPrice} onChange={event => setStay(value => ({ ...value, maxPrice: event.target.value.replace(/[^0-9]/g, "") }))} /></label>
+              </div>}
+            </div>}
+            {locating && <p role="status">Finding a search location…</p>}
+            {origin && <div className="find-parking-search-scope">
+              <span aria-hidden="true"><UntitledIcon name="map-pin" size={17} /></span>
+              <span><span>Search center</span><strong>{origin.label}</strong></span>
+              <span><span>Radius</span><strong>{radiusKm} km</strong></span>
+            </div>}
+            {(locationError || manualError) && <p className="find-parking-location-error" role="status">{manualError || locationError}</p>}
+            {!vehicleType && <p className="text-sm text-[var(--muted)]">Select a vehicle type to see nearby parking.</p>}
+            {stay.mode === "interval" && !interval && <p className="text-sm text-[var(--muted)]">Choose arrival and departure up to 24 hours apart.</p>}
+            {stay.mode === "interval" && !validPrice && <p className="text-sm text-[var(--muted)]">Enter a valid minimum and maximum total.</p>}
+            {searchError && <p className="find-parking-location-error" role="alert">{searchError} <button type="button" className="underline" onClick={() => setSearchVersion(value => value + 1)}>Retry</button></p>}
+            {searchNotice && <p role="status">{searchNotice}</p>}
+            <button type="button" className="btn-primary justify-center" onClick={searchThisArea}>Search this area</button>
+          </div>
         </div>
-        <div className={`find-parking-results${resultsOpen ? " is-open" : ""}`}>
-          <button type="button" className="find-parking-result-count" aria-expanded={resultsOpen} onClick={() => setResultsOpen((open) => !open)}>
-            <span>{results.length} parking {results.length === 1 ? "lot" : "lots"}</span>
-            <span className={resultsOpen ? "find-parking-chevron-up" : undefined}><UntitledIcon name="chevron-down" size={16} /></span>
+        <div className={resultsOpen ? "find-parking-results is-open" : "find-parking-results"}>
+          <button type="button" className="find-parking-result-count" aria-expanded={resultsOpen} aria-controls="find-parking-result-list" onClick={() => setResultsOpen(open => !open)}>
+            <span>{searchLoading ? "Searching…" : lots.length + (lots.length === 1 ? " parking lot" : " parking lots")}</span>
+            <UntitledIcon name="chevron-down" size={16} />
           </button>
-          <div className="find-parking-result-list" aria-live="polite" aria-hidden={!resultsOpen} inert={!resultsOpen}>
-            {results.map(({ lot, distance }) => <button key={lot.id} type="button" className={`find-parking-result${selected?.id === lot.id ? " is-selected" : ""}`} onClick={() => { rememberSearch(query || lot.name); selectLot(lot); setResultsOpen(false) }}>
-              <span className="find-parking-result-top"><strong>{lot.name}</strong>{distance !== null && <span>{distance.toFixed(1)} km</span>}</span>
+          <div id="find-parking-result-list" className="find-parking-result-list" aria-live="polite" hidden={!resultsOpen}>
+            {lots.map(lot => <button key={lot.id} type="button" className={selected?.id === lot.id ? "find-parking-result is-selected" : "find-parking-result"} onClick={() => { selectLot(lot); setResultsOpen(false) }}>
+              <span className="find-parking-result-top"><strong>{lot.name}</strong><span>{(lot.distanceMeters / 1000).toFixed(1)} km</span></span>
               <span className="find-parking-address">{lot.address}</span>
               <span className="find-parking-result-bottom">
-                <span className={hasAvailabilityData(lot) ? (availableSpaces(lot) ? "is-available" : "is-full") : undefined}>
-                  {hasAvailabilityData(lot) ? `${availableSpaces(lot)} spaces available` : "Availability unknown"}
-                  {currentLayouts?.has(lot.id) ? ` · ${lot.totalSlots} registered` : ""}
-                  {" · "}{lotTypeLabels[lot.type]}
-                </span><span>{formatRate(lot.hourlyRate)}/hr</span>
+                <span><span>Availability</span><strong>{discoveryAvailabilityLabel(lot)}</strong></span>
+                <span><span>Pricing</span><strong>{discoveryPriceLabel(lot)}</strong></span>
               </span>
-              <span className="find-parking-view">View <UntitledIcon name="arrow-right" size={14} /></span>
             </button>)}
-            {!results.length && <p className="find-parking-empty">No parking lots match. Try another name or parking type.</p>}
+            {searched && !searchLoading && !searchError && !lots.length && <p className="find-parking-empty">{availableOnly ? "No confirmed available parking found." : "No parking lots match this search."}</p>}
+            {cursor && <button type="button" className="btn-outline" onClick={loadMore} disabled={searchLoading || query.trim() !== keyword}>Load more</button>}
           </div>
         </div>
       </aside>
@@ -817,19 +743,16 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true }: {
       {selected && detailsOpen && <div ref={detailsPanelRef} className="find-parking-details-wrap">
         <ParkingDetailsPanel
           lot={selected}
-          availabilityUnknown={!hasAvailabilityData(selected)}
-          vehicleCapacity={vehicleCapacity}
+          guest={guest}
+          canBook={vehicleType === "CAR" && selected.supportedVehicleTypes.includes("CAR") &&
+            Boolean(paramsKey) && !searchLoading && !bookingBusy && query.trim() === keyword}
           route={route}
           routeStatus={routeStatus}
           routeError={routeError}
           coordinateError={coordinateError}
           onDirection={startDirections}
           onCloseRoute={closeDirections}
-          onBook={() => {
-            const stored = selectedLayout && store.getLots().find(lot => lot.id === selected.id)
-            if (stored && selectedLayout) store.saveLot({ ...stored, slots: selectedLayout.slots, totalSlots: selectedLayout.totalSlots })
-            onBook(selected)
-          }}
+          onBook={() => onBook({ siteId: selected.siteId, vehicleType: "CAR", lotType: selected.lotType, ...interval })}
           onClose={() => { closeDirections(); setDetailsOpen(false); setSelectedId(null) }}
         />
       </div>}

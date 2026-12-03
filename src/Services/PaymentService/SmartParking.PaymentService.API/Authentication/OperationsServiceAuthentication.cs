@@ -20,6 +20,8 @@ public static class OperationsServiceAuthentication
     public const string MonthlyPassLatePaymentReconciliationPermission = "pass:orders:reconcile-late-payment";
     public const string PassClosuresCompensatePolicy = "PassClosuresCompensate";
     public const string PassClosuresCompensatePermission = "pass:closures:compensate";
+    public const string AppealRefundsPolicy = "AppealRefunds";
+    public const string AppealRefundsPermission = "appeal:refunds";
 
     public static void AddOperationsServiceAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
@@ -91,6 +93,7 @@ public static class OperationsServiceAuthentication
             Add(MonthlyPassOrderCreationPolicy, MonthlyPassOrderCreationPermission);
             Add(MonthlyPassLatePaymentReconciliationPolicy, MonthlyPassLatePaymentReconciliationPermission);
             Add(PassClosuresCompensatePolicy, PassClosuresCompensatePermission);
+            Add(AppealRefundsPolicy, AppealRefundsPermission);
         });
     }
 }

@@ -26,6 +26,10 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
     public DbSet<SubscribedVehicleRow> SubscribedVehicles => Set<SubscribedVehicleRow>();
     public DbSet<PassSubscriptionRequest> PassSubscriptionRequests => Set<PassSubscriptionRequest>();
     public DbSet<SearchFacilityProjectionRow> SearchFacilityProjections => Set<SearchFacilityProjectionRow>();
+    public DbSet<SessionFine> SessionFines => Set<SessionFine>();
+    public DbSet<SessionCheckoutPreparation> SessionCheckoutPreparations => Set<SessionCheckoutPreparation>();
+    public DbSet<FinancialAppeal> FinancialAppeals => Set<FinancialAppeal>();
+    public DbSet<FinancialAppealHistory> FinancialAppealHistory => Set<FinancialAppealHistory>();
     public DbSet<OperationalIncident> OperationalIncidents => Set<OperationalIncident>();
     public DbSet<OperationalIncidentHistoryEntry> OperationalIncidentHistory => Set<OperationalIncidentHistoryEntry>();
     public DbSet<ViolationFinding> ViolationFindings => Set<ViolationFinding>();
@@ -115,6 +119,21 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
 
         Map<SearchFacilityProjectionRow>(modelBuilder, "search_facility_projections");
         modelBuilder.Entity<SearchFacilityProjectionRow>().HasKey(x => x.SiteId);
+
+        Map<SessionFine>(modelBuilder, "session_fines");
+        modelBuilder.Entity<SessionFine>().Property(x => x.Version).IsConcurrencyToken();
+
+        Map<SessionCheckoutPreparation>(modelBuilder, "session_checkout_preparations");
+        modelBuilder.Entity<SessionCheckoutPreparation>().Property(x => x.FrozenFineSnapshot).HasColumnType("jsonb");
+
+        Map<FinancialAppeal>(modelBuilder, "financial_appeals");
+        modelBuilder.Entity<FinancialAppeal>().Property(x => x.Version).IsConcurrencyToken();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => x.AppealNumber).IsUnique();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => new { x.DriverAccountId, x.TargetType, x.TargetId }).IsUnique();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => new { x.DriverAccountId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+
+        Map<FinancialAppealHistory>(modelBuilder, "financial_appeal_history");
 
         Map<OperationalIncident>(modelBuilder, "operational_incidents");
         modelBuilder.Entity<OperationalIncident>().Property(x => x.Id).ValueGeneratedNever();

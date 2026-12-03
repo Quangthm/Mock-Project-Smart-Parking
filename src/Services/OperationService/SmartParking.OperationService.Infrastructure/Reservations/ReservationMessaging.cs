@@ -57,6 +57,7 @@ public static class ReservationMessaging
                     repository.ExistingDbContext<ReservationDbContext>();
                     repository.UsePostgres();
                 });
+            registration.AddConsumer<AppealRefundStatusSyncedConsumer>();
             if (layoutRelayEnabled)
                 registration.AddConsumer<LayoutInvalidatedConsumer>();
             registration.AddConsumer<QuoteEvaluationConsumer>();
@@ -93,7 +94,17 @@ public static class ReservationMessaging
                         host.Password(brokerPassword);
                     });
                 bus.Message<PaymentSucceededV1>(message => message.SetEntityName("smartpark.payment.payment-succeeded.v1"));
+                bus.Message<Application.Contracts.Appeals.AppealStatusChangedV1>(message =>
+                    message.SetEntityName(Application.Contracts.Appeals.AppealNotificationEndpoints.AppealStatusChangedExchange));
+                bus.Message<Infrastructure.Messaging.RefundStatusChangedV1>(message =>
+                    message.SetEntityName(Application.Contracts.Appeals.AppealNotificationEndpoints.RefundStatusChangedExchange));
                 bus.Message<FacilityLayoutInvalidatedMessage>(message => message.SetEntityName(FacilityLayoutInvalidationTopology.ExchangeName));
+                bus.ReceiveEndpoint(Application.Contracts.Appeals.AppealNotificationEndpoints.OperationsRefundSyncQueue, endpoint =>
+                {
+                    endpoint.UseMessageRetry(retry => retry.Intervals(
+                        TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
+                    endpoint.ConfigureConsumer<AppealRefundStatusSyncedConsumer>(context);
+                });
                 if (layoutRelayEnabled)
                 {
                     bus.ReceiveEndpoint(layoutRelayQueueName, endpoint =>

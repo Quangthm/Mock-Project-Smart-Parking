@@ -276,6 +276,48 @@ export const parkingApi = {
 
   structure: (id: string) => call<Structure>(`/${id}/structure`),
 
+  async publishToMap(id: string): Promise<void> {
+    const { site, slots } = await parkingApi.structure(id)
+    if (site.id !== id || !site.isActive) {
+      throw new Error("Only an active parking lot can be published to the map.")
+    }
+    const { name, address, latitude, longitude } = site
+    if (!name.trim() || !address.trim()) {
+      throw new Error("Save the parking lot name and address before publishing.")
+    }
+    if (latitude == null || longitude == null || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) {
+      throw new Error("Open Edit, set the entrance pin, and save it before publishing.")
+    }
+    const registeredTypes = new Set(slots.flatMap(slot => slot.vehicleTypes?.length
+      ? slot.vehicleTypes
+      : [slot.primaryVehicleType ?? slot.vehicleType]))
+    const supportedVehicleTypes = (["CAR", "MOTORCYCLE"] as const).filter(type => registeredTypes.has(type))
+    if (!supportedVehicleTypes.length) {
+      throw new Error("Register at least one car or motorcycle slot before publishing.")
+    }
+
+    let approval: { siteId: string; tenantId: string; lotType: string }
+    try {
+      approval = await request<typeof approval>(
+        "/owner-scope/publication-evidence", "POST", { siteId: id },
+      )
+    } catch (error) {
+      if (error instanceof AuthApiError && error.status === 404) {
+        throw new Error("No publication approval exists for this parking lot. Contact your administrator if this is an additional site.")
+      }
+      throw error
+    }
+    if (approval?.siteId !== id || approval.tenantId !== site.tenantId ||
+        !["outdoor", "basement", "multi_storey"].includes(approval.lotType)) {
+      throw new Error("The publication approval does not match this parking lot.")
+    }
+
+    await request<null>(`/${encodeURIComponent(id)}/publication`, "PUT", {
+      name, address, latitude, longitude, lotType: approval.lotType, supportedVehicleTypes,
+    }, "/api/parking-lots", server)
+  },
+
   operatorLayout: (id: string) =>
     call<Structure>(`/${encodeURIComponent(id)}/operator-layout`),
 

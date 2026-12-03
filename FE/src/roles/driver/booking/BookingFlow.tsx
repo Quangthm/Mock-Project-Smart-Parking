@@ -2,6 +2,7 @@ import { AuthApiError, getSessionGeneration } from "../../../lib/authApi"
 import { RoundedSelect } from "../../../components/ui/RoundedSelect"
 import { VehicleImageInput } from "../../../components/VehicleImageInput"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { bookingLocalTime, validBookingTimes, type BookingEntryIntent, type BookingSite } from "./bookingEntry"
 
 import { useApp } from "../../../context/AppContext"
 import { PageHeader } from "../../../components/ui/PageHeader"
@@ -61,7 +62,7 @@ function isAvailable(slot: ParkingSlot) {
 // Owner-created lots can be persisted with `slots: []` while the real bays live
 // in FacilityService, so a populated record always wins over an empty one and a
 // populated incoming lot is never clobbered by an empty store record.
-function preferPopulatedLot(stored: ParkingLot | undefined, fallback: ParkingLot): ParkingLot {
+function preferPopulatedLot(stored: ParkingLot | undefined, fallback: BookingSite): BookingSite {
   return stored && Array.isArray(stored.slots) && stored.slots.length > 0 ? stored : fallback
 }
 
@@ -74,9 +75,10 @@ function formatDuration(hours: number) {
 }
 
 type BookingFlowProps = {
-  lot: ParkingLot
+  lot: BookingSite
   onDone: () => void
   resumeBooking?: Booking
+  entryIntent?: BookingEntryIntent
 }
 
 export function BookingFlow(props: BookingFlowProps) {
@@ -84,19 +86,20 @@ export function BookingFlow(props: BookingFlowProps) {
   return user ? <AccountBookingFlow key={getSessionGeneration()} {...props} /> : null
 }
 
-function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
+function AccountBookingFlow({ lot, onDone, resumeBooking, entryIntent }: BookingFlowProps) {
   const { user } = useApp()
   const storageKey = `sp_reservation_attempt:${user?.id}:${lot.id}`
   const [step, setStep] = useState<Step>(() => readReservationAttempt(storageKey) ? "qr" : resumeBooking ? "payment" : "slot")
   const [preview, setPreview] = useState<{ key: string; text: string } | null>(null)
 
-  const [viewMode, setViewMode] = useState<"3d" | "grid">("3d")
+  const [prefillTimes] = useState(() => validBookingTimes(entryIntent?.startAt, entryIntent?.endAt))
 
   const [activeFloor3D, setActiveFloor3D] = useState<number | "all">("all")
 
   const [lotSnapshot, setLotSnapshot] = useState(
-    () => preferPopulatedLot(store.getLots().find((item) => item.id === lot.id), lot),
+    () => entryIntent ? lot : preferPopulatedLot(store.getLots().find((item) => item.id === lot.id), lot),
   )
+  const [viewMode, setViewMode] = useState<"3d" | "grid">(() => lotSnapshot.type ? "3d" : "grid")
 
   const [selectedSlot, setSelectedSlot] = useState<ParkingSlot | null>(() =>
     resumeBooking
@@ -122,11 +125,11 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
   })
 
   const [startTime, setStartTime] = useState(
-    resumeBooking?.startTime.slice(0, 16) ?? "",
+    resumeBooking?.startTime.slice(0, 16) ?? bookingLocalTime(prefillTimes?.startAt),
   )
 
   const [endTime, setEndTime] = useState(
-    resumeBooking?.endTime.slice(0, 16) ?? "",
+    resumeBooking?.endTime.slice(0, 16) ?? bookingLocalTime(prefillTimes?.endAt),
   )
 
   const bookingId = resumeBooking?.id ?? ""
@@ -167,7 +170,9 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
         const items = latest.filter(item => item.vehicleType === "CAR")
         setVehicles(latest)
         setSelectedVehicleId((current) =>
-          items.some(item => item.id === current) ? current : items[0]?.id ?? "",
+          items.some(item => item.id === current) ? current
+            : entryIntent?.vehicleId ? items.find(item => item.id === entryIntent.vehicleId)?.id ?? ""
+              : items[0]?.id ?? "",
         )
       })
       .catch((error) => {
@@ -185,9 +190,10 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
         if (active) setVehicleLoading(false)
       })
     return () => { active = false; stop() }
-  }, [user?.id, vehicleReload])
+  }, [user?.id, vehicleReload, entryIntent?.vehicleId])
 
   useEffect(() => {
+    if (entryIntent) return
     function refreshLots(event: StorageEvent) {
       if (!event.key || event.key === "sp_lots") {
         setLotSnapshot(
@@ -199,7 +205,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
     window.addEventListener("storage", refreshLots)
 
     return () => window.removeEventListener("storage", refreshLots)
-  }, [lot])
+  }, [lot, entryIntent])
 
   const hours =
     startTime && endTime
@@ -252,7 +258,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
   )
 
   function chooseSlot(slot: ParkingSlot) {
-    const latest = preferPopulatedLot(
+    const latest = entryIntent ? lot : preferPopulatedLot(
       store.getLots().find((item) => item.id === lot.id),
       lotSnapshot,
     )
@@ -283,7 +289,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
   function continueToDetails() {
     if (!selectedSlot) return
 
-    const latest = preferPopulatedLot(
+    const latest = entryIntent ? lot : preferPopulatedLot(
       store.getLots().find((item) => item.id === lot.id),
       lotSnapshot,
     )
@@ -485,7 +491,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
             </div>
 
             {/* View mode toggle */}
-            <div
+            {lotSnapshot.type && <div
               style={{
                 display: "flex",
                 gap: "0.25rem",
@@ -497,6 +503,8 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
             >
               <button
                 type="button"
+                disabled={!lotSnapshot.type}
+                title={!lotSnapshot.type ? "A 3D model is unavailable for this parking lot." : undefined}
                 onClick={() => setViewMode("3d")}
                 style={{
                   padding: "0.35rem 0.75rem",
@@ -547,11 +555,11 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
               >
                 <UntitledIcon name="grid" size={16} /> Grid View
               </button>
-            </div>
+            </div>}
           </div>
 
           {/* 3D Mode */}
-          {viewMode === "3d" && (
+          {viewMode === "3d" && lotSnapshot.type && (
             <div style={{ marginBottom: "1rem" }}>
               {lotSnapshot.floors > 1 && (
                 <div
@@ -755,7 +763,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
           {step === "slot" && <aside className="card booking-summary-panel" aria-label="Selected slot and booking information">
             <span className="find-parking-eyebrow">Your booking</span>
             <h3>{lotSnapshot.name}</h3>
-            <p className="booking-summary-address">{lotSnapshot.address}</p>
+            {lotSnapshot.address && <p className="booking-summary-address">{lotSnapshot.address}</p>}
             {selectedSlot && (
               <div className="booking-selected-slot" aria-label={`Selected slot ${selectedSlot.number}, floor ${selectedSlot.floor}, available`}>
                 <span className="booking-selected-slot-name"><strong>Slot {selectedSlot.number}</strong><small>Floor {selectedSlot.floor}</small></span>
@@ -1037,7 +1045,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
 
       {showPolicyModal && (
         <LotPolicyModal
-          lot={lotSnapshot}
+          lot={store.getLots().find(item => item.id === lot.id)}
           onClose={() => setShowPolicyModal(false)}
         />
       )}

@@ -11,5 +11,6 @@ public interface IPaymentOrderRepository
     Task AddAsync(PaymentOrder order, CancellationToken cancellationToken = default);
     Task<Guid?> FindReviewedOrderIdAsync(string orderCode, CancellationToken ct);
     Task<bool> HasReviewedReservationAsync(Guid reservationId, CancellationToken ct);
+    Task<IReadOnlyList<PaymentOrder>> ListSettledParkingOrdersByAccountAsync(Guid accountId, CancellationToken ct = default);
     void Update(PaymentOrder order);
 }

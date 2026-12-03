@@ -71,6 +71,8 @@ export interface OwnReservation {
   allocationStatus?: string | null
   parkingSessionId?: string | null
   paymentStatus?: string | null
+  cancellationReason?: string | null
+  cancelledAt?: string | null
   // TODO: Driver history BE must expose authorized session evidence; P0 omits these fields.
   entryImageUrl?: string | null
   exitImageUrl?: string | null

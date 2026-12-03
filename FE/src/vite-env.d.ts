@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly VITE_PARKING_API_BASE_URL?: string
   readonly VITE_RESERVATION_API_BASE_URL?: string
   readonly VITE_PAYMENT_API_BASE_URL?: string
+  readonly VITE_NOTIFICATION_API_BASE_URL?: string
   readonly VITE_AI_API_BASE_URL?: string
   readonly VITE_AI_LIVE_API_BASE_URL?: string
   readonly VITE_MAPTILER_API_KEY?: string

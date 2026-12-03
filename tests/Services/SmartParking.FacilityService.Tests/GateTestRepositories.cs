@@ -117,6 +117,10 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     public IParkingSessionRepository ParkingSessions => this;
     public ISlotAllocationRepository SlotAllocations => this;
     Task<ReservationRow?> IReservationRepository.FindForUpdateAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) => Task.FromResult(ScopedReservation(tenant, site, id));
+    Task<ParkingSessionRow?> IParkingSessionRepository.FindByIdAsync(Guid sessionId, CancellationToken ct) =>
+        Task.FromResult(Session?.Id == sessionId ? Session : null);
+    Task<IReadOnlyList<ParkingSessionRow>> IParkingSessionRepository.ListByAccountAsync(Guid accountId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ParkingSessionRow>>(Session is not null && Session.AccountId == accountId ? [Session] : []);
     Task<ParkingSessionRow?> IParkingSessionRepository.FindForUpdateAsync(Guid tenant, Guid site, Guid id, CancellationToken ct) =>
         Task.FromResult(Session?.Id == id ? Session : null);
     public Task<bool> HasActivePlateAsync(Guid tenant, Guid site, string plate, CancellationToken ct) { Calls.Add("active-read"); return Task.FromResult(AlreadyInside); }
