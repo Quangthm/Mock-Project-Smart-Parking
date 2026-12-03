@@ -66,7 +66,7 @@ public sealed class PassPaymentOrderClient(HttpClient client, IConfiguration con
 
     private string CreateServiceToken()
     {
-        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled") || client.BaseAddress is null ||
+        if (client.BaseAddress is null ||
             client.BaseAddress.Scheme != Uri.UriSchemeHttps && !configuration.GetValue<bool>("ReservationIntegration:AllowHttp"))
             throw Unavailable();
         try

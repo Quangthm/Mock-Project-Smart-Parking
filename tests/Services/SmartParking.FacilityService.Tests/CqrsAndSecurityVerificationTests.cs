@@ -21,7 +21,7 @@ public sealed class CqrsAndSecurityVerificationTests
     private static readonly OwnerScope Scope = new(Guid.NewGuid(), TenantId);
 
     [Fact]
-    public async Task GetParkingStructureQueryHandler_PerformsPureLockFreeReadWithoutSnapshot()
+    public async Task GetParkingStructureQueryHandler_ReadsScopedOccupationAfterAuthorization()
     {
         // Arrange
         var fakeRepo = new StubReadRepository();
@@ -34,6 +34,7 @@ public sealed class CqrsAndSecurityVerificationTests
             fakeAuthorizer,
             fakeRepo,
             fakeWindowStore,
+            new ReadOnlyCommitments(),
             NullLogger<GetParkingStructureQueryHandler>.Instance);
 
         // Act
@@ -42,17 +43,17 @@ public sealed class CqrsAndSecurityVerificationTests
         // Assert
         Assert.NotNull(result);
         Assert.Equal(SiteId, result.Site.Id);
-        Assert.Null(fakeRepo.LastSnapshotReceived); // Verifies snapshot was null (lock-free)
+        Assert.Equal(new[] { SlotId }, fakeRepo.LastSnapshotReceived!.OccupiedSlots);
         Assert.Equal(1, fakeRepo.ReadCalls);
     }
 
     [Fact]
-    public async Task MarkBackupCommandHandler_EnforcesBackupMarkScope_AndRejectsUnauthorizedCaller()
+    public async Task MarkBackupCommandHandler_RejectsDeniedOwnerScope()
     {
         // Arrange
-        var rejectingResolver = new RejectingScopeResolver("BACKUP_MARK");
+        var denyingResolver = new DenyingScopeResolver();
         var handler = new MarkBackupCommandHandler(
-            rejectingResolver,
+            denyingResolver,
             null!,
             NullLogger<MarkBackupCommandHandler>.Instance);
 
@@ -61,16 +62,16 @@ public sealed class CqrsAndSecurityVerificationTests
             handler.Handle(new MarkBackupCommand(SiteId, SlotId, true, TenantId), CancellationToken.None));
 
         Assert.Equal("FORBIDDEN", ex.Code);
-        Assert.Equal("BACKUP_MARK", rejectingResolver.LastPermissionChecked);
+        Assert.Equal(TenantId, denyingResolver.LastTenantId);
     }
 
     [Fact]
-    public async Task BatchEditStructureCommandHandler_WhenBatchContainsMarkBackup_EnforcesBackupMarkScope()
+    public async Task BatchEditStructureCommandHandler_WhenBatchContainsMarkBackup_RejectsDeniedOwnerScope()
     {
         // Arrange
-        var rejectingResolver = new RejectingScopeResolver("BACKUP_MARK");
+        var denyingResolver = new DenyingScopeResolver();
         var handler = new BatchEditStructureCommandHandler(
-            rejectingResolver,
+            denyingResolver,
             null!,
             NullLogger<BatchEditStructureCommandHandler>.Instance);
 
@@ -84,16 +85,16 @@ public sealed class CqrsAndSecurityVerificationTests
             handler.Handle(new BatchEditStructureCommand(SiteId, Guid.NewGuid(), items, TenantId), CancellationToken.None));
 
         Assert.Equal("FORBIDDEN", ex.Code);
-        Assert.Equal("BACKUP_MARK", rejectingResolver.LastPermissionChecked);
+        Assert.Equal(TenantId, denyingResolver.LastTenantId);
     }
 
     [Fact]
     public async Task BatchEditStructureCommandHandler_WhenBatchExceedsFiftyItems_ThrowsInvalidStructure()
     {
         // Arrange
-        var rejectingResolver = new RejectingScopeResolver("BACKUP_MARK");
+        var stubResolver = new StubScopeResolver(Scope);
         var handler = new BatchEditStructureCommandHandler(
-            rejectingResolver,
+            stubResolver,
             null!,
             NullLogger<BatchEditStructureCommandHandler>.Instance);
 
@@ -136,20 +137,18 @@ public sealed class CqrsAndSecurityVerificationTests
 
     private sealed class StubScopeResolver(OwnerScope scope) : IOwnerScopeResolver
     {
-        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct, string permission = "PARKING_MANAGE")
+        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct)
             => Task.FromResult(scope);
     }
 
-    private sealed class RejectingScopeResolver(string expectedPermission) : IOwnerScopeResolver
+    private sealed class DenyingScopeResolver : IOwnerScopeResolver
     {
-        public string? LastPermissionChecked { get; private set; }
+        public Guid? LastTenantId { get; private set; }
 
-        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct, string permission = "PARKING_MANAGE")
+        public Task<OwnerScope> ResolveAsync(Guid? tenantId, CancellationToken ct)
         {
-            LastPermissionChecked = permission;
-            if (permission == expectedPermission)
-                throw new StructureException("FORBIDDEN", $"Missing {permission} authority.");
-            return Task.FromResult(Scope);
+            LastTenantId = tenantId;
+            throw new StructureException("FORBIDDEN", "Owner authority for this facility is required.");
         }
     }
 
@@ -167,6 +166,18 @@ public sealed class CqrsAndSecurityVerificationTests
         public Task<MaintenanceWindow> ExtendAsync(OwnerScope owner, Guid siteId, Guid windowId, DateTime newEnd, CancellationToken ct) => throw new NotImplementedException();
         public Task<IReadOnlyList<MaintenanceWindow>> ListAsync(OwnerScope owner, Guid siteId, CancellationToken ct)
             => Task.FromResult<IReadOnlyList<MaintenanceWindow>>([]);
+    }
+
+    private sealed class ReadOnlyCommitments : IStructureCommitments
+    {
+        public Task<CommitmentSnapshot> ReadSnapshotAsync(Guid tenant, Guid site, CancellationToken ct)
+        {
+            Assert.Equal((TenantId, SiteId), (tenant, site));
+            return Task.FromResult(new CommitmentSnapshot([SlotId], true, OccupiedSlots: [SlotId]));
+        }
+        public Task<CommitmentSnapshot> AcquireAsync(Guid tenant, Guid site, Guid token, CancellationToken ct) => throw new NotSupportedException();
+        public Task ReleaseAsync(Guid tenant, Guid site, Guid token, StructureOutcome? outcome, CancellationToken ct) => throw new NotSupportedException();
+        public Task ForceReleaseAsync(Guid tenant, Guid site, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class StubReadRepository : IParkingStructureRepository

@@ -46,9 +46,7 @@ export function OperatorBackupPanel() {
       .assignments()
       .then((values) => {
         if (active)
-          setSites(
-            values.filter((v) => v.permissions.includes("SLOT_OVERRIDE")),
-          )
+          setSites(values)
       })
       .catch((e) => {
         if (active)

@@ -1,3 +1,36 @@
+-- Checked in both fixture transactions before any policy-dependent write.
+SELECT pg_advisory_xact_lock(hashtextextended('reservation-policy-compatibility/v1',7));
+LOCK TABLE operational_policies IN SHARE ROW EXCLUSIVE MODE;
+CREATE TEMP TABLE mvp_platform_evidence AS
+    SELECT e.* FROM lifecycle_manifest m,
+        jsonb_populate_recordset(NULL::public.operational_policies,m.j->'platform') e;
+CREATE TEMP TABLE mvp_policy_instants AS
+    SELECT e.* FROM lifecycle_manifest m,jsonb_to_recordset(m.j->'policy_instants')
+        e(site uuid,tenant uuid,platform uuid,version int,at timestamptz,scenario text);
+
+-- Before initial insertion, dry checks can consume the candidate only while the platform is empty.
+-- Apply/verify always require exactly the observed published evidence, including scheduled successors.
+SELECT pg_temp.require(
+    CASE WHEN (SELECT mode='check' FROM run_context)
+          AND (SELECT (j->>'proposed_platform')::bool FROM lifecycle_manifest)
+        THEN (SELECT count(*)=1 FROM mvp_platform_evidence)
+          AND NOT EXISTS(SELECT FROM operational_policies WHERE tenant_id IS NULL OR site_id IS NULL)
+        ELSE (SELECT count(*) FROM mvp_platform_evidence) =
+            (SELECT count(*) FROM operational_policies WHERE tenant_id IS NULL AND site_id IS NULL AND is_active)
+          AND NOT EXISTS(SELECT FROM lifecycle_manifest m,jsonb_array_elements(m.j->'platform') AS e(row)
+             WHERE NOT EXISTS(SELECT FROM operational_policies p
+                WHERE p.id=(e.row->>'id')::uuid AND p.tenant_id IS NULL AND p.site_id IS NULL AND p.is_active
+                    AND to_jsonb(p) @> e.row))
+    END, 'Platform revision evidence changed after fixture planning. Reread installed history and retry preflight.');
+
+SELECT pg_temp.require(NOT EXISTS(SELECT FROM mvp_policy_instants e
+    WHERE NOT EXISTS(SELECT FROM mvp_platform_evidence p WHERE p.id=e.platform AND p.version=e.version
+        AND p.effective_from<=e.at AND (p.effective_until IS NULL OR e.at<p.effective_until))
+    OR NOT EXISTS(SELECT FROM commercial_input c CROSS JOIN lifecycle_manifest m
+        WHERE c.site=e.site AND c.tenant=e.tenant AND (m.j->'site_starts'->>c.sitepolicy::text)::timestamptz<=e.at)),
+    'Fixture policy instant is outside the validated platform or site interval');
+
+-- CHECKPOINT B
 -- CompleteStructureEdit creates site state and adjusts only already-existing pools.
 -- A fresh site needs no quota/pool, hold, operation receipt, or event for this snapshot.
 SELECT pg_temp.require(current_database()='smartpark_operations' AND current_user='smartpark_operations','Unexpected OperationsDb identity');
@@ -18,34 +51,11 @@ LOCK TABLE operational_policies,reservation_quota_configs,parking_pass_plans,
 UPDATE run_context SET established=EXISTS(SELECT FROM parking_pass_plan_revisions
     WHERE id=(SELECT planrev FROM commercial_input WHERE n='01'));
 
--- Coalesce adjacent compatible platform revisions. A gap or a change outside
--- approved bounds ends the usable window, even if an older revision was valid.
-CREATE TEMP VIEW supported_platform AS
-SELECT unnest(range_agg(tstzrange(effective_from,effective_until,'[)'))) AS span
-FROM operational_policies
-WHERE tenant_id IS NULL AND site_id IS NULL AND is_active AND version>0
-    AND cancellation_timezone='Asia/Ho_Chi_Minh' AND inter_booking_buffer_minutes=0
-    AND (payment_hold_duration_minutes,min_reservation_duration_minutes,max_reservation_duration_hours,
-         max_advance_booking_days,reservation_protection_window_hours,allocation_lead_time_minutes,
-         facility_failure_refund_lead_minutes,occupancy_validity_timespan_hours,rapid_cancellation_count,
-         rapid_cancellation_window_minutes,rapid_cancellation_restriction_minutes,daily_cancellation_limit)
-        =(5,15,24,7,4,60,15,4,2,15,180,5)
-    AND arrival_late_tolerance_minutes BETWEEN 15 AND 30
-    AND override_bounds->'ARRIVAL_LATE_TOLERANCE'='{"minimum":15,"maximum":30}'::jsonb;
-SELECT pg_temp.require(EXISTS(SELECT FROM supported_platform WHERE span @> statement_timestamp()
-    AND upper_inf(span)), 'An open, effective platform policy with the approved defaults and override bounds is required');
-CREATE TEMP TABLE policy_window AS
-SELECT greatest(lower(span),t-interval '90 days') AS begins,t
-FROM supported_platform CROSS JOIN run_context WHERE span @> statement_timestamp();
-SELECT format('Fixture policy history through T: start=%s, duration=%s. C must fit 75 reservations and 100 sessions within valid lifecycles.',
-    begins,greatest(interval '0',t-begins)) FROM policy_window;
-SELECT 'Checkpoint C blocked: platform has no history at or before T' FROM policy_window WHERE begins>=t;
-
 SELECT pg_temp.require(NOT EXISTS(SELECT FROM operational_policies p JOIN commercial_input c
     ON p.site_id=c.site WHERE p.id<>c.sitepolicy AND (p.is_active OR p.version=1)),
     'A competing site policy or version exists');
 CREATE TEMP TABLE e_operational_policies AS
-SELECT sitepolicy AS id,tenant AS tenant_id,site AS site_id,1 AS version,begins AS effective_from,
+SELECT sitepolicy AS id,tenant AS tenant_id,site AS site_id,1 AS version,starts.begins AS effective_from,
     NULL::timestamptz AS effective_until,late IS NOT NULL AS arrival_late_tolerance_enabled,late AS arrival_late_tolerance_minutes,
     NULL::int AS payment_hold_duration_minutes,NULL::int AS min_reservation_duration_minutes,NULL::int AS max_reservation_duration_hours,
     NULL::int AS max_advance_booking_days,NULL::int AS inter_booking_buffer_minutes,NULL::int AS reservation_protection_window_hours,
@@ -54,8 +64,19 @@ SELECT sitepolicy AS id,tenant AS tenant_id,site AS site_id,1 AS version,begins 
     NULL::int AS daily_cancellation_limit,NULL::text AS cancellation_timezone,NULL::jsonb AS override_bounds,
     NULL::int AS driver_reallocation_request_limit,NULL::jsonb AS parking_product_enabled,actor AS published_by,
     'MVP-SEED-V1'::text AS publish_note,true AS is_active,begins AS created_at,begins AS updated_at
-FROM commercial_input CROSS JOIN policy_window;
-SELECT pg_temp.sync('operational_policies','id',ARRAY['effective_from','created_at','updated_at']);
+FROM commercial_input c CROSS JOIN lifecycle_manifest m
+CROSS JOIN LATERAL (SELECT (m.j->'site_starts'->>c.sitepolicy::text)::timestamptz AS begins) starts;
+SELECT pg_temp.require(NOT EXISTS(SELECT FROM e_operational_policies WHERE effective_from IS NULL),
+    'Missing immutable fixture site policy start');
+SELECT pg_temp.require(NOT EXISTS(SELECT FROM e_operational_policies s
+    JOIN mvp_platform_evidence p ON (p.effective_until IS NULL OR s.effective_from<p.effective_until)
+    WHERE s.arrival_late_tolerance_minutes IS NOT NULL
+      AND s.arrival_late_tolerance_minutes<>p.arrival_late_tolerance_minutes
+      AND NOT coalesce(s.arrival_late_tolerance_minutes BETWEEN
+          (p.override_bounds#>>'{ARRIVAL_LATE_TOLERANCE,minimum}')::int
+          AND (p.override_bounds#>>'{ARRIVAL_LATE_TOLERANCE,maximum}')::int,false)),
+    'MVP site late-tolerance override conflicts with the validated platform history or a scheduled successor');
+SELECT pg_temp.sync('operational_policies','id');
 
 SELECT pg_temp.require(NOT EXISTS(SELECT FROM reservation_quota_configs q JOIN commercial_input c
     ON q.tenant_id=c.tenant AND q.site_id=c.site AND q.vehicle_type='CAR'
@@ -113,19 +134,23 @@ SELECT pg_temp.require(NOT EXISTS(SELECT FROM
     jsonb_populate_recordset(NULL::reservation_requests,pg_temp.lifecycle_rows('reservation_requests')) e
     JOIN reservation_requests r ON (r.account_id,r.operation,r.idempotency_key)=(e.account_id,e.operation,e.idempotency_key)
     WHERE r.id<>e.id), 'Competing reservation request idempotency key');
-SELECT pg_temp.require(NOT EXISTS(SELECT FROM jsonb_populate_recordset(NULL::reservations,pg_temp.lifecycle_rows('reservations')) e
-    WHERE NOT EXISTS(SELECT FROM operational_policies p
-        WHERE p.id=(e.accepted_operational_policy_snapshot#>>'{Platform,Id}')::uuid AND p.is_active AND p.site_id IS NULL
-        AND p.version=(e.accepted_operational_policy_snapshot#>>'{Platform,Version}')::int
-        AND p.effective_from<=e.created_at-interval '30 seconds'
-        AND (p.effective_until IS NULL OR greatest(e.created_at,e.confirmed_at,e.cancelled_at)<p.effective_until))
-    OR ((SELECT mode<>'check' FROM run_context) AND NOT current_setting('mvp.prior_timeline')::bool
-        AND NOT EXISTS(SELECT FROM operational_policies p
-        WHERE p.id=(e.accepted_operational_policy_snapshot#>>'{Site,Id}')::uuid AND p.is_active AND p.site_id=e.site_id
-        AND p.tenant_id=e.tenant_id AND p.version=(e.accepted_operational_policy_snapshot#>>'{Site,Version}')::int
-        AND p.effective_from<=e.created_at-interval '30 seconds'
-        AND (p.effective_until IS NULL OR greatest(e.created_at,e.confirmed_at,e.cancelled_at)<p.effective_until)))),
-    'C policy revision is outside its installed effective window');
+SELECT pg_temp.require(NOT EXISTS(
+    SELECT FROM mvp_policy_instants e JOIN commercial_input c ON c.site=e.site AND c.tenant=e.tenant
+    WHERE ((SELECT mode<>'check' FROM run_context) OR EXISTS(SELECT FROM operational_policies WHERE id=c.sitepolicy))
+      AND NOT EXISTS(SELECT FROM operational_policies p WHERE p.id=c.sitepolicy AND p.is_active AND p.version=1
+        AND p.site_id=e.site AND p.tenant_id=e.tenant AND p.effective_from<=e.at
+        AND (p.effective_until IS NULL OR e.at<p.effective_until))),
+    'C site policy revision is outside its installed effective window');
+SELECT pg_temp.require(NOT EXISTS(
+    SELECT FROM jsonb_populate_recordset(NULL::reservations,pg_temp.lifecycle_rows('reservations')) e
+    JOIN commercial_input c ON c.site=e.site_id AND c.tenant=e.tenant_id
+    WHERE (e.accepted_operational_policy_snapshot#>>'{Site,Id}')::uuid IS DISTINCT FROM c.sitepolicy
+       OR (e.accepted_operational_policy_snapshot#>>'{Site,Version}')::int IS DISTINCT FROM 1
+       OR NOT EXISTS(SELECT FROM mvp_policy_instants i
+            WHERE i.site=e.site_id AND i.tenant=e.tenant_id AND i.at=e.created_at-interval '30 seconds'
+              AND i.platform=(e.accepted_operational_policy_snapshot#>>'{Platform,Id}')::uuid
+              AND i.version=(e.accepted_operational_policy_snapshot#>>'{Platform,Version}')::int)),
+    'C accepted policy snapshot references a different revision than the validated effective policy');
 SELECT pg_temp.sync_lifecycle('reservation_requests');
 SELECT pg_temp.sync_lifecycle('reservations');
 SELECT pg_temp.sync_lifecycle('reservation_cancellation_evidence');

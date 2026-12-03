@@ -118,14 +118,15 @@ public static class InfrastructureDependencyInjection
 
         var useInMemory = configuration.GetValue<bool>("RabbitMQ:UseInMemory");
 
+        if (!useInMemory && (string.IsNullOrWhiteSpace(configuration["RabbitMQ:Username"]) ||
+            string.IsNullOrWhiteSpace(configuration["RabbitMQ:Password"])))
+            throw new InvalidOperationException("Configure Payment RabbitMQ username and password.");
+
         services.AddScoped<SmartParking.PaymentService.Application.Reservations.IReservationFinancialNotifications, ReservationFinancialNotifications>();
         services.AddMassTransit(x =>
         {
-            if (configuration.GetValue<bool>("ReservationIntegration:ReviewedSettlementEnabled"))
-            {
-                x.AddConsumer<EnsureReservationOrderConsumer>().Endpoint(e => e.Name = ReservationPaymentEndpoints.EnsureOrder);
-                x.AddConsumer<ReservationDispositionConsumer>().Endpoint(e => e.Name = ReservationPaymentEndpoints.Disposition);
-            }
+            x.AddConsumer<EnsureReservationOrderConsumer>().Endpoint(e => e.Name = ReservationPaymentEndpoints.EnsureOrder);
+            x.AddConsumer<ReservationDispositionConsumer>().Endpoint(e => e.Name = ReservationPaymentEndpoints.Disposition);
             configureOutbox?.Invoke(x);
 
             if (useInMemory)

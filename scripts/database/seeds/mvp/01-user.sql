@@ -24,35 +24,40 @@ CREATE TEMP TABLE e_users AS SELECT uid AS id,email,phone,hash AS password_hash,
 SELECT pg_temp.require(NOT EXISTS(SELECT FROM e_users e JOIN users u ON lower(u.email)=e.email OR u.phone=e.phone
     WHERE u.id<>e.id), 'Fixture email or phone already belongs to another identity');
 SELECT pg_temp.require(NOT EXISTS(SELECT FROM e_users e JOIN users u USING(id)
-    WHERE u.password_hash !~ '^\$2[aby]\$12\$[./A-Za-z0-9]{53}$' OR u.access_version<0 OR u.locked_until>statement_timestamp()),
+    WHERE u.password_hash !~ '^\$2[aby]\$12\$[./A-Za-z0-9]{53}$' OR u.access_version<0 OR u.locked_until>statement_timestamp()
+        OR u.admin_locked_at IS NOT NULL OR u.admin_disabled_at IS NOT NULL),
     'Existing identity has an incompatible credential, version or lock');
 SELECT pg_temp.sync('users','id',ARRAY['created_at','email_verified_at'],ARRAY['password_hash']);
 
 CREATE TEMP TABLE e_accounts AS SELECT id,uid AS user_id,CASE role WHEN 'owner' THEN 'BUSINESS_OWNER'
     WHEN 'operator' THEN 'SITE_OPERATOR' ELSE 'DRIVER' END AS role_code,tenant AS tenant_id,site AS site_id,
-    CASE WHEN role='owner' THEN ARRAY['PARKING_MANAGE','OPERATOR_MANAGE','BACKUP_CONFIGURE','BACKUP_MARK'] END AS permissions,
     'ACTIVE'::text AS status,NULL::timestamptz AS deleted_at,t-interval '120 days' AS created_at FROM person_input,run_context;
 SELECT pg_temp.require(NOT EXISTS(SELECT FROM accounts a JOIN e_accounts e ON a.user_id=e.user_id WHERE a.id<>e.id AND a.deleted_at IS NULL),
     'Fixture user has another Account');
+SELECT pg_temp.require(NOT EXISTS(SELECT FROM accounts a JOIN e_accounts e USING(id) WHERE a.admin_disabled_at IS NOT NULL),
+    'Existing fixture Account is administratively disabled');
 SELECT pg_temp.sync('accounts','id',ARRAY['created_at']);
 
--- The normal review checks a live Admin with ACCOUNT_ADMIN (NULL is role-default access).
--- Preserve the original reviewer on replay; alternative active admins must not replace evidence.
+-- Match the active Admin identity used for Owner review. These fixtures record
+-- the reviewer User ID and do not create a session or change established evidence.
 CREATE TEMP TABLE e_owner_applications AS
 SELECT o.id,o.uid AS user_id,o.business AS business_name,o.type AS lot_type,o.id AS tenant_id,o.id AS site_id,
     (SELECT jsonb_object_agg(upper(left(key,1))||substr(key,2),value) FROM jsonb_each(o.lot)) AS lot_setup,
     'approved'::text AS status,t-interval '120 days' AS submitted_at,t-interval '120 days' AS reviewed_at,
-    coalesce(prior.reviewed_by,reviewer.id) AS reviewed_by, coalesce(prior.reviewed_by,reviewer.id) AS approval_requested_by,
+    CASE WHEN prior.id IS NULL THEN reviewer.id ELSE prior.reviewed_by END AS reviewed_by,
+    CASE WHEN prior.id IS NULL THEN reviewer.id ELSE prior.approval_requested_by END AS approval_requested_by,
     'MVP-SEED-V1 initial owner onboarding'::text AS review_note,
     prior.terms_id AS terms_id,t-interval '120 days' AS agreed_at
 FROM owner_input o CROSS JOIN run_context
 LEFT JOIN owner_applications prior ON prior.id=o.id
-LEFT JOIN LATERAL (SELECT u.id FROM users u JOIN accounts a ON a.user_id=u.id
-    WHERE u.status='ACTIVE' AND u.deleted_at IS NULL AND a.status='ACTIVE' AND a.deleted_at IS NULL
-      AND a.role_code IN ('ADMIN','PLATFORM_ADMIN') AND (a.permissions IS NULL OR 'ACCOUNT_ADMIN'=ANY(a.permissions))
-      AND NOT EXISTS(SELECT FROM accounts other WHERE other.user_id=u.id AND other.deleted_at IS NULL AND other.status='ACTIVE'
-        AND other.id<a.id AND other.role_code NOT IN ('ADMIN','PLATFORM_ADMIN'))
-    ORDER BY u.id LIMIT 1) reviewer ON true;
+LEFT JOIN LATERAL (SELECT u.id FROM users u
+    WHERE u.status='ACTIVE' AND u.deleted_at IS NULL
+      AND u.admin_locked_at IS NULL AND u.admin_disabled_at IS NULL
+      AND (u.locked_until IS NULL OR u.locked_until<=statement_timestamp())
+      AND EXISTS(SELECT FROM accounts a JOIN roles r ON r.code=a.role_code
+        WHERE a.user_id=u.id AND a.status='ACTIVE' AND a.deleted_at IS NULL AND a.admin_disabled_at IS NULL
+          AND a.role_code IN ('ADMIN','PLATFORM_ADMIN'))
+    ORDER BY u.id LIMIT 1) reviewer ON prior.id IS NULL;
 -- Current OwnerRegistrationService records PolicyAccepted in the setup. Where applicable,
 -- attach a platform agreement effective at the fixture agreement instant.
 UPDATE e_owner_applications e SET terms_id=(SELECT id FROM system_terms_and_conditions
@@ -62,9 +67,7 @@ SELECT pg_temp.require(NOT EXISTS(SELECT FROM e_owner_applications WHERE reviewe
     'An existing authorized development Admin reviewer is required');
 SELECT pg_temp.sync('owner_applications','id',ARRAY['submitted_at','agreed_at','reviewed_at']);
 
-CREATE TEMP TABLE e_operator_grants AS SELECT a.id AS account_id,o.uid AS created_by,
-    CASE WHEN a.n::int%2=0 THEN ARRAY['DEVICE_STATUS_VIEW','CASH_COLLECT','SLOT_OVERRIDE']
-    ELSE ARRAY['DEVICE_STATUS_VIEW','CASH_COLLECT'] END AS permissions
+CREATE TEMP TABLE e_operator_grants AS SELECT a.id AS account_id,o.uid AS created_by
     FROM person_input a JOIN owner_input o ON o.id=a.tenant WHERE a.role='operator';
 SELECT pg_temp.sync('operator_grants','account_id');
 

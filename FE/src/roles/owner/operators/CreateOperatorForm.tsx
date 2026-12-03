@@ -14,14 +14,6 @@ interface CreateOperatorFormProps {
   onClose: () => void
 }
 
-const DEFAULT_OPERATOR_PERMISSIONS = [
-  "DEVICE_STATUS_VIEW",
-  "DEVICE_MANAGE",
-  "CASH_COLLECT",
-  "APPEAL_REVIEW",
-  "SLOT_OVERRIDE",
-]
-
 export function CreateOperatorForm({
   isOpen,
   sites,
@@ -109,7 +101,6 @@ export function CreateOperatorForm({
         fullName: trimmedName,
         email: normalizedEmail,
         siteIds,
-        permissions: DEFAULT_OPERATOR_PERMISSIONS,
       })
 
       // Reset form on success
@@ -138,7 +129,7 @@ export function CreateOperatorForm({
 
   return <>
     <Modal title="Create Operator" onClose={() => void handleAttemptClose()}>
-      <p className="mb-5 text-sm leading-relaxed text-[var(--muted)]">Invite an operator to a work site. They must verify their email and set their password before signing in.</p>
+      <p className="mb-5 text-sm leading-relaxed text-[var(--muted)]">Invite an operator to a work site. They receive the fixed Site Operator role for the selected lot, and must verify their email and set their password before signing in.</p>
         <form onSubmit={handleSubmit} className="space-y-5">
           {generalError && (
             <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">

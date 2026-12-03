@@ -1,8 +1,9 @@
 """Offline MVP seed regression tests. Requires Python 3 and pwsh on .NET 10.
 
-Run: python -m unittest discover -s tests/scripts -p test_mvp_seed.py -v
-Never starts Docker or connects to a database. Scratch workers exercise the launcher
-without using the real seed's write path. No third-party Python packages are needed.
+Run after Preview authorization: python -m unittest discover -s tests/scripts -p test_mvp_seed.py -v
+Source/preflight-only: add -k CanonicalSeedSourceTests (never executes the seed entry point).
+Preview tests need PowerShell 7.6+ Core/.NET10 and remain separate from real database seed execution.
+No test starts Docker or connects to a database. No third-party Python packages are needed.
 """
 import hashlib
 import json
@@ -19,7 +20,6 @@ from decimal import Decimal
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY = ROOT / "scripts/seed-mvp-data.ps1"
-CORE = ROOT / "scripts/seed-mvp-data.core.ps1"
 REFERENCE = "2026-11-28T10:00:00Z"
 PWSH = shutil.which("pwsh") or shutil.which("pwsh.exe")
 PS51 = shutil.which("powershell.exe") if os.name == "nt" else None
@@ -48,14 +48,14 @@ def instant(value):
 
 
 @unittest.skipUnless(PWSH, "PowerShell 7 required")
-class MvpSeedTests(unittest.TestCase):
+class MvpSeedPreviewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         (ROOT / ".cache").mkdir(exist_ok=True)
         cls.scratch = tempfile.TemporaryDirectory(prefix="mvp-seed-tests-", dir=ROOT / ".cache")
         cls.work = Path(cls.scratch.name)
         code = (
-            "$ErrorActionPreference='Stop'; . " + ps_quote(CORE) +
+            "$ErrorActionPreference='Stop'; . " + ps_quote(ENTRY) +
             " -Preview -ReferenceTime '" + REFERENCE + "' *> $null; "
             "@{data=$data;ledger=$ledger} | ConvertTo-Json -Depth 40 -Compress"
         )
@@ -70,107 +70,17 @@ class MvpSeedTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.scratch.cleanup()
 
-    def scratch_entry(self, name, worker):
-        folder = self.work / name
-        folder.mkdir()
-        shutil.copyfile(ENTRY, folder / ENTRY.name)
-        if worker is not None:
-            (folder / CORE.name).write_text(worker, encoding="utf-8-sig")
-        return folder / ENTRY.name
 
     def assert_ok(self, result):
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])
         self.assertNotIn("#< CLIXML", result.stderr)
 
-    def test_01_public_entry_parses_in_both_shells(self):
-        for host in filter(None, (PS51, PWSH)):
-            with self.subTest(host=host):
-                code = (
-                    "$t=$null; $e=$null; $null=[System.Management.Automation.Language.Parser]::ParseFile("
-                    + ps_quote(ENTRY) + ",[ref]$t,[ref]$e); if($e.Count){throw ($e.Message -join ';')}; 'PARSE_OK'"
-                )
-                result = run_ps(host, code)
-                self.assert_ok(result)
-                self.assertIn("PARSE_OK", result.stdout)
 
-    def test_02_real_preview_matches_across_shells_and_offsets(self):
-        outputs = []
-        for host in filter(None, (PS51, PWSH)):
-            for at in (REFERENCE, "2026-11-28T17:00:00+07:00"):
-                with self.subTest(host=host, at=at):
-                    result = run_ps(host, "& " + ps_quote(ENTRY) + " -Preview -ReferenceTime " + ps_quote(at))
-                    self.assert_ok(result)
-                    self.assertIn("bookings=131 visits=113 allocations=51 orders=183 transactions=162", result.stdout)
-                    self.assertIn("Bến Đỗ Ven Kênh", result.stdout)
-                    self.assertIn("Offline inventory only. No databases inspected or changed.", result.stdout)
-                    outputs.append(re.sub(r"execution=\S+", "execution=IGNORED", result.stdout))
-        self.assertTrue(all(output == outputs[0] for output in outputs))
 
-    @unittest.skipUnless(PS51, "Windows PowerShell 5.1 required for forwarding tests")
-    def test_03_pipe_preserves_switches_quotes_securestring_and_large_payload(self):
-        worker = r'''
-[CmdletBinding()]
-param([string]$ReferenceTime,[switch]$Reset,[switch]$Preview,[string]$IsolatedProject,[securestring]$FixturePassword)
-$plain=[Net.NetworkCredential]::new('', $FixturePassword).Password
-$hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($plain)))
-@{reference=$ReferenceTime; reset=[bool]$Reset; preview=[bool]$Preview; project=$IsolatedProject; hash=$hash} | ConvertTo-Json -Compress
-'''
-        entry = self.scratch_entry("transport with spaces", worker)
-        reference_prefix = "quote' and $(throw 'must remain data') "
-        reference = reference_prefix + "x" * 70000
-        code = (
-            "$ErrorActionPreference='Stop'; $plain=[guid]::NewGuid().ToString('N'); "
-            "$sha=[Security.Cryptography.SHA256]::Create(); "
-            "$expected=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($plain))).Replace('-',''); "
-            "Write-Output ('EXPECTED='+$expected); $password=[Security.SecureString]::new(); "
-            "foreach($character in $plain.ToCharArray()){$password.AppendChar($character)}; $password.MakeReadOnly(); & "
-            + ps_quote(entry) + " -Preview:$false -Reset -IsolatedProject 'demo-test' -ReferenceTime "
-            + "(" + ps_quote(reference_prefix) + " + ('x' * 70000)) -FixturePassword $password"
-        )
-        result = run_ps(PS51, code)
-        self.assert_ok(result)
-        lines = result.stdout.splitlines()
-        received = json.loads(lines[1])
-        self.assertEqual(received["hash"], lines[0].removeprefix("EXPECTED="))
-        self.assertEqual(received["reference"], reference)
-        self.assertEqual((received["reset"], received["preview"], received["project"]), (True, False, "demo-test"))
 
-    @unittest.skipUnless(PS51, "Windows PowerShell 5.1 required")
-    def test_04_child_console_input_remains_available(self):
-        entry = self.scratch_entry("prompt", "param([switch]$Preview)\n$value=Read-Host 'Test input'; Write-Output ('INPUT='+$value)")
-        result = run_ps(PS51, "& " + ps_quote(entry) + " -Preview", input_text="typed-in-parent\n")
-        self.assert_ok(result)
-        self.assertIn("INPUT=typed-in-parent", result.stdout)
 
-    def test_05_invalid_arguments_and_missing_worker_fail(self):
-        missing = self.scratch_entry("missing worker", None)
-        for host in filter(None, (PS51, PWSH)):
-            for args, error in (("-Preview -ReferenceTime '2026-11-28T10:00:00'", "explicit offset"),
-                                ("-Preview -IsolatedProject 'INVALID/project'", "does not match")):
-                with self.subTest(host=host, args=args):
-                    result = run_ps(host, "& " + ps_quote(ENTRY) + " " + args)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(error, result.stderr)
-            result = run_ps(host, "& " + ps_quote(missing) + " -Preview")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("worker is missing", result.stderr)
 
-    @unittest.skipUnless(PS51, "Windows PowerShell 5.1 required")
-    def test_06_missing_runtime_fails_before_worker(self):
-        entry = self.scratch_entry("no runtime", "throw 'WORKER_MUST_NOT_RUN'")
-        env = dict(os.environ, PATH="", ProgramFiles=str(self.work))
-        result = run_ps(PS51, "& " + ps_quote(entry) + " -Preview", env=env)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("MVP seed requires PowerShell 7 running on .NET 10", result.stderr)
-        self.assertNotIn("WORKER_MUST_NOT_RUN", result.stderr)
 
-    @unittest.skipUnless(PS51, "Windows PowerShell 5.1 required")
-    def test_07_child_failure_propagates_without_retry(self):
-        entry = self.scratch_entry("failure", "$path=Join-Path $PSScriptRoot 'attempts'; Add-Content $path 'attempt'; throw 'EXPECTED_WORKER_FAILURE'")
-        result = run_ps(PS51, "& " + ps_quote(entry))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("EXPECTED_WORKER_FAILURE", result.stderr)
-        self.assertEqual((entry.parent / "attempts").read_text(encoding="utf-8").splitlines(), ["attempt"])
 
     def test_08_independent_uuid_and_inventory_checks(self):
         def fixture(key):
@@ -261,8 +171,10 @@ $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Enco
                 self.assertFalse(supplied - columns, f"{table}: unknown columns {supplied - columns}")
 
     def test_11_missing_assemblies_fail_before_inventory_or_docker(self):
-        entry = self.scratch_entry("missing assemblies", None)
-        shutil.copyfile(CORE, entry.parent / CORE.name)
+        folder = self.work / "missing assemblies"
+        folder.mkdir()
+        entry = folder / ENTRY.name
+        shutil.copyfile(ENTRY, entry)
         result = run_ps(PWSH, "& " + ps_quote(entry) + " -Preview")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Build SmartParking.OperationService.Domain", result.stderr)
@@ -271,7 +183,7 @@ $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Enco
 
     def test_12_history_window_has_a_verified_lower_bound(self):
         result = run_ps(PWSH,
-            "$ErrorActionPreference='Stop'; . " + ps_quote(CORE) +
+            "$ErrorActionPreference='Stop'; . " + ps_quote(ENTRY) +
             " -Preview -ReferenceTime '" + REFERENCE + "' *> $null; "
             "$t=[DateTimeOffset]'" + REFERENCE + "'; $p=New-PreviewPolicy $t; $p.begins=$t.AddHours(-52); "
             "$compressed=New-Ledger $data $t $p.begins @($p); "
@@ -281,6 +193,86 @@ $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Enco
         )
         self.assert_ok(result)
         self.assertIn("HISTORY_BOUNDARY_OK", result.stdout)
+
+
+@unittest.skipUnless(PWSH, "PowerShell 7.6+ required")
+class CanonicalSeedSourceTests(unittest.TestCase):
+    def test_canonical_files_match_approved_upstream(self):
+        for file in ("scripts/seed-mvp-data.ps1", "scripts/database/seeds/mvp/01-user.sql",
+                     "docs/04-testing/SmartParking-MVP-Seed-Demo-Guide.md", "ai/tasks/active/SESSION-20261128-mvp-seed.md"):
+            with self.subTest(file=file):
+                expected = subprocess.check_output(["git", "show", "64c0e9e4:" + file], cwd=ROOT)
+                self.assertEqual((ROOT / file).read_bytes(), expected)
+        self.assertFalse((ROOT / "scripts/seed-mvp-data.core.ps1").exists())
+
+    def test_canonical_runtime_and_syntax_without_execution(self):
+        source = ENTRY.read_text(encoding="utf-8-sig")
+        self.assertTrue(source.startswith("#requires -Version 7.6\n#requires -PSEdition Core\n"))
+        result = run_ps(PWSH,
+            "$tokens=$null; $errors=$null; [void][System.Management.Automation.Language.Parser]::ParseFile("
+            + ps_quote(ENTRY) + ",[ref]$tokens,[ref]$errors); if($errors.Count){throw ($errors.Message -join ';')}; 'SYNTAX_OK'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SYNTAX_OK", result.stdout)
+
+    def test_f15_pinned_readonly_verifier_and_failure_before_prerequisites(self):
+        # Invoke only exact AST-extracted functions; never execute the seed entry point.
+        with tempfile.TemporaryDirectory(prefix="seed-f15-", dir=ROOT / ".cache") as scratch:
+            script_dir = Path(scratch) / "scripts"
+            schema_dir = script_dir / "database/test"
+            schema_dir.mkdir(parents=True)
+            shutil.copyfile(ROOT / "scripts/database/test/verify-user-access-schema.sql", schema_dir / "verify-user-access-schema.sql")
+            harness = script_dir / "preflight.ps1"
+            code = r'''
+$ErrorActionPreference='Stop'
+$tokens=$null; $errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile(__ENTRY__,[ref]$tokens,[ref]$errors)
+$definitions=[Collections.Generic.List[string]]::new()
+foreach($name in @('Invoke-Database','Get-SeedSchemaState','Initialize-SeedSchemas')) {
+    $node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    if(!$node){throw 'Missing canonical function'}
+    $definitions.Add($node.Extent.Text)
+}
+$functionsFile=Join-Path $PSScriptRoot 'canonical-functions.ps1'
+[IO.File]::WriteAllText($functionsFile,($definitions -join "`n"))
+. $functionsFile
+$dockerContext='pinned-test-context'
+$containers=@{'user-db'='pinned-user';'facility-db'='pinned-facility';'payment-db'='pinned-payment';'operations-db'='pinned-operations'}
+$IsolatedProject='synthetic-project'; $Reset=$false
+$root=Split-Path $PSScriptRoot; $envFile=Join-Path $root '.env'
+$calls=[Collections.Generic.List[object]]::new()
+$state='ready'; $failVerifier=$false
+function docker {
+    $sql=$input -join "`n"
+    if($args[0] -cne '--context' -or $args[1] -cne $dockerContext -or $args[2] -cne 'exec' -or
+        $args[4] -notin $containers.Values -or $args -notcontains 'ON_ERROR_STOP=1') {throw 'Unpinned SQL invocation'}
+    $calls.Add(@{Sql=$sql;Container=$args[4]})
+    $global:LASTEXITCODE=0
+    if($sql -match 'BEGIN READ ONLY;') {
+        if($args[4] -cne 'pinned-user'){throw 'Verifier sent to wrong container'}
+        if($failVerifier){$global:LASTEXITCODE=1}
+        return
+    }
+    if($sql -notmatch '^SELECT CASE WHEN NOT EXISTS'){throw 'Unexpected SQL or prerequisite write'}
+    if($args[4] -ceq 'pinned-user'){return $state}
+    return 'ready'
+}
+function Get-Process {throw 'Prerequisite process must not launch'}
+if((Get-SeedSchemaState 'user-db') -cne 'ready'){throw 'Ready state lost'}
+if(@($calls.Where({$_.Sql -match 'BEGIN READ ONLY;'})).Count -ne 1){throw 'Populated User verifier not called'}
+$calls.Clear(); $state='empty'
+if((Get-SeedSchemaState 'user-db') -cne 'empty' -or $calls.Count -ne 1){throw 'Empty schema should bypass verifier'}
+$calls.Clear(); $state='ready'; $failVerifier=$true; $rejected=$false
+try{Initialize-SeedSchemas}catch{$rejected=$_.Exception.Message -like '*User schema verifier failed*'}
+if(!$rejected -or $calls.Count -ne 2 -or @($calls.Where({$_.Container -cne 'pinned-user'})).Count){throw 'Verifier failure did not stop all prerequisites'}
+$calls.Clear(); $failVerifier=$false
+Initialize-SeedSchemas
+if($calls.Count -ne 5 -or @($calls.Where({$_.Sql -match 'BEGIN READ ONLY;'})).Count -ne 1){throw 'Unexpected ready-schema preflight'}
+'F15_PINNED_PREFLIGHT_OK'
+'''.replace("__ENTRY__", ps_quote(ENTRY))
+            harness.write_text(code, encoding="utf-8-sig")
+            result = run_ps(PWSH, "& " + ps_quote(harness))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("F15_PINNED_PREFLIGHT_OK", result.stdout)
 
 
 if __name__ == "__main__":

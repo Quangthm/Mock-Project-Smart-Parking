@@ -603,7 +603,7 @@ public sealed class FacilityStructureEndpointTests
     private sealed class StubOwnerScopeReader(IHttpContextAccessor accessor, Guid userId, Guid tenantId)
         : IOwnerScopeReader
     {
-        public Task<IdentityScope> ScopeAsync(CancellationToken ct, string permission = "PARKING_MANAGE")
+        public Task<IdentityScope> ScopeAsync(CancellationToken ct)
         {
             var bearer = accessor.HttpContext?.Request.Headers.Authorization.ToString();
             if (string.IsNullOrWhiteSpace(bearer))

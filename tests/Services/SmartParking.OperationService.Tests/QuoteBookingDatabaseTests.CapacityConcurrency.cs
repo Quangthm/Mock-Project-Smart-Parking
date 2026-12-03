@@ -11,9 +11,6 @@ using SmartParking.OperationService.Application.Usecase.ReservationGate;
 using SmartParking.OperationService.Domain.Entities;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Persistence;
-using ClaimedParkingSlot = SmartParking.OperationService.Application.Common.Interfaces.Services.ClaimedParkingSlot;
-using IOperatorGateSlotClaims = SmartParking.OperationService.Application.Common.Interfaces.Services.IOperatorGateSlotClaims;
-using IOperatorGateSlotLease = SmartParking.OperationService.Application.Common.Interfaces.Services.IOperatorGateSlotLease;
 
 namespace SmartParking.OperationService.Tests;
 
@@ -146,7 +143,7 @@ public sealed partial class QuoteBookingDatabaseTests
     public Task SiteCommercialQuotaStillSerializesIndependentSlots() => RaceCapacityAsync(quota: 1);
 
     [QuoteDatabaseFact]
-    public async Task CompetingPhysicalClaimsUseTheCommittedSessionEvenWhenFacilityWouldAllowBoth()
+    public async Task CompetingPlacementsRecheckLiveVacancyUnderTheSiteGuard()
     {
         await using var services = Services();
         using var firstScope = services.CreateScope();
@@ -160,23 +157,6 @@ public sealed partial class QuoteBookingDatabaseTests
         firstDb.Add(NewQuota(0));
         await firstDb.SaveChangesAsync(ct);
 
-        var claimCount = 0;
-        var lease = DispatchProxy.Create<IOperatorGateSlotLease, CheckoutRealtimeTests.PortStub>();
-        ((CheckoutRealtimeTests.PortStub)lease).Call = method => method switch
-        {
-            "get_Slot" => new ClaimedParkingSlot(slot, "A01", "CAR"),
-            "Commit" => null,
-            "DisposeAsync" => ValueTask.CompletedTask,
-            _ => throw new InvalidOperationException(method)
-        };
-        var facility = DispatchProxy.Create<IOperatorGateSlotClaims, CheckoutRealtimeTests.PortStub>();
-        ((CheckoutRealtimeTests.PortStub)facility).Call = method =>
-        {
-            Assert.Equal("ClaimAvailableAsync", method);
-            Interlocked.Increment(ref claimCount);
-            return Task.FromResult(lease);
-        };
-
         async Task<Guid> RecordAsync(IServiceProvider provider, string vehiclePlate)
         {
             var guards = provider.GetRequiredService<IOperationsConcurrency>();
@@ -188,12 +168,11 @@ public sealed partial class QuoteBookingDatabaseTests
                 Id = Guid.NewGuid(), TenantId = tenant, SiteId = site, NormalizedPlate = vehiclePlate, VehicleType = "CAR",
                 EntryTime = now, CreatedAt = now, SessionStatus = "ACTIVE", Version = 1
             };
-            var occupancy = new GateSlotOccupancy(provider.GetRequiredService<IReservationAvailabilityRepository>(), facility);
-            await using var claim = await occupancy.ClaimAsync(session, slot, now, ct);
-            session.RecordSlotScan(claim.Slot.Id, now);
+            if (await provider.GetRequiredService<IParkingSessionRepository>().HasLiveSlotAsync(slot, ct))
+                throw new ReservationGateException(409, "CAPACITY_UNAVAILABLE", "Slot is occupied.");
+            session.RecordSlotScan(slot, now);
             await provider.GetRequiredService<IParkingSessionRepository>().AddAsync(session, ct);
             await provider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
-            claim.Commit();
             return session.Id;
         }
 
@@ -212,7 +191,6 @@ public sealed partial class QuoteBookingDatabaseTests
 
         var rejection = await Assert.ThrowsAsync<ReservationGateException>(async () => await competingClaim);
         Assert.Equal("CAPACITY_UNAVAILABLE", rejection.Code);
-        Assert.Equal(1, claimCount);
         Assert.Equal(winningSession, await secondDb.ParkingSessions.Where(s => s.SiteId == site && s.CurrentSlotId == slot)
             .Select(s => s.Id).SingleAsync(ct));
         Assert.False(await secondDb.SlotAllocations.AnyAsync(a => a.SiteId == site, ct));

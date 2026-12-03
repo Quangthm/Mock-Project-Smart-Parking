@@ -73,9 +73,9 @@ public sealed class IdentityAccessHardeningTests
         var tenantA = Guid.NewGuid(); var tenantB = Guid.NewGuid();
         await fixture.SeedTenantsAsync(tenantA, tenantB);
         owner.Accounts.Single().TenantId = tenantA;
-        owner.Accounts.Single().Permissions = ["OPERATOR_MANAGE", "PARKING_MANAGE"];
         var denied = new Account { Id = Guid.NewGuid(), User = owner, UserId = owner.Id!.Value,
-            TenantId = tenantB, Status = "ACTIVE", Permissions = [] };
+            TenantId = tenantB, Status = "ACTIVE", AdminDisabledAt = clock.Now,
+            AdminDisabledReason = "Tenant disabled" };
         denied.RoleCode = "BUSINESS_OWNER";
         owner.Accounts.Add(denied);
         await using (var db = fixture.Open()) { db.Users.Add(owner); await db.SaveChangesAsync(); }
@@ -87,11 +87,10 @@ public sealed class IdentityAccessHardeningTests
         using var client = app.GetTestClient();
         var ownerSession = await Login(client, owner.Email!, "Password@123");
         client.DefaultRequestHeaders.Authorization = new("Bearer", ownerSession.AccessToken);
-        var scope = await client.GetFromJsonAsync<JsonElement>("/api/auth/owner-scope?permission=PARKING_MANAGE");
+        var scope = await client.GetFromJsonAsync<JsonElement>("/api/auth/owner-scope");
         Assert.Equal(new[] { tenantA }, scope.GetProperty("tenantIds").EnumerateArray().Select(x => x.GetGuid()).ToArray());
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/auth/owner-scope?permission=BACKUP_MARK")).StatusCode);
         CreateOperatorDto Body(Guid site) => new() { FullName = "Invited Operator", Email = "operator-hardening@example.com",
-            SiteIds = [site], Permissions = ["SLOT_OVERRIDE"] };
+            SiteIds = [site] };
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/users", Body(siteB))).StatusCode);
         var created = await client.PostAsJsonAsync("/api/users", Body(siteA));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -146,12 +145,13 @@ public sealed class IdentityAccessHardeningTests
             Assert.Equal(UserStatus.Active, user.Status);
             Assert.Equal(2, await db.Set<OutboxMessage>()
                 .CountAsync(message => message.MessageType.Contains(nameof(OperatorAccessChanged))));
-            // Explicit empty grants revoke only A; no action may borrow permissions from another membership.
-            await db.Accounts.Where(a => a.UserId == owner.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Permissions, Array.Empty<string>()));
+            // Deactivating the owner membership removes all owner authority; no other role may borrow it.
+            await db.Accounts.Where(a => a.UserId == owner.Id && a.RoleCode == "BUSINESS_OWNER")
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, "INACTIVE"));
         }
         client.DefaultRequestHeaders.Authorization = new("Bearer", ownerSession.AccessToken);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/operators")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/auth/owner-scope")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/operators")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/owner-scope")).StatusCode);
     }
 
     [PostgresFact, Trait("Category", "Postgres")]

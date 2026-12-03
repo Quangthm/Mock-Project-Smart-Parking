@@ -15,26 +15,22 @@ public static class PassPlanServiceAuthentication
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var enabled = configuration.GetValue<bool>("ReservationIntegration:Enabled");
         RsaSecurityKey? key = null;
 
-        if (enabled)
+        var pem = ResolvePublicOrPrivatePem(configuration);
+        if (string.IsNullOrWhiteSpace(pem))
         {
-            var pem = ResolvePublicOrPrivatePem(configuration);
-            if (string.IsNullOrWhiteSpace(pem))
-            {
-                throw new InvalidOperationException("Configure the Operations service public key.");
-            }
-
-            using var rsa = RSA.Create();
-            rsa.ImportFromPem(pem);
-            if (rsa.KeySize < 2048)
-            {
-                throw new InvalidOperationException("Operations RSA key must be at least 2048 bits.");
-            }
-
-            key = new RsaSecurityKey(rsa.ExportParameters(false));
+            throw new InvalidOperationException("Configure the Operations service public key.");
         }
+
+        using var rsa = RSA.Create();
+        rsa.ImportFromPem(pem);
+        if (rsa.KeySize < 2048)
+        {
+            throw new InvalidOperationException("Operations RSA key must be at least 2048 bits.");
+        }
+
+        key = new RsaSecurityKey(rsa.ExportParameters(false));
 
         services.AddAuthentication().AddJwtBearer(Scheme, options =>
         {
@@ -42,14 +38,6 @@ public static class PassPlanServiceAuthentication
             options.IncludeErrorDetails = false;
             options.Events = new JwtBearerEvents
             {
-                OnTokenValidated = context =>
-                {
-                    if (!enabled)
-                    {
-                        context.Fail("Pass plan internal service authentication is disabled.");
-                    }
-                    return Task.CompletedTask;
-                },
                 OnChallenge = async context =>
                 {
                     context.HandleResponse();

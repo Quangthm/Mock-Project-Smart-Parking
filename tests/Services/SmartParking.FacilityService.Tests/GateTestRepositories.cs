@@ -1,4 +1,5 @@
 using SmartParking.Contracts.Audit;
+using SmartParking.OperationService.Application.Discovery;
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
 using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Application.Common.Models.Exceptions;
@@ -15,20 +16,36 @@ namespace SmartParking.FacilityService.Tests;
 
 internal sealed class GateTestRepositories : IReservationRepository, IParkingSessionRepository, ISlotAllocationRepository,
     IOperationsAuditPublisher, IOperatorIdentityClient, IOperationsConcurrency, OperationsUnitOfWork, OperationsUnitOfWorkTransaction,
-    IOperatorGateSlotClaims, IOccupancyOutboxStore, IReservationAvailabilityRepository
+    IDiscoveryOwners, IDiscoveryCapacityBatchReader, IOccupancyOutboxStore
 {
+    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] ids, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public Guid Site { get; } = Guid.NewGuid();
     public Guid Tenant { get; } = Guid.NewGuid();
     public List<string> Calls { get; } = [];
     public ReservationRow? Reservation;
     public ParkingSessionRow? Session;
     public SlotAllocationRow? Allocation;
-    public ParkingSessionRow? OtherSession;
-    public bool FacilityReserved;
+    public ResourceAvailability[] Resources = [];
+    public CapacityDemand[]? Bookings;
+    public CapacityVisit[] Visits = [];
+    public TimeSpan StructureAge;
+    public Func<CancellationToken, Task>? WaitForStructure;
+    public int DisposedTransactions { get; private set; }
+    public bool VacancyChanged;
+    public bool FailSave;
+    public static ResourceAvailability EmptyBay(Guid slot) =>
+        new(slot, false, false, false, false, false, false, false, true, false, "UNRESERVED", true, null);
     public bool AlreadyInside;
     public bool FailAudit;
-    public bool SlotUnavailable;
-    public Guid? ReleasedSlotId;
+    public Task<IReadOnlyList<SlotAllocationRow>> FindScanAllocationsAsync(Guid reservationId, Guid sessionId,
+        Guid slotId, DateTimeOffset at, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<SlotAllocationRow>>(Allocation is { } a && a.SlotId == slotId &&
+            (a.ReservationId == reservationId || a.ParkingSessionId == sessionId) &&
+            a.AllocatedStartTime <= at && at < a.AllocatedEndTime ? [a] : []);
+    public Task<bool> HasUncertainScanEvidenceAsync(Guid tenantId, Guid siteId, DateTimeOffset at, CancellationToken ct) => Task.FromResult(false);
+    public Task<bool> HasLiveSlotAsync(Guid slotId, CancellationToken ct) => Task.FromResult(VacancyChanged);
     public Task<OperatorSiteScope> RequireSiteAsync(Guid site, CancellationToken ct)
     {
         Calls.Add("identity");
@@ -45,7 +62,7 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
         return Task.CompletedTask;
     }
     public Task<OperationsUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct) { Calls.Add("begin"); return Task.FromResult<OperationsUnitOfWorkTransaction>(this); }
-    public Task<int> SaveChangesAsync(CancellationToken ct = default) { Calls.Add("save"); return Task.FromResult(1); }
+    public Task<int> SaveChangesAsync(CancellationToken ct = default) { Calls.Add("save"); if (FailSave) throw new InvalidOperationException("save failed"); return Task.FromResult(1); }
     public Task CommitAsync(CancellationToken ct) { Calls.Add("commit"); return Task.CompletedTask; }
     public void AddSnapshotRequired(Guid siteId, DateTimeOffset occurredAt)
     {
@@ -59,35 +76,38 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     public Task MarkPublishedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    public Task<IOperatorGateSlotLease> ClaimAvailableAsync(Guid tenantId, Guid siteId, string vehicleType,
-        Guid? preferredSlotId, Guid? targetUnitId, bool allowReservedSlot, CancellationToken ct)
+    public ValueTask DisposeAsync()
     {
-        Calls.Add("claim-slot");
-        if (SlotUnavailable || (FacilityReserved && !allowReservedSlot))
-            throw new ReservationGateException(409, "NO_AVAILABLE_SLOT", "No eligible parking slot is available.");
-        return Task.FromResult<IOperatorGateSlotLease>(new GateTestSlotLease(new ClaimedParkingSlot(
-            Assert.IsType<Guid>(preferredSlotId), "A01", vehicleType)));
+        DisposedTransactions++;
+        return ValueTask.CompletedTask;
     }
-    public Task ReleaseAsync(Guid tenantId, Guid siteId, Guid slotId, CancellationToken ct)
+    public async Task<DiscoveryCapacityScope> ReadScanStructureAsync(Guid tenant, Guid site, CancellationToken ct)
     {
-        Calls.Add("release-slot");
-        ReleasedSlotId = slotId;
-        return Task.CompletedTask;
+        Assert.Equal((Tenant, Site), (tenant, site));
+        Calls.Add("structure");
+        if (WaitForStructure is not null) await WaitForStructure(ct);
+        return new(tenant, site, Guid.NewGuid(), DateTimeOffset.UtcNow - StructureAge,
+            Resources.Select(r => new NamedCapacityResource(r.SlotId, ["CAR"], r.Eligible, null, r.FixedBackup)).ToArray(), true, false);
     }
-
-    public Task<ReservationAvailabilityFacts> ReadPhysicalAsync(ParkingSessionRow session, DateTimeOffset at, CancellationToken ct)
+    public Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct)
     {
         Assert.True(Calls.LastIndexOf("guard") > Calls.LastIndexOf("begin"));
-        Calls.Add("availability");
-        return Task.FromResult(new ReservationAvailabilityFacts(Reservation is null ? [] : [Reservation],
-            new[] { Session, OtherSession }.OfType<ParkingSessionRow>().Where(s => s.ExitTime == null).ToArray(),
-            Allocation is { AllocationStatus: "RESERVED" or "OCCUPIED" } && Allocation.AllocatedStartTime <= at &&
-                at < Allocation.AllocatedEndTime ? [Allocation] : [], 0));
+        var at = DateTimeOffset.UtcNow;
+        if (Bookings is not null)
+        {
+            var calculated = ReservationAvailability.Calculate(new(AvailabilityEvaluationPurpose.Current, "CAR", at, at, null),
+                scope.Resources, Bookings, Visits, [], null, AvailabilityCoverage.Complete, ct);
+            return Task.FromResult(new DiscoveryCapacityResult(scope, at, calculated));
+        }
+        var zero = AvailabilityMeasure.Known(0);
+        return Task.FromResult(new DiscoveryCapacityResult(scope, at, new AvailabilityCalculation(
+            new(AvailabilityEvaluationPurpose.Current, "CAR", at, at, null), Resources, true, zero, zero, zero)));
     }
-
-    public Task<ReservationAvailabilityFacts> ReadAsync(ReservationRow proposed, DateTimeOffset at, CancellationToken ct) =>
-        throw new NotSupportedException();
+    public Task<IReadOnlyList<DiscoveryCapacityResult>> ReadAsync(IReadOnlyList<DiscoveryCapacityScope> sites,
+        string category, DateTimeOffset? at, ReservationInterval? stay, CancellationToken ct) => throw new NotSupportedException();
+    public Task<CandidateBatch> Candidates(DiscoverySite[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
+    public Task<FacilityPage> Sites(SearchFilter filter, string? cursor, CancellationToken ct) => throw new NotSupportedException();
+    public Task<PriceBatch> Prices(PricingSiteScope[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
 
     public Task LockAccountAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> HasUnclassifiedCancellationAsync(Guid accountId, CancellationToken ct) => throw new NotSupportedException();

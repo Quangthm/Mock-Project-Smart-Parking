@@ -1,5 +1,7 @@
 # SPARK-272 parking search API
 
+**3 December 2026 · SPARK-272 configuration cutover.** Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. CAR search uses fresh Facility candidate evidence. For other sites Operations reads active local structure state. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`. The pricing request carries sites, vehicleType, at and paired optional startAt/endAt. Payment selects an immutable SITE revision covering the whole stay. Explicit discoveryEstimate terms take precedence over versioned Owner grace.
+
 The canonical discovery route is `GET /api/parking-search` on Operations. Its authorization classification is PUBLIC. It accepts no body and returns JSON with `Cache-Control: no-store`. Search provides observed availability for a published site and category. Reservation admission makes the final booking decision.
 
 For reproducible requests using the five prepared MVP sites, see the [SPARK-272 manual rehearsal guide](../../04-testing/postman/SPARK-272-manual-test-guide.md). It includes the seeded coordinates, radius and ranking examples, and offline expectations for current and interval availability.
@@ -117,6 +119,18 @@ When present, `price` contains `{kind,amountVnd,billingUnit,policyVersion,asOf}`
 Errors use `{success:false,code,message,errors:[],traceId}` without private owner details. Invalid input is 400 `VALIDATION_FAILED` or `INVALID_CURSOR`. Catalogue or publication drift and expired cursors return 409 `SEARCH_CHANGED` or `CURSOR_EXPIRED`. Rate limiting returns 429 `RATE_LIMITED`. Dependency failure, contradictory owner evidence, or an exceeded owner limit returns 503 `DEPENDENCY_UNAVAILABLE`. The five-second deadline returns 504 `DEPENDENCY_TIMEOUT`. Caller cancellation propagates.
 
 Select a real slot through an authoritative slot read before booking. Preserve the site, category, and requested interval. The booking flow in [SPARK-273](../../04-testing/postman/SPARK-273-manual-test-guide.md) performs final account, plate, slot, policy, commitment, and payment checks. A displayed count does not reserve a slot or guarantee admission.
+
+## Private Payment pricing
+
+Operations calls `POST /internal/discovery/prices:read` with a short-lived Operations JWT for the Payment audience and the `discovery:prices:read` permission. The wire body is a batch of 1–100 distinct sites.
+
+```json
+{"sites":[{"siteId":"11111111-1111-4111-8111-111111111111","tenantId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}],"vehicleType":"CAR","at":"2026-12-03T03:00:00Z","startAt":null,"endAt":null}
+```
+
+Payment uses each supplied pair to select effective immutable tariff revisions. Missing tariffs yield `not_configured`. Contradictory persisted attribution fails the read. Current search returns the hourly block rate. For an interval, one applicable revision must cover the whole stay. Payment uses its parking calculator with the revision's timezone, supported rounding mode, blocks and grace. Explicit `discoveryEstimate` terms take precedence over Owner `freeParkingGraceMinutes`. Unsupported estimate terms, wider-scope pricing and revision crossings yield `not_supported`. The version effective at an exclusive end boundary belongs to the next stay.
+
+For an open CAR site the normal candidate reply supplies the tenant after freshness and publication-version checks. For the other sites in each batch, Operations queries active local structure state once. Site creation and publication alone do not populate that state. In particular, a closed site or a MOTORCYCLE site with no active local row can make search return HTTP 503 before Payment is called.
 
 ## Private Facility evidence
 

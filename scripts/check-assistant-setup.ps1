@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
 Check Assistant configuration, inspect signing or print schema inventory SQL.
@@ -22,6 +22,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'operations-tls.ps1')
 
 function Get-AssistantSigningReport {
     . (Join-Path $PSScriptRoot 'jwt-environment.ps1')
@@ -312,6 +313,13 @@ foreach ($owner in @('User','Operations','Search')) {
         ![Uri]::TryCreate($origin, [UriKind]::Absolute, [ref]$uri) -or
         $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment) {
         Report $name 'INVALID' 'Enabled reads need fixed HTTPS origins.'
+    } elseif ($owner -in @('Operations','Search') -and $uri.DnsSafeHost -eq 'operation-service' -and $uri.Port -eq 8443) {
+        try {
+            if (!(Get-OperationsTlsConfiguration $settings $envDirectory)) { throw 'Missing local TLS configuration.' }
+            Report $name 'CONFIGURED' 'Local Operations TLS material verified; listener startup and container reachability unverified.'
+        } catch {
+            Report $name 'INVALID' 'Configure a valid Operations PFX, its password and the matching public CA for the normal app runner.'
+        }
     } elseif ($settings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true' -and $uri.IsLoopback) {
         Report $name 'INVALID' 'Docker Assistant is enabled. Use an HTTPS origin reachable from the container.'
     } else { Report $name 'CONFIGURED' 'HTTPS origin configured; TLS/auth/reachability unverified.' }
@@ -365,6 +373,6 @@ foreach ($migration in @(
     else { Report $migration[1] 'UNVERIFIED' "Review target $($migration[0]) and actual datasource/schema; no SQL executed." }
 }
 foreach ($check in @('SDK and prerequisites','DB authentication/schema/legacy data','JWT validation and Account isolation',
-    'Keyring decrypt/restart','Owner TLS/trust/site bindings/freshness','Provider connection','Functional readiness')) {
+    'Keyring decrypt/restart','Owner TLS/trust/freshness','Provider connection','Functional readiness')) {
     Report $check 'UNVERIFIED' 'Requires separately authorized environment verification; static report is not a pass.'
 }

@@ -31,6 +31,7 @@ public sealed class StructureHttpContractTests
         client.DefaultRequestHeaders.Add("X-Service-Key", ServiceKey);
         var snapshot = await new StructureCommitmentsClient(client).ReadSnapshotAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
         Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.ProtectedSlots));
+        Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.OccupiedSlots!));
         Assert.Null(store.CurrentToken);
         Assert.Equal(0, store.ReleaseCalls);
     }
@@ -79,6 +80,7 @@ public sealed class StructureHttpContractTests
 
         var snapshot = await adapter.AcquireAsync(tenant, site, token, CancellationToken.None);
         Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.ProtectedSlots));
+        Assert.Equal(store.ProtectedSlot, Assert.Single(snapshot.OccupiedSlots!));
         Assert.Equal(token, store.CurrentToken);
         await adapter.ReleaseAsync(tenant, site, token, outcome, CancellationToken.None);
         await adapter.ReleaseAsync(tenant, site, token, outcome, CancellationToken.None);
@@ -186,7 +188,7 @@ public sealed class StructureHttpContractTests
         public ReservationDomain.EditOutcome? LastOutcome => receipts.Values.LastOrDefault() is { } row
             ? JsonSerializer.Deserialize<ReservationDomain.EditOutcome>(row.Outcome, new JsonSerializerOptions(JsonSerializerDefaults.Web)) : null;
         public Task<ReservationDomain.HoldSnapshot> SnapshotAsync(Guid tenant, Guid site, DateTimeOffset now, CancellationToken ct) =>
-            Task.FromResult(new ReservationDomain.HoldSnapshot([ProtectedSlot], false, [new(null, "CAR", 0, 0)]));
+            Task.FromResult(new ReservationDomain.HoldSnapshot([ProtectedSlot], false, [new(null, "CAR", 0, 0)], [ProtectedSlot]));
         public Task<ReservationDomain.StructureImpactResponse> ImpactAsync(Guid tenant, Guid site, DateTimeOffset now, CancellationToken ct) =>
             Task.FromResult(new ReservationDomain.StructureImpactResponse([], []));
         public Task<SmartParking.OperationService.Domain.Entities.StructureEditHoldRow?> HoldAsync(Guid site, CancellationToken ct)

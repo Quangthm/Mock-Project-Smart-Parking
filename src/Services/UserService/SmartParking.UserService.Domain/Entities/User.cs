@@ -34,7 +34,26 @@ public class User : BaseEntity
 
     public DateTimeOffset? LockedUntil { get; set; }
 
+    public DateTimeOffset? AdminLockedAt { get; set; }
+
+    public string? AdminLockedReason { get; set; }
+
+    public DateTimeOffset? AdminDisabledAt { get; set; }
+
+    public string? AdminDisabledReason { get; set; }
+
+    public bool IsAdminLocked => AdminLockedAt is not null;
+
+    public bool IsAdminDisabled => AdminDisabledAt is not null;
+
     public ICollection<Account> Accounts { get; set; } = [];
+
+    public bool IsEligibleForAccess(DateTimeOffset now) =>
+        DeletedOn is null
+        && Status == UserStatus.Active
+        && AdminLockedAt is null
+        && AdminDisabledAt is null
+        && (LockedUntil is null || LockedUntil <= now);
 
     /// <summary>
     /// Applies a self-service display-name change.

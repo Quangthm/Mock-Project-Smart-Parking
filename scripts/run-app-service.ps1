@@ -19,6 +19,7 @@ if (!(Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not
 $settings = & (Join-Path $PSScriptRoot 'load-env.ps1') -EnvPath $envFile -NoExport
 . (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
 Set-AssistantDefaults $settings
+. (Join-Path $PSScriptRoot 'operations-tls.ps1')
 $assistantEnabled = $settings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true'
 
 $composeArgs = @('compose','--project-name',$project,'--env-file',$envFile,'-f',$composePath)
@@ -28,14 +29,6 @@ $reservationKeyMounts = Get-ReservationKeyMounts $settings $root
 foreach ($override in $reservationKeyMounts.Files) { $composeArgs += @('-f', $override) }
 foreach ($name in $reservationKeyMounts.Environment.Keys) {
     $userTlsEnvironment[$name] = $reservationKeyMounts.Environment[$name]
-}
-if ($Service -in @('Facility','Operation','Payment','All')) {
-    . (Join-Path $PSScriptRoot 'discovery-docker.ps1')
-    $discoveryEnvironment = Get-DiscoveryDockerEnvironment $settings $root
-    if ($discoveryEnvironment.Count -gt 0) {
-        $composeArgs += @('-f', (Join-Path $root 'compose.discovery.yml'))
-        foreach ($name in $discoveryEnvironment.Keys) { $userTlsEnvironment[$name] = $discoveryEnvironment[$name] }
-    }
 }
 $userTlsEnabled = ''
 if ($Service -in @('User', 'All')) { $userTlsEnabled = [string]$settings['SMARTPARK_USER_DOCKER_TLS_ENABLED'] }
@@ -78,6 +71,15 @@ if ($userTlsEnabled -ceq 'true') {
     $userTlsEnvironment['SMARTPARK_USER_DOCKER_TLS_CERTIFICATE_PASSWORD'] = $userTlsPassword
 }
 
+if ($Service -in @('Operation','All')) {
+    $operationsTls = Get-OperationsTlsConfiguration $settings $root
+    if ($operationsTls) {
+        $composeArgs += @('-f', (Join-Path $root 'compose.operation-tls.yml'))
+        $userTlsEnvironment['SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PATH'] = $operationsTls.CertificatePath
+        $userTlsEnvironment['SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PASSWORD'] = $settings['SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PASSWORD']
+    }
+}
+
 # Docker writes progress and warnings to stderr. PowerShell 5.1 turns native
 # stderr into terminating errors under ErrorActionPreference=Stop, so all Docker
 # calls go through this helper and are judged by their exit code instead.
@@ -105,7 +107,11 @@ function Invoke-Docker {
     } finally {
         $ErrorActionPreference = $previous
         foreach ($name in $previousTlsEnvironment.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previousTlsEnvironment[$name], 'Process')
+            if ($null -eq $previousTlsEnvironment[$name]) {
+                [Environment]::SetEnvironmentVariable($name, [Management.Automation.Language.NullString]::Value, 'Process')
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $previousTlsEnvironment[$name], 'Process')
+            }
         }
     }
 }

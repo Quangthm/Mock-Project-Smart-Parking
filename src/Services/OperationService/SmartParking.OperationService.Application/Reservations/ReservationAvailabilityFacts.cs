@@ -17,15 +17,6 @@ public sealed record ReservationAvailabilityFacts(IReadOnlyList<ReservationRow> 
             MaxReservationQuota, evaluatedAt, projection, unresolved, ct);
     }
 
-    internal AvailabilityDecision EvaluatePhysical(Guid slotId, ParkingSessionRow arrivingSession, DateTimeOffset evaluatedAt)
-    {
-        var (commitments, visits, unresolved, _) = BuildInputs(null, null);
-        // Reserved scans already established their own assignment. Check competing commitments and visits.
-        return ReservationAvailability.EvaluatePhysicalOccupancy(slotId, evaluatedAt,
-            commitments.Where(commitment => commitment.Id != arrivingSession.ReservationId).ToArray(),
-            visits.Where(visit => visit.Id != arrivingSession.Id).ToArray(), unresolved);
-    }
-
     private static bool DistinctFactIds(IEnumerable<Guid> ids)
     {
         var seen = new HashSet<Guid>();

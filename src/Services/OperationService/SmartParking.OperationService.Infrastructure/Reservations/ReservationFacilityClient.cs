@@ -22,8 +22,7 @@ public sealed class ReservationFacilityClient(HttpClient client, IConfiguration 
     };
     public async Task<FacilitySiteLocation?> ReadPublishedAsync(Guid siteId, CancellationToken ct)
     {
-        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled") ||
-            client.BaseAddress is null || client.BaseAddress.Scheme != Uri.UriSchemeHttps &&
+        if (client.BaseAddress is null || client.BaseAddress.Scheme != Uri.UriSchemeHttps &&
             !configuration.GetValue<bool>("ReservationIntegration:AllowHttp")) throw Unavailable();
         try
         {
@@ -51,7 +50,6 @@ public sealed class ReservationFacilityClient(HttpClient client, IConfiguration 
     }
     public async Task<SelectedSlotMetadata> ResolveSlotAsync(Guid slotId, CancellationToken ct)
     {
-        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled")) throw Unavailable();
         if (client.BaseAddress is null || client.BaseAddress.Scheme != Uri.UriSchemeHttps &&
             !configuration.GetValue<bool>("ReservationIntegration:AllowHttp")) throw Unavailable();
         try

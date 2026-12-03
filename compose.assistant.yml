@@ -30,9 +30,9 @@ services:
       Assistant__Reads__User__Enabled: ${Assistant__Reads__User__Enabled:-true}
       Assistant__Reads__User__Origin: ${Assistant__Reads__User__Origin:-https://user-service:8443}
       Assistant__Reads__Operations__Enabled: ${Assistant__Reads__Operations__Enabled:-true}
-      Assistant__Reads__Operations__Origin: ${Assistant__Reads__Operations__Origin:-https://operation-service:8443}
+      Assistant__Reads__Operations__Origin: ${Assistant__Reads__Operations__Origin:-}
       Assistant__Reads__Search__Enabled: ${Assistant__Reads__Search__Enabled:-true}
-      Assistant__Reads__Search__Origin: ${Assistant__Reads__Search__Origin:-https://operation-service:8443}
+      Assistant__Reads__Search__Origin: ${Assistant__Reads__Search__Origin:-}
       Assistant__Reads__Search__MaxAgeSeconds: ${Assistant__Reads__Search__MaxAgeSeconds:-60}
       Assistant__Reads__Search__ClockSkewSeconds: ${Assistant__Reads__Search__ClockSkewSeconds:-5}
     volumes:

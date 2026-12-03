@@ -35,7 +35,10 @@ internal sealed class OwnReservationReadFixture : IAsyncDisposable
             b.Configuration.Sources.Clear(); b.WebHost.UseTestServer();
             b.Configuration.AddInMemoryCollection(new Dictionary<string, string?> {
                 ["Services:Key"] = new('x', 32), ["ConnectionStrings:Reservation"] = "Host=synthetic.invalid;Database=synthetic",
-                ["ReservationAdmission:Enabled"] = enabled.ToString(), ["ReservationAdmission:BrokerPassword"] = "synthetic-only",
+                ["Services:Facility"] = "https://facility.invalid", ["Services:Payment"] = "https://payment.invalid",
+                ["Discovery:MaxAgeSeconds"] = "60", ["Discovery:ClockSkewSeconds"] = "5",
+                ["ReservationIntegration:OperationsPrivateKeyPem"] = f.key.ExportRSAPrivateKeyPem(),
+                ["ReservationAdmission:BrokerUser"] = "synthetic", ["ReservationAdmission:Enabled"] = enabled.ToString(), ["ReservationAdmission:BrokerPassword"] = "synthetic-only",
                 ["JwtValidation:Issuer"] = "synthetic-user", ["JwtValidation:Audience"] = "synthetic-business",
                 ["JwtValidation:JwksUri"] = "https://synthetic.invalid/jwks"
             });
@@ -45,7 +48,7 @@ internal sealed class OwnReservationReadFixture : IAsyncDisposable
                     x.ImplementationType?.FullName != "Microsoft.AspNetCore.Hosting.GenericWebHostService").ToArray()) services.Remove(hosted);
                 services.RemoveAll<IReservationBookingRepository>();
                 services.AddSingleton<IReservationBookingRepository>(f.Store);
-                if (enabled) services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options => {
+                services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options => {
                     var config = new OpenIdConnectConfiguration { Issuer = "synthetic-user" };
                     config.SigningKeys.Add(new RsaSecurityKey(f.key.ExportParameters(false)));
                     options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(config);

@@ -284,7 +284,7 @@ const operatorApiReplacements = {
   'import.meta.env.VITE_PARKING_API_BASE_URL': 'undefined',
 };
 
-test('a layout event refreshes only its site and preserves the imported model and permissions', async () => {
+test('a layout event refreshes only its site and preserves the imported model', async () => {
   const calls = [];
   const operatorApi = load('lib/operatorApi.ts', {
     ...operatorApiImports,
@@ -294,18 +294,17 @@ test('a layout event refreshes only its site and preserves the imported model an
     },
   }, operatorApiReplacements);
   const site = await operatorApi.refreshOperatorSite({
-    id: fresh.siteId, tenantId: 'tenant-1', modelUrl: 'blob:owner-imported-model', assignmentPermissions: ['SLOT_OVERRIDE'],
+    id: fresh.siteId, tenantId: 'tenant-1', modelUrl: 'blob:owner-imported-model',
   });
   assert.deepEqual(calls, [fresh.siteId]);
   assert.equal(site.modelUrl, 'blob:owner-imported-model');
-  assert.deepEqual(Array.from(site.assignmentPermissions), ['SLOT_OVERRIDE']);
 });
 
 test('operator sites map the authoritative projection and keep both axes on OCCUPIED + PROTECTED', async () => {
   const operatorApi = load('lib/operatorApi.ts', {
     ...operatorApiImports,
     './parkingApi': {
-      operatorsApi: { assignments: async () => [{ siteId: fresh.siteId, tenantId: 'tenant-1', permissions: ['SLOT_OVERRIDE'] }] },
+      operatorsApi: { assignments: async () => [{ siteId: fresh.siteId, tenantId: 'tenant-1' }] },
       parkingApi: {
         list: async () => { throw new Error('operator path must not call parkingApi.list'); },
         structure: async () => { throw new Error('operator path must not call parkingApi.structure'); },
@@ -359,7 +358,7 @@ test('assigned operator site uses the scoped legacy layout when the live project
   const operatorApi = load('lib/operatorApi.ts', {
     ...operatorApiImports,
     './parkingApi': {
-      operatorsApi: { assignments: async () => [{ siteId: fresh.siteId, tenantId: 'tenant-1', permissions: ['SLOT_OVERRIDE'] }] },
+      operatorsApi: { assignments: async () => [{ siteId: fresh.siteId, tenantId: 'tenant-1' }] },
       parkingApi: {
         operationalLayout: async () => ({ siteId: fresh.siteId, siteName: fresh.siteName }),
         operatorLayout: async id => { assert.equal(id, fresh.siteId); legacyCalls++; return legacy; },
@@ -460,7 +459,7 @@ test('operator sites infer a basement lot type and bind the underground 3D model
   const operatorApi = load('lib/operatorApi.ts', {
     ...operatorApiImports,
     './parkingApi': {
-      operatorsApi: { assignments: async () => [{ siteId: 'site-basement', tenantId: 'tenant-1', permissions: [] }] },
+      operatorsApi: { assignments: async () => [{ siteId: 'site-basement', tenantId: 'tenant-1' }] },
       parkingApi: {
         operationalLayout: async () => basementProjection,
         operatorLayout: async () => { throw new Error('basement projection must not fall back to legacy'); },

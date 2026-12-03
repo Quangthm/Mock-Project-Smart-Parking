@@ -1,5 +1,4 @@
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
-using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Domain.Entities;
 
 namespace SmartParking.OperationService.Application.Usecase.ReservationGate;
@@ -16,8 +15,4 @@ internal static class GateDeparture
             allocation.Release(departedAt);
     }
 
-    public static Task ReleaseScannedSlotAsync(ParkingSessionRow session, IOperatorGateSlotClaims gateSlots, CancellationToken ct) =>
-        session.LocationScannedAt is not null && session.CurrentSlotId is { } slotId
-            ? gateSlots.ReleaseAsync(session.TenantId, session.SiteId, slotId, ct)
-            : Task.CompletedTask;
 }

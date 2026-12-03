@@ -22,9 +22,12 @@ public static class DiscoveryCatalogueEndpoints
         builder.Services.AddScoped<DiscoveryCatalogue>();
         builder.Services.AddHttpClient<IPublicationAuthority, PublicationAuthority>(client =>
         {
-            if (Uri.TryCreate(builder.Configuration["Discovery:UserOrigin"], UriKind.Absolute, out var uri)
-                && uri.Scheme == "https" && uri.UserInfo.Length == 0 && uri.PathAndQuery == "/" && uri.Fragment.Length == 0)
+            if (Uri.TryCreate(builder.Configuration["Services:User"], UriKind.Absolute, out var uri)
+                && (uri.Scheme == "https" || uri.Scheme == "http" && builder.Environment.IsDevelopment() &&
+                    builder.Configuration.GetValue<bool>("ReservationIntegration:AllowHttp") &&
+                    (uri.Host == "user-service" && uri.Port == 8080 || uri.IsLoopback && uri.Port == 5035)) && uri.UserInfo.Length == 0 && uri.PathAndQuery == "/" && uri.Fragment.Length == 0)
                 client.BaseAddress = uri;
+            else throw new InvalidOperationException("Configure a trusted User service origin.");
             client.Timeout = TimeSpan.FromSeconds(5);
             client.MaxResponseContentBufferSize = 32768;
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>

@@ -1,0 +1,15 @@
+# Selected by the normal app runner only when an Operations PFX is configured and validated.
+# Existing HTTP, service identity, ports and cursor volumes come from compose.app.yml.
+services:
+  operation-service:
+    environment:
+      ASPNETCORE_URLS: http://+:8080;https://+:8443
+      Kestrel__Certificates__Default__Path: /run/operations-tls/server.pfx
+      Kestrel__Certificates__Default__Password: ${SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PASSWORD:?Configure Operations TLS certificate password}
+    volumes:
+      - type: bind
+        source: ${SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PATH:?Configure Operations TLS certificate path}
+        target: /run/operations-tls/server.pfx
+        read_only: true
+        bind:
+          create_host_path: false

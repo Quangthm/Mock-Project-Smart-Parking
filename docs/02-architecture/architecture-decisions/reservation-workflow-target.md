@@ -1,5 +1,7 @@
 # Reservation architecture — review, admission and confirmation
 
+**3 December 2026 · SPARK-272 configuration cutover.** Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
+
 **Status:** Approved SPARK-273 workflow, corrected to the implemented current contract. Historical decisions remain authoritative only where not superseded below. See the [18 November decision amendment](../../05-project-management/decision-log/2026-11-18-SPARK-273-reservation-contract-amendment.md) for precedence and the [owner handoffs](<../../05-project-management/handoffs/SPARK-273 — Reservation/2026-11-18-SPARK-273-reservation-owner-handoffs.md>) for source evidence and rollout gates. The [historical proposal](reservation-first-slice-implementation-proposal.md) retains the Facility protocol, Account-current replay, trust boundary and checkpoint decisions.
 
 ## Current SPARK-273 status (2026-11-26)

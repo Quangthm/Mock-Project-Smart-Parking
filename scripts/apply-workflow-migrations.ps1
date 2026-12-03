@@ -4,7 +4,9 @@ param(
     [string]$EnvPath,
     [switch]$PlanAssistant,
     [switch]$UpgradeFacilityMaintenance,
-    [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')][string]$ProjectName = 'smartpark-schema'
+    [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')][string]$ProjectName = 'smartpark-schema',
+    [string]$DockerContext,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$ContainerId
 )
 $ErrorActionPreference = 'Stop'
 # Existing schema maps retain Reservation as their compatibility key.
@@ -41,7 +43,8 @@ $composeFile = Join-Path $SchemaRoot 'compose.schema-integration.yml'
 if (!(Test-Path -LiteralPath $composeFile -PathType Leaf)) { throw 'SchemaRoot must contain the canonical schema compose file.' }
 if (!$EnvPath) { $EnvPath = Join-Path $SchemaRoot '.env' }
 if (!(Test-Path -LiteralPath $EnvPath -PathType Leaf)) { throw 'Migration requires the environment file for this schema checkout.' }
-$null = & (Join-Path $codeRoot 'scripts/load-env.ps1') -EnvPath $EnvPath
+if ([bool]$DockerContext -ne [bool]$ContainerId) { throw 'Pinned migration requires both DockerContext and ContainerId.' }
+$null = & (Join-Path $codeRoot 'scripts/load-env.ps1') -EnvPath $EnvPath -NoExport:([bool]$ContainerId)
 
 # Ordered base scripts for databases that are still empty.
 # Fresh Docker volumes load the full init list in compose.schema-integration.yml.
@@ -69,6 +72,21 @@ $scripts = @{
 }[$Service]
 $database = @{ User='smartpark_user'; Parking='smartpark_facility'; Reservation='smartpark_operations'; Payment='smartpark_payment'; Notification='smartpark_notification'; Iot='smartpark_iot' }[$Service]
 $container = @{ User='user-db'; Parking='facility-db'; Reservation='operations-db'; Payment='payment-db'; Notification='notification-db'; Iot='iot-db' }[$Service]
+$migrationTarget = @('compose','--project-name',$ProjectName,'--env-file',$EnvPath,'-f',$composeFile,'exec','-T',$container)
+if ($ContainerId) {
+    if ($env:DOCKER_HOST) { throw 'Remove DOCKER_HOST for a pinned migration.' }
+    $endpoint = & docker context inspect $DockerContext --format '{{.Endpoints.docker.Host}}'
+    if ($LASTEXITCODE -ne 0 -or $endpoint -notin 'npipe:////./pipe/docker_engine','npipe:////./pipe/dockerDesktopLinuxEngine','unix:///var/run/docker.sock') {
+        throw "Pinned migration requires a recognized local Docker context: $DockerContext."
+    }
+    $identity = & docker --context $DockerContext inspect --format '{{.Id}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{.State.Running}}' $ContainerId
+    if ($LASTEXITCODE -ne 0 -or $identity -cne "$ContainerId|$ProjectName|$container|true") {
+        throw "Pinned migration container does not match $ProjectName/$container on $DockerContext."
+    }
+    $migrationTarget = @('--context',$DockerContext,'exec','-i',$ContainerId)
+    $identity = & docker @migrationTarget psql -X -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT current_user='$database' AND current_database()='$database' AND current_setting('server_version_num')::int/10000=16 AND NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend');"
+    if ($LASTEXITCODE -ne 0 -or $identity -ne 't') { throw "Pinned migration identity or quiescence check failed for $database." }
+}
 $required = @{
     User = @('users','accounts','roles','vehicles')
     Parking = @('parking_sites','tenants','structure_synchronizations','support_tickets','operator_audit_logs','owner_onboarding_provisions','structure_maintenance_windows','processed_events','slot_sequence_watermarks','occupancy_release_ledger')
@@ -98,7 +116,7 @@ foreach ($script in $scripts) {
 # re-applying them fails with "relation ... already exists". Detect the database
 # state first and only apply scripts to a truly empty database.
 $probeSql = "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = '$sentinel') THEN 'current' WHEN EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public') THEN 'legacy' ELSE 'empty' END"
-$state = (& docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c $probeSql | Select-Object -Last 1)
+$state = (& docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c $probeSql | Select-Object -Last 1)
 if ($LASTEXITCODE -ne 0 -or $state -notin @('current','legacy','empty')) {
     throw "Cannot determine the schema state of the $Service database. Check the $container container logs; no data was changed."
 }
@@ -112,7 +130,7 @@ if ($state -eq 'legacy') {
 # Validate an existing User base before running any incremental feature writers.
 # A base sentinel does not establish session/outbox compatibility.
 if ($Service -eq 'User' -and $state -eq 'current') {
-    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
+    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'User schema incompatible. No feature migration applied; preserve data and pending messages for reviewed migration or explicit reset.' }
 }
 
@@ -120,8 +138,9 @@ if ($state -eq 'empty') {
     foreach ($script in $scripts) {
         $relative = "scripts/database/$script"
         $sql = Get-Content -LiteralPath (Join-Path $codeRoot $relative) -Raw
-        $sql | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
+        $sql | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
         if ($LASTEXITCODE -ne 0) { throw "Migration failed for $Service at $relative; its transaction was rolled back. Reconcile conflicting data before retrying." }
+        if ($ContainerId) { Write-Output "MVP schema commit: $relative" }
     }
 }
 
@@ -134,8 +153,9 @@ $features = switch ($Service) {
 }
 foreach ($feature in $features) {
     $sql = Get-Content -LiteralPath (Join-Path $codeRoot "scripts/database/$feature") -Raw
-    $sql | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
+    $sql | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw "Feature migration failed for $Service at $feature." }
+    if ($ContainerId) { Write-Output "MVP schema commit: $feature" }
 }
 
 # Verify required relations for both paths: after applying to an empty database,
@@ -144,7 +164,7 @@ if ($Service -eq 'User') {
     # The base sentinel predates vehicle binding revisions. Fail before any
     # additive feature writer rather than claiming an old volume is current.
     $bindingSql = "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.vehicles') AND attname = 'binding_revision' AND NOT attisdropped AND atttypid = 'bigint'::regtype AND attnotnull)"
-    $bindingReady = & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c $bindingSql
+    $bindingReady = & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c $bindingSql
     if ($LASTEXITCODE -ne 0 -or ($bindingReady -join '').Trim() -ne 't') {
         throw 'User vehicles.binding_revision is missing or incompatible. Back up the selected User database, review and manually apply scripts/database/migrations/20261111_user_vehicle_binding_revision.sql, then rerun setup. No feature migration applied; do not reset the volume.'
     }
@@ -155,19 +175,20 @@ if ($Service -eq 'User') {
     $mediaStart = $userSql.IndexOf('-- SPARK-373 additive', [StringComparison]::Ordinal)
     $mediaEnd = $userSql.IndexOf('-- END SPARK-373 media schema', [StringComparison]::Ordinal)
     if ($mediaStart -lt 0 -or $mediaEnd -le $mediaStart) { throw 'Canonical User media SQL section is missing or invalid; no media upgrade applied.' }
-    $userSql.Substring($mediaStart, $mediaEnd - $mediaStart) | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
+    $userSql.Substring($mediaStart, $mediaEnd - $mediaStart) | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'User media upgrade failed; preserve data and reconcile before retrying. No volume reset is required.' }
-    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-media-schema.sql') -Raw | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
+    if ($ContainerId) { Write-Output 'MVP schema commit: User media overlay' }
+    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-media-schema.sql') -Raw | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'User media post-upgrade verification failed.' }
 }
 if ($Service -eq 'Reservation') {
-    $columnExists = & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT COUNT(*) = 3 FROM information_schema.columns WHERE table_schema='public' AND table_name='parking_sessions' AND column_name IN ('location_scanned_at', 'checkout_payment_order_id', 'checkout_paid_at')"
+    $columnExists = & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT COUNT(*) = 3 FROM information_schema.columns WHERE table_schema='public' AND table_name='parking_sessions' AND column_name IN ('location_scanned_at', 'checkout_payment_order_id', 'checkout_paid_at')"
     if ($LASTEXITCODE -ne 0 -or ($columnExists -join '').Trim() -ne 't') {
         throw 'Operation schema is missing parking session scan or checkout settlement columns. Use a separately reviewed migration or an explicitly authorized clean database rebuild.'
     }
 }
 foreach ($table in (@($required) + @($sentinel))) {
-    $exists = & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT to_regclass('public.$table') IS NOT NULL"
+    $exists = & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1 -At -c "SELECT to_regclass('public.$table') IS NOT NULL"
     if ($LASTEXITCODE -ne 0 -or ($exists -join '').Trim() -notin @('t','f')) {
         throw "Could not verify required $Service relation $table."
     }
@@ -190,7 +211,7 @@ foreach ($table in (@($required) + @($sentinel))) {
                 $facilitySql.Substring($start, $end - $start)
                 'COMMIT;'
             ) -join "`n"
-            $upgrade | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -X -U $database -d $database -v ON_ERROR_STOP=1
+            $upgrade | & docker @migrationTarget psql -X -U $database -d $database -v ON_ERROR_STOP=1
             if ($LASTEXITCODE -ne 0) { throw 'Facility SPARK-238 upgrade failed. Review the PostgreSQL error before retrying.' }
             Write-Output 'Facility SPARK-238 maintenance schema applied.'
             return
@@ -202,7 +223,7 @@ foreach ($table in (@($required) + @($sentinel))) {
     }
 }
 if ($Service -eq 'User') {
-    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw | & docker compose --project-name $ProjectName --env-file $EnvPath -f $composeFile exec -T $container psql -U $database -d $database -v ON_ERROR_STOP=1
+    Get-Content -LiteralPath (Join-Path $codeRoot 'scripts/database/test/verify-user-access-schema.sql') -Raw | & docker @migrationTarget psql -U $database -d $database -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'User schema incompatible. Preserve data and pending messages; use a reviewed migration or explicitly authorized reset.' }
     Write-Output 'User schema already current; full session and outbox verifier passed. Consolidated base skipped; incremental features verified/applied.'
 } elseif ($Service -eq 'Iot') {

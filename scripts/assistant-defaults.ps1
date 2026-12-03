@@ -8,9 +8,9 @@ function Get-AssistantDefaults {
         Assistant__Reads__User__Enabled = 'true'
         Assistant__Reads__User__Origin = 'https://user-service:8443'
         Assistant__Reads__Operations__Enabled = 'true'
-        Assistant__Reads__Operations__Origin = 'https://operation-service:8443'
+        Assistant__Reads__Operations__Origin = ''
         Assistant__Reads__Search__Enabled = 'true'
-        Assistant__Reads__Search__Origin = 'https://operation-service:8443'
+        Assistant__Reads__Search__Origin = ''
         Assistant__Reads__Search__MaxAgeSeconds = '60'
         Assistant__Reads__Search__ClockSkewSeconds = '5'
     }

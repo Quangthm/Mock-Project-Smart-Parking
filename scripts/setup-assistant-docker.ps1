@@ -43,6 +43,7 @@ $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'assistant-knowledge-path.ps1')
 . (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
 . (Join-Path $PSScriptRoot 'assistant-env.ps1')
+. (Join-Path $PSScriptRoot 'operations-tls.ps1')
 
 function Initialize-AssistantDocker {
     if (!$EnvPath) { $EnvPath = Join-Path $root '.env' }
@@ -461,6 +462,15 @@ $signingKeyFile = $env:SMARTPARK_JWT_PRIVATE_KEY_FILE
 if (!$signingKeyFile) { $signingKeyFile = $settings['SMARTPARK_JWT_PRIVATE_KEY_FILE'] }
 if ($signingKeyFile) { $signingKeyFile = Resolve-AssistantPath $signingKeyFile 'SMARTPARK_JWT_PRIVATE_KEY_FILE' }
 $excludedFiles = @($EnvPath, (Join-Path $root '.env'))
+$operationsPfxPath = [string]$settings['SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PATH']
+if ($operationsPfxPath) {
+    $operationsPfxPath = Resolve-AssistantPath $operationsPfxPath 'SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PATH'
+    if (Test-Path -LiteralPath $operationsPfxPath -PathType Leaf) {
+        $operationsPfxPath = (Resolve-Path -LiteralPath $operationsPfxPath).Path
+        if ($certificate -ieq $operationsPfxPath) { throw 'Operations server private material must stay outside Assistant.' }
+        $excludedFiles += $operationsPfxPath
+    }
+}
 if ($signingKeyFile -and (Test-Path -LiteralPath $signingKeyFile -PathType Leaf)) {
     $signingKeyFile = (Resolve-Path -LiteralPath $signingKeyFile).Path
     if ($certificate -ieq $signingKeyFile) { throw 'UserService signing material must stay outside Assistant.' }
@@ -468,7 +478,7 @@ if ($signingKeyFile -and (Test-Path -LiteralPath $signingKeyFile -PathType Leaf)
 }
 foreach ($file in $excludedFiles) {
     if ((Test-UnderDirectory $file $keyDirectory) -or (Test-UnderDirectory $file $knowledge)) {
-        throw 'Use dedicated Assistant mount directories outside .env and UserService signing material.'
+        throw 'Use dedicated Assistant mount directories outside .env, UserService signing material and Operations server private material.'
     }
 }
 $certificatePassword = Get-RequiredSetting 'Assistant__Management__KeyEncryptionCertificatePassword'
@@ -612,12 +622,18 @@ if ($userReadEnabled -and [string]$settings['Assistant__Reads__User__Origin'] -c
     [string]$settings['SMARTPARK_USER_DOCKER_TLS_ENABLED'] -cne 'true') {
     throw 'Assistant User origin is https://user-service:8443 but SMARTPARK_USER_DOCKER_TLS_ENABLED is not true. Start User with the TLS overlay before enabling this read.'
 }
-. (Join-Path $PSScriptRoot 'discovery-docker.ps1')
-$discoveryEnvironment = Get-DiscoveryDockerEnvironment $settings $envDirectory
-if ($discoveryEnvironment.Count -gt 0) {
-    # Public CA only. Do not export the Payment service key or owner PFX password to Assistant.
-    $composeEnv['SMARTPARK_DISCOVERY_DOCKER_DIRECTORY'] = $discoveryEnvironment['SMARTPARK_DISCOVERY_DOCKER_DIRECTORY']
+$operationsCaPath = Get-OperationsPublicCaPath $settings $envDirectory
+foreach ($owner in @('Operations','Search')) {
+    $readOrigin = $null
+    if ($composeEnv["Assistant__Reads__${owner}__Enabled"] -eq 'true' -and
+        [Uri]::TryCreate($composeEnv["Assistant__Reads__${owner}__Origin"], [UriKind]::Absolute, [ref]$readOrigin) -and
+        $readOrigin.DnsSafeHost -eq 'operation-service' -and $readOrigin.Port -eq 8443) {
+        if (!(Get-OperationsTlsConfiguration $settings $envDirectory)) {
+            throw 'Local Operations HTTPS reads require a validated Operations TLS certificate configuration for the normal app runner.'
+        }
+    }
 }
+if ($operationsCaPath) { $composeEnv['SMARTPARK_ASSISTANT_DOCKER_OPERATIONS_CA_PATH'] = $operationsCaPath }
 if (!(Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not found. Start Docker Desktop and retry.' }
 $endpoint = $env:DOCKER_HOST
 if ($env:DOCKER_CONTEXT -or !$endpoint) {
@@ -647,7 +663,7 @@ $schemaCompose = @('compose','--project-name',$SchemaProject,'--env-file',$EnvPa
 $assistantProject = if ($SchemaProject -eq 'smartpark-schema') { 'smartpark-app' } else { "$SchemaProject-assistant" }
 $assistantCompose = @('compose','--project-name',$assistantProject,'--env-file',$EnvPath,'-f',(Join-Path $root 'compose.assistant.yml'))
 if ($userCaPath) { $assistantCompose += @('-f', (Join-Path $root 'compose.assistant-trust.yml')) }
-if ($discoveryEnvironment.Count -gt 0) { $assistantCompose += @('-f', (Join-Path $root 'compose.assistant-discovery-trust.yml')) }
+if ($operationsCaPath) { $assistantCompose += @('-f', (Join-Path $root 'compose.assistant-operations-trust.yml')) }
 
 # New IoT volumes initialize Assistant through Compose. Keep this fallback for
 # existing IoT volumes with an untouched Assistant base, in one transaction.

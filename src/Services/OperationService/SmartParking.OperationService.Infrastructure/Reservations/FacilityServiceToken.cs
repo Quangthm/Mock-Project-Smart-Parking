@@ -15,7 +15,6 @@ internal static class FacilityServiceToken
 {
     public static AuthenticationHeaderValue Create(IConfiguration configuration, string permission)
     {
-        if (!configuration.GetValue<bool>("ReservationIntegration:Enabled")) throw new CryptographicException("Operations signing is disabled.");
         var pem = configuration["ReservationIntegration:OperationsPrivateKeyPem"];
         if (configuration["ReservationIntegration:OperationsPrivateKeyPath"] is { Length: > 0 } privatePath)
             pem = File.ReadAllText(privatePath);

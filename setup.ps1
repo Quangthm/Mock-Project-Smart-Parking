@@ -792,7 +792,6 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         if (!$keyDirectory) { $keyDirectory = '.cache/workflow-keys' }
         if (![IO.Path]::IsPathRooted($keyDirectory)) { $keyDirectory = Join-Path $taskRoot $keyDirectory }
         $desired['Workflow:KeyDirectory'] = $keyDirectory
-        $desired['Messaging:OutboxDeliveryEnabled'] = if ($settings['Messaging__OutboxDeliveryEnabled']) { $settings['Messaging__OutboxDeliveryEnabled'] } else { 'false' }
         $desired['Messaging:Enabled'] = if ($settings['SMARTPARK_MESSAGING_ENABLED']) { $settings['SMARTPARK_MESSAGING_ENABLED'] } else { 'false' }
         $desired['SMARTPARK_RABBITMQ_HOST'] = '127.0.0.1'
         $desired['SMARTPARK_RABBITMQ_PORT'] = $settings['SMARTPARK_RABBITMQ_PORT']
@@ -810,6 +809,11 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         $desired['JwtValidation:JwksUri'] = ([Uri]::new([Uri]$desired['Services:User'], $jwtPath)).AbsoluteUri
     }
     if ($service -eq 'Payment') {
+        $desired['RabbitMQ:Host'] = '127.0.0.1'
+        foreach ($entry in @{ Port='PORT'; Username='USER'; Password='PASSWORD'; VirtualHost='VHOST' }.GetEnumerator()) {
+            $desired['RabbitMQ:' + $entry.Key] = $settings['SMARTPARK_RABBITMQ_' + $entry.Value]
+        }
+        $desired['JwtValidation:AllowInsecureTransport'] = [string]$settings['SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS']
         # PaymentService resolves the reservation API through Services:ReservationService:BaseUrl.
         $reservationUrl = $settings['SMARTPARK_SERVICE_RESERVATION_URL']
         if (!$reservationUrl) { $reservationUrl = 'http://localhost:5055/' }
@@ -820,27 +824,27 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         if ($settings['SMARTPARK_PAYOS_CHECKSUM_KEY']) { $desired['PayOs:ChecksumKey'] = $settings['SMARTPARK_PAYOS_CHECKSUM_KEY'] }
         if ($settings['SMARTPARK_PAYOS_BASE_URL']) { $desired['PayOs:BaseUrl'] = $settings['SMARTPARK_PAYOS_BASE_URL'] }
     }
-    if ($service -in @('User', 'Reservation')) {
-        $desired['ReservationAdmission:Enabled'] = if ($settings['SMARTPARK_RESERVATION_ADMISSION_ENABLED']) { $settings['SMARTPARK_RESERVATION_ADMISSION_ENABLED'] } else { 'false' }
-        $brokerPrefix = if ($service -eq 'User') { 'SMARTPARK_RESERVATION_USER' } else { 'SMARTPARK_RESERVATION_OPERATION' }
+    if ($service -in @('User', 'Parking', 'Reservation')) {
+        $brokerPrefix = if ($service -eq 'User') { 'SMARTPARK_RESERVATION_USER' } elseif ($service -eq 'Parking') { 'SMARTPARK_RESERVATION_FACILITY' } else { 'SMARTPARK_RESERVATION_OPERATION' }
         $desired['ReservationAdmission:BrokerUser'] = if ($settings[$brokerPrefix + '_BROKER_USER']) { $settings[$brokerPrefix + '_BROKER_USER'] } else { '' }
         $desired['ReservationAdmission:BrokerPassword'] = if ($settings[$brokerPrefix + '_BROKER_PASSWORD']) { $settings[$brokerPrefix + '_BROKER_PASSWORD'] } else { '' }
         if ($service -eq 'Reservation') {
             $desired['JwtValidation:AllowInsecureTransport'] = if ($settings['SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS']) { $settings['SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS'] } else { 'false' }
             $desired['Cors:AllowedOrigins'] = $settings['SMARTPARK_OPERATION_CORS_ORIGINS']
-            $desired['Messaging:AuditEnabled'] = if ($settings['SMARTPARK_OPERATION_AUDIT_ENABLED']) { $settings['SMARTPARK_OPERATION_AUDIT_ENABLED'] } else { 'false' }
-            $desired['Messaging:OutboxDeliveryEnabled'] = if ($settings['Messaging__OutboxDeliveryEnabled']) { $settings['Messaging__OutboxDeliveryEnabled'] } else { 'false' }
             $desired['SMARTPARK_RABBITMQ_HOST'] = '127.0.0.1'
             $desired['SMARTPARK_RABBITMQ_PORT'] = $settings['SMARTPARK_RABBITMQ_PORT']
             $desired['SMARTPARK_RABBITMQ_VHOST'] = $settings['SMARTPARK_RABBITMQ_VHOST']
         }
     }
     if ($service -in @('Parking', 'Payment', 'Reservation')) {
-        $desired['ReservationIntegration:Enabled'] = if ($settings['SMARTPARK_RESERVATION_FACILITY_ENABLED']) { $settings['SMARTPARK_RESERVATION_FACILITY_ENABLED'] } else { 'false' }
         if ($service -eq 'Reservation') {
+            $desired['ReservationAdmission:OverallTimeoutSeconds'] = [string]$settings['SMARTPARK_RESERVATION_ADMISSION_TIMEOUT_SECONDS']
+            $desired['Discovery:MaxAgeSeconds'] = if ($settings['Discovery__MaxAgeSeconds']) { $settings['Discovery__MaxAgeSeconds'] } else { '60' }
+            $desired['Discovery:ClockSkewSeconds'] = if ($settings['Discovery__ClockSkewSeconds']) { $settings['Discovery__ClockSkewSeconds'] } else { '5' }
             $desired['ReservationIntegration:AllowHttp'] = if ($settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP']) { $settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP'] } else { 'false' }
             $desired['ReservationIntegration:OperationsPrivateKeyPath'] = if ($settings['SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH']) { $settings['SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH'] } else { '' }
         } else {
+            $desired['ReservationIntegration:AllowHttp'] = if ($settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP']) { $settings['SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP'] } else { 'false' }
             $desired['ReservationIntegration:OperationsPublicKeyPath'] = if ($settings['SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH']) { $settings['SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH'] } else { '' }
         }
     }
@@ -856,6 +860,9 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
     $optionalNames += @('MediaStorage:Cloudinary:CloudName','MediaStorage:Cloudinary:ApiKey','MediaStorage:Cloudinary:ApiSecret','MediaStorage:Enabled')
     # Remove any old private-signing aliases accidentally stored by other services.
     if ($service -ne 'User') { $optionalNames += @($existingByService[$service].Keys | Where-Object { Test-JwtSigningSecretName $_ }) }
+    $optionalNames += @('ReservationAdmission:Enabled','ReservationAdmission:SagaConsumersEnabled','ReservationIntegration:Enabled','ReservationIntegration:ReviewedSettlementEnabled','Messaging:AuditEnabled','Messaging:OutboxDeliveryEnabled','Discovery:Enabled','Discovery:FacilityOrigin','Discovery:PaymentOrigin','Discovery:UserOrigin','Discovery:PaymentServiceKey')
+    $optionalNames += @($existingByService[$service].Keys | Where-Object { $_ -match '^DiscoveryPricing:(SiteTenants:|Operations:(Current|Previous):(Key|ExpiresAt)$)' })
+    if ($service -ne 'User') { $optionalNames += 'Messaging:Enabled' }
     foreach ($name in ($optionalNames | Select-Object -Unique)) {
         if (!$desired.Contains($name) -and $existingByService[$service].ContainsKey($name)) { $removable += $name }
     }

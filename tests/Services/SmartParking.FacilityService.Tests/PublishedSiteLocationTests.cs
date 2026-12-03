@@ -22,7 +22,7 @@ public sealed class PublishedSiteLocationTests
     [StructurePostgresFact]
     public async Task PublishedActiveSiteIsReturnedAndWithdrawnOrUnusableSiteIsAbsent()
     {
-        await using var fixture = await OccupancyProjectionFixture.CreateAsync(Schema);
+        await using var fixture = await FacilityDiscoveryFixture.CreateAsync(Schema);
         var reader = new PublishedSiteLocationReader(fixture.DataSource);
         Assert.Null(await reader.ReadAsync(fixture.SiteId, default));
         await fixture.ExecuteAsync($"""
@@ -47,7 +47,7 @@ public sealed class PublishedSiteLocationTests
     [StructurePostgresFact]
     public async Task PrivateRouteAcceptsOnlyOperationsSiteLocationPermission()
     {
-        await using var fixture = await OccupancyProjectionFixture.CreateAsync(Schema);
+        await using var fixture = await FacilityDiscoveryFixture.CreateAsync(Schema);
         using var rsa = RSA.Create(2048);
         await using var host = FacilityHost.Build([], builder =>
         {

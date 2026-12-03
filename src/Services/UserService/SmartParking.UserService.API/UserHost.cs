@@ -47,7 +47,7 @@ public static class UserHost
         UserService.Infrastructure.Media.MediaRegistration.AddUserMedia(builder.Services, builder.Configuration);
         builder.Services.AddHostedService<MediaRecoveryWorker>();
         builder.Services.AddProfileMessaging(builder.Configuration,
-            registration => registration.AddProfileOutbox(builder.Configuration),
+            ProfileOutboxRegistration.AddProfileOutbox,
             (endpoint, context) => endpoint.UseEntityFrameworkOutbox<AppDbContext>(context));
         builder.Services.AddJWTAuthentication(builder.Configuration, builder.Environment.IsDevelopment());
         builder.Services.AddSingleton<IPasswordService, BcryptPasswordService>();
@@ -125,6 +125,7 @@ public static class UserHost
         builder.Services.AddSignalR();
         builder.Services.AddSingleton<UserService.API.Hubs.AccessConnections>();
         builder.Services.AddScoped<IAccessChangeNotifier, UserService.API.Hubs.AccessChangeNotifier>();
+        builder.Services.AddScoped<IAccessRevocationNotifier, UserService.API.Hubs.SignalRAccessRevocationNotifier>();
 
         // Empty configuration permits no cross-origin browser access.
         builder.Services.AddCors(options => options.AddPolicy("Frontend", policy => policy

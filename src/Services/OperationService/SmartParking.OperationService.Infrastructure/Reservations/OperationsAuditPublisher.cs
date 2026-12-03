@@ -14,9 +14,3 @@ public sealed class OperationsAuditPublisher(IPublishEndpoint publisher) : IOper
             context.CorrelationId = auditEvent.ReservationId ?? auditEvent.ParkingSessionId;
         }, ct);
 }
-
-public sealed class UnconfiguredOperationsAuditPublisher : IOperationsAuditPublisher
-{
-    public Task PublishAsync(OperationsGateAuditV1 auditEvent, CancellationToken ct) =>
-        throw new ReservationGateException(503, "AUDIT_PUBLISHING_UNAVAILABLE", "Durable audit publishing is not configured.");
-}

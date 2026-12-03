@@ -1,5 +1,7 @@
 # Bảo trì setup SmartParking
 
+**3 December 2026 · SPARK-272 configuration cutover.** Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
+
 `setup.ps1` được tracked trong Git. Đây là implementation hiện tại; script in progress lines `[1/7]`…`[7/7]` (cộng dòng con `[n/6]` cho từng DB service) để xác định nhanh bước lỗi — mapping bước ↔ lỗi thường gặp ở [QUICK_START.md](QUICK_START.md).
 
 ## Luồng và tham số

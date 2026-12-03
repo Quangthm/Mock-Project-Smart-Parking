@@ -1,6 +1,286 @@
 # Session Review — 2026-12-02
 
+**3 December 2026 · SPARK-272 configuration cutover.** Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. CAR search uses fresh Facility candidate evidence. For other sites Operations reads active local structure state. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`. Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
+
+## DC-R1 closure for Technical Lead review · 3 December 2026
+
+**Current branch and scope.** `feature/SPARK-272-operations-local-parking-simulation` at `6a320bb458fb980ed0192f1524032ebfff032429` matches its local `origin/feature/SPARK-272-operations-local-parking-simulation` reference. DC-R1 started with a clean worktree and index. The previous report captured 97 uncommitted paths at parent `c1f141404a0791963f33ffb6814104c0c5e6c96a`. Before DC-R1, the retirement and independent seed-policy reconciliation were committed together. The 100-path cumulative inventory below includes three additional paths and pre-existing edits to overlapping seed files. DC-R1 preserves that work. Local `origin/develop` is `47f32f381a2f7fa8616e5715695b412b52e802d7`; the branch is six commits ahead and fourteen behind that ref. No remote refresh or develop integration was performed.
+
+- **DC-D12.** Fresh matching CAR candidate evidence supplies tenant identity; a single bounded read per batch covers remaining site IDs with active local structure rows. Publication alone can leave closed CAR, MOTORCYCLE or stale-candidate sites without a row. Search can return 503 before Payment. A scoped site without a tariff returns `not_configured`. The five-site manifest supplies both site and tenant, and the Operations seed synchronizes active rows by site ID. Static inspection verified this identity path at the parent and current HEAD. Installed coverage and availability quality remain separate. The onboarding gap is accepted for this package. [Seed SQL](../../../scripts/database/seeds/mvp/03-operations.sql) · [Local reader](../../../src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs)
+- **DC-D13-R.** Six deleted deployment files remain absent. Setup and runners use the normal stack. Retired input names remain only where needed for cleanup, regression evidence or historical documentation. Enabled Assistant reads require fixed trusted HTTPS origins. The chatbot owner must establish container connectivity and trust, coordinate local settings with the Lead and verify public search, private Driver reads, response quality, privacy and the widget. [Chatbot owner handoff](chatbot-development-progress.md)
+- **DC-D14.** The canonical architecture now describes the published local Scan writer, departure, scoped refresh and guarded read timeout in §§18–20 and the decision trace. Older next actions and working-tree descriptions below are dated evidence. This section governs the next session. [Current architecture](../../../docs/02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md)
+- **DC-A01.** The prior DC-1–DC-4 ledger remains 115 discovered, 108 executed and passed, zero final failures and seven installed PostgreSQL skips. Original failed attempts and their targeted corrections remain in the ledger. DC-R1 changed four Markdown files only. New product cases discovered / executed / passed / failed / skipped: **0 / 0 / 0 / 0 / 0**. Checks were static: seed identity and SQL predicates, retired-file/reference audit, Assistant route and option wiring, AV-24 links and source, cumulative inventory, empty index and diff whitespace. Historical AV-24/F01 counts are separate.
+- **Next actions.** Reviewer checks the four documentation changes against the linked implementations and inventory. Technical Lead accepts DC-R1 and manually publishes the documentation commit. Independently review the resulting published SHA, then authorize develop integration and affected regressions. Qualify installed PostgreSQL guards/rollback and real broker, outbox, Quartz and SignalR delivery. Complete the chatbot-owner checks and manual MVP acceptance on the approved target. The manual DELETE, ADD OR UPDATE and KEEP blocks below still apply. Actual .env, user-secrets and installed infrastructure remain under Lead control.
+
+DC-R1 modified only this continuation, the chatbot progress handoff, the [Assistant QA guide](../../../docs/04-testing/assistant-handoff-testing.md) and the canonical availability architecture. The three earlier manual commit suggestions describe the package already present in `6a320bb45`. Suggested pending commit: `docs(operations): close SPARK-272 retirement and chatbot handoff`.
+
+### Historical DC-1–DC-4 retirement checkpoint
+
+At the previous reporting checkpoint, the branch was at `c1f141404a0791963f33ffb6814104c0c5e6c96a` with an empty index and an uncommitted retirement above PR #131. Its verification ledger follows. The DC-R1 section above supersedes its publication status.
+
+- DC-1/DC-2 source is present. Search uses the tenant from the normal matching, fresh CAR candidate response, even for incomplete capacity evidence. Only sites still missing scope go into a bounded active `structure_site_state` read per batch. Create/publish alone does not write that row. Completed structure edits do. Closed CAR sites, MOTORCYCLE sites and sites with stale candidates can therefore return HTTP 503 before Payment. There is no additional Facility request. Facility catalogue, candidates and validation wire contracts and the public search response are unchanged.
+- Payment accepts `sites: [{siteId, tenantId}]` on the existing POST, plus vehicle type, observation time and optional paired interval. Missing, empty and duplicate site scopes are invalid. Contradictory persisted tenant evidence fails the batch. No applicable revision returns `not_configured`. Current reads return the applicable local-time hourly rate. Interval reads require whole-stay coverage by one revision and use ParkingPricingCalculator with immutable rounding, timezone, time blocks and grace. Explicit discoveryEstimate takes precedence. Unsupported minimums, wider scopes and revision crossings return `not_supported`.
+- DC-3 source registers reservation authentication, saga, scheduler, consumers, EF relay and required checkout/audit publishers by default. Only the User operator-access projection remains optional. DC-4 removes both old overlays and four scripts. Normal Compose owns the existing cursor volumes. Assistant Search/Operations still requires a container-reachable HTTPS origin and trusted certificate. No such Operations listener is supplied by the retained local app stack. User TLS remains available.
+- Retained evidence: base Compose config with .env.example, the PS5.1 scratch setup harness and general script syntax, and PS7.6 seed parser passed before resumption. Prior AV24-R-F01 ledger records 2/2 controlled tests and 80 earlier passes, historical only.
+
+### Controlled verification ledger
+
+This ledger consolidates the latest outcome of each logical case. All counts below refer to selected cases. The seven skips require installed PostgreSQL. No suite-wide pass is inferred.
+
+| Group | Discovered | Executed | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Payment discovery, JWT, reviewed settlement and missing financial evidence | 23 | 23 | 23 | 0 | 0 |
+| Actual Owner upsert through discovery, seeded all-day terms and HTTP boundaries | 6 | 6 | 6 | 0 | 0 |
+| Operations saga, bounded deadline, scheduler and required financial/audit delivery registrations | 12 | 12 | 12 | 0 | 0 |
+| Facility candidate contract and guarded Scan cancellation | 13 | 6 | 6 | 0 | 7 |
+| Anonymous search, own reservation reads and test-owned capture-only User delivery | 59 | 59 | 59 | 0 | 0 |
+| Independent private Facility-to-Operations authorization | 2 | 2 | 2 | 0 | 0 |
+| **Total** | **115** | **108** | **108** | **0** | **7** |
+
+An early Payment compile hit a shared output lock. Build output was isolated. Sandbox VSTest runs aborted before executing tests because the runner could not connect to its child process. Completed results were collected by running the compiled test DLLs with local VSTest communication.
+
+The actual sequence, including failures, is retained in `.cache/SPARK272-retirement`. Each tuple is passed/failed/skipped. Facility `facility-scan.trx` 6/0/7. Payment `payment.trx` 23/0/0 and `payment-compatibility.trx` 3/3/0. Three Development-only fixture startup failures came from validating unrelated handlers in the intentionally partial host. `payment-transport.trx` 4/0/0 after isolating that fixture. Operations `registration.trx` 10/1/0, then `registration-corrected.trx` 1/0/0 after replacing the obsolete admission-only expectation. `normal-delivery.trx` 1/0/0. `private-auth.trx` 2/0/0. User `search.trx` 16/43/0. A caller-supplied bearer header caused JWKS access before anonymous search. The first fix restored valid anonymous requests: `search-corrected.trx` 57/1/0. The outstanding wrong-method request also needed anonymous handling to preserve 405. `search-method.trx` 1/0/0. The capture-only case passed in the first User run. These results predate the final ledger-only update. Do not repeat completed tests to reconstruct the ledger.
+
+Commands were run from the repository root. Use the existing result files for this revision. The command form below records the original options and the table records the actual filter and binary for each result.
+
+```powershell
+dotnet build $project --no-restore -m:1 -p:UseSharedCompilation=false "-p:BaseOutputPath=bin/$output/" -p:IntermediateOutputPath=obj/SPARK272/Debug/net10.0/
+dotnet vstest "tests/Services/SmartParking.${service}Service.Tests/bin/$output/Debug/net10.0/SmartParking.${service}Service.Tests.dll" "--TestCaseFilter:$filter" "--Logger:trx;LogFileName=$result.trx" --ResultsDirectory:.cache/SPARK272-retirement
+```
+
+Each term below uses the VSTest `FullyQualifiedName~` predicate, joined by `|`. The Facility and first Operations runs reused binaries recovered from the interrupted build.
+
+| Result | Service / output directory | Filter terms |
+| --- | --- | --- |
+| facility-scan | Facility / checkFacility | BlockedFacilityReadDisposesScanTransactionWithoutPlacement, DiscoverySlotCandidateTests |
+| registration | Operation / checkOperation | MissingConfigurationFailsAtStartupWithRetiredFlags, ReservationQuartzDeadlineTests, TypedAdmissionRejectsInvalidAndRetiredInputsBeforeDispatch |
+| registration-corrected | Operation / checkOperation | SchedulerSagaAndDeadlineConsumerAreRegisteredWithoutActivationFlags |
+| normal-delivery | Operation / checkOperation | NormalMessagingRegistersBothFinancialOutcomesAuditAndDurableDelivery |
+| private-auth | Operation / checkOperation | DedicatedAuthenticationAndScopePrecedeReading |
+| payment | Payment / SPARK272 | DiscoveryPriceHttpTests, ReviewedPaymentSettlementTests, EnsureReservationDepositOrderCommandHandlerTests |
+| payment-compatibility | Payment / SPARK272 | DiscoveryReadsTheRevisionWrittenByTheOwnerWorkflow, SeedAllDayRevisionRetainsHourlyAndFreeStayTerms, PlainHttpRequiresDevelopmentOptInAndLocalPeer |
+| payment-transport | Payment / SPARK272 | PlainHttpRequiresDevelopmentOptInAndLocalPeer |
+| search | User / SPARK272 | ParkingSearchHttpTests, CaptureOnlyConfigurationKeepsTheScopedPublisherAndDisablesDeliveryWorker, OwnReservationReadHttpTests |
+| search-corrected | User / SPARK272 | ParkingSearchHttpTests, OwnReservationReadHttpTests |
+| search-method | User / SPARK272 | TimeBoundsUnknownQueryAndAntimeridianAreHandled |
+
+**Configuration checks.** Previously passed: Windows PowerShell 5.1 parser on the changed general scripts, PowerShell 7.6.9 parser on the seed script, base `docker compose --env-file .env.example -f compose.app.yml config --quiet` and scratch setup. Following a setup default correction, `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-setup.ps1` passed against scratch directories and simulated secrets. The retained overlay combination also passed `docker compose --env-file .env.example -f compose.app.yml -f compose.reservation-private-key.yml -f compose.reservation-public-key.yml -f compose.user-tls.yml -f compose.assistant.yml -f compose.assistant-trust.yml config --quiet` using synthetic interpolation inputs in a child process. No live listener, container or broker was involved. The seed diff removes one Preview output line. Fixture SQL and deterministic identities are unchanged. The source audit found no retired runtime setting, static price binding, legacy disabled implementation or new Facility purpose in `src`. Named cleanup patterns remain in setup/import and retired-flag regression cases.
+
+**Installed checks.** Verify actual database schemas and active structure rows, persistent cursor keys across restart, restricted RabbitMQ ACLs, prebound profile and Gate audit queues, PostgreSQL atomicity, outbox recovery, Quartz redrive and real signed cross-container traffic. Controlled tests establish positive settlement logic and both outcome registrations. Zero-deposit order, invoice and receipt atomicity and provider-backed checkout require their installed fixtures. The unselected full solution and other host fixtures have not been qualified against the mandatory configuration. Assistant Search/Operations needs an approved, container-reachable HTTPS Operations origin with a trusted certificate. The former `https://operation-service:8443` listener came from the retired overlay. The retained User TLS overlay only serves User. No approved replacement Operations HTTPS origin was identified in the supplied configuration. Obtain that origin from the Technical Lead for enabled Assistant reads.
+
+### Manual local configuration
+
+#### DELETE
+
+Remove matching assignments from the actual root .env manually. The list also covers double-underscore application aliases and their colon-delimited configuration equivalents. The last item represents every configured site UUID.
+
+```text
+SMARTPARK_DISCOVERY_DOCKER_ENABLED
+SMARTPARK_DISCOVERY_DOCKER_DIRECTORY
+SMARTPARK_DISCOVERY_DOCKER_CERT_PASSWORD
+SMARTPARK_RESERVATION_ADMISSION_ENABLED
+SMARTPARK_RESERVATION_SAGA_ENABLED
+SMARTPARK_RESERVATION_FACILITY_ENABLED
+SMARTPARK_RESERVATION_REVIEWED_SETTLEMENT_ENABLED
+SMARTPARK_OPERATION_AUDIT_ENABLED
+ReservationAdmission__Enabled
+ReservationAdmission__SagaConsumersEnabled
+ReservationIntegration__Enabled
+ReservationIntegration__ReviewedSettlementEnabled
+Messaging__AuditEnabled
+Messaging__OutboxDeliveryEnabled
+Discovery__Enabled
+Discovery__UserOrigin
+Discovery__FacilityOrigin
+Discovery__PaymentOrigin
+Discovery__PaymentServiceKey
+DiscoveryPricing__Operations__Current__Key
+DiscoveryPricing__Operations__Current__ExpiresAt
+DiscoveryPricing__Operations__Previous__Key
+DiscoveryPricing__Operations__Previous__ExpiresAt
+DiscoveryPricing__SiteTenants__<site-uuid>
+```
+
+#### ADD OR UPDATE
+
+The following values suit the protected local Development stack. Reuse existing provisioned credentials and matching key material. Replace the placeholders before use. These services require a signing identity, its verifier, broker credentials and valid evidence freshness. The existing inline PEM mechanism is also supported by Compose. These example path assignments use existing host files.
+
+```dotenv
+Discovery__MaxAgeSeconds=60
+Discovery__ClockSkewSeconds=5
+SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS=true
+SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP=true
+SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH=<absolute-path-to-existing-Operations-private-PEM>
+SMARTPARK_FACILITY_OPERATION_PUBLIC_KEY_PATH=<absolute-path-to-matching-public-PEM>
+SMARTPARK_RESERVATION_USER_BROKER_USER=<existing-restricted-User-account>
+SMARTPARK_RESERVATION_USER_BROKER_PASSWORD=<existing-password>
+SMARTPARK_RESERVATION_OPERATION_BROKER_USER=<existing-restricted-Operations-account>
+SMARTPARK_RESERVATION_OPERATION_BROKER_PASSWORD=<existing-password>
+SMARTPARK_RESERVATION_FACILITY_BROKER_USER=<existing-restricted-Facility-account>
+SMARTPARK_RESERVATION_FACILITY_BROKER_PASSWORD=<existing-password>
+```
+
+Use HTTPS service and JWKS origins and set both HTTP exceptions to false outside local Development. If Assistant Search or Operations reads are enabled, configure the corresponding `Assistant__Reads__Search__Origin` and `Assistant__Reads__Operations__Origin` with the approved trusted HTTPS origin. No such assignment is available to copy from this checkout.
+
+#### KEEP
+
+Preserve existing values. Placeholders below identify existing material and must never replace it. Keep the currently selected JWT private key source (file, PEM or base64), TLS mounts and all unrelated root settings. User identity, database access, shared service credentials, service origins and broker access are mandatory for the normal stack. Provider, Assistant, optional User projection, JWT key-source alternatives and timeout overrides retain their existing applicability.
+
+```dotenv
+SMARTPARK_DEV_PASSWORD=<existing-database-password>
+SMARTPARK_SERVICE_KEY=<existing-service-key>
+SMARTPARK_JWT_ISSUER=<existing-issuer>
+SMARTPARK_JWT_AUDIENCE=<existing-audience>
+SMARTPARK_JWT_KEY_ID=<existing-key-id>
+SMARTPARK_JWT_JWKS_PATH=<existing-JWKS-route>
+SMARTPARK_JWT_PRIVATE_KEY_FILE=<existing-file-if-used>
+SMARTPARK_JWT_PRIVATE_KEY_PEM=<existing-PEM-if-used>
+SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64=<existing-base64-if-used>
+SMARTPARK_RABBITMQ_USER=<existing-shared-broker-user>
+SMARTPARK_RABBITMQ_PASSWORD=<existing-password>
+SMARTPARK_RABBITMQ_VHOST=<existing-vhost>
+SMARTPARK_RABBITMQ_PORT=<existing-port>
+SMARTPARK_RABBITMQ_MGMT_PORT=<existing-management-port>
+SMARTPARK_MESSAGING_ENABLED=<existing-optional-User-projection-setting>
+SMARTPARK_RESERVATION_ADMISSION_TIMEOUT_SECONDS=<existing-override-or-empty>
+SMARTPARK_PAYOS_CLIENT_ID=<existing-if-configured>
+SMARTPARK_PAYOS_API_KEY=<existing-if-configured>
+SMARTPARK_PAYOS_CHECKSUM_KEY=<existing-if-configured>
+SMARTPARK_PAYOS_BASE_URL=<existing-if-configured>
+```
+
+Keep database ports, bootstrap passwords, User TLS, Assistant CA/keyring, normal service URLs, SMTP, OTP, media and other provider credentials. Preserve both discovery cursor volumes and both Data Protection purposes. Keep the private resource-availability route's own settings.
+
+#### Normal setup and startup
+
+After the Technical Lead updates the local .env, run the first command at the repository root. Before the second command, confirm the expected schemas, restricted accounts, queue bindings and service-key files. For enabled Assistant owner reads also confirm the trusted Operations HTTPS origin.
+
+```powershell
+.\setup.ps1
+.\scripts\run-app-service.ps1 -Service All
+```
+
+To synchronize user-secrets on an already provisioned installation, the existing alternative is `.\setup.ps1 -SkipDatabase -SkipRestore`. The harness used scratch data only. The actual .env and user-secrets were untouched. No live seeding, database reset, migration, provider settlement, Git staging/commit/push or Jira update was performed.
+
+### Manual commit suggestions
+
+1. **SPARK-272 Price discovery from authenticated Operations site scopes.** Replace manual bindings with fresh candidate evidence and bounded local state reads. Apply effective Owner and seed tariff revisions and verify scoped service authentication.
+2. **SPARK-272 Register the normal reservation workflow and durable publishers.** Retire admission, saga, Facility, reviewed settlement and audit/outbox switches. Preserve deadline recovery, both financial outcomes, optional User projection and fixture-owned delivery controls.
+3. **SPARK-272 Retire Discovery deployment and align setup and handoff.** Use normal service origins and cursor volumes, remove old overlays and helpers, synchronize retired aliases, and document the Assistant TLS prerequisite.
+
+### Cumulative file inventory against c1f141404
+
+The earlier worktree had 84 modified files, 10 deletions and 3 untracked additions (971 tracked insertions, 1,251 deletions and 58 untracked lines). At DC-R1 entry, the committed baseline already contained 100 changed paths (1,627 insertions, 1,404 deletions against its parent). DC-R1 modifies four existing documentation paths. In the cumulative list below A means a tracked addition relative to the parent. The three additional seed/migration paths were present before DC-R1.
+
+Paths are repository-relative. A identifies an addition relative to the parent, M a modified tracked file and D a deleted tracked file. The Markdown entries are the full documentation inventory. ConfiguredSiteBindings and IDiscoverySiteBindings were removed from their containing sources. UnconfiguredOperationsAuditPublisher was removed from OperationsAuditPublisher.cs. The other four obsolete Operations implementations and the six deployment files appear as D below.
+
+```text
+M  .env.example
+M  LOCAL-SETUP.md
+M  QUICK_START.md
+M  UPDATE_SCRIPT_GUIDE.md
+M  ai/tasks/active/SESSION-20261128-mvp-seed.md
+M  ai/tasks/active/TASK-SPARK-272-SESSION-20261202.md
+M  ai/tasks/active/TASK-SPARK-273-SESSION-20261108.md
+M  ai/tasks/active/chatbot-development-progress.md
+M  compose.app.yml
+D  compose.assistant-discovery-trust.yml
+D  compose.discovery.yml
+M  docs/02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md
+M  docs/02-architecture/architecture-decisions/reservation-workflow-target.md
+M  docs/03-design/api/SPARK-272-parking-search.md
+M  docs/03-design/api/owner-site-retail-tariffs-api-design.md
+M  docs/03-design/api/reservation-first-slice-api-design.md
+M  docs/04-testing/SmartParking-MVP-Seed-Demo-Guide.md
+M  docs/04-testing/assistant-handoff-testing.md
+M  docs/04-testing/postman/SPARK-272-manual-test-guide.md
+M  docs/04-testing/postman/SPARK-273-manual-test-guide.md
+M  docs/04-testing/reports/SPARK-273-deployment-checklist.md
+M  docs/05-project-management/decision-log/deferred-and-implementation-register.md
+M  docs/07-skills/SmartParking_Env_Config_SKILL_v1.0.md
+D  scripts/discovery-docker.ps1
+D  scripts/initialize-discovery-docker.ps1
+M  scripts/apply-workflow-migrations.ps1
+M  scripts/database/seeds/03b-reservation-policy-defaults.sql
+M  scripts/database/seeds/mvp/03-operations.sql
+M  scripts/load-env.ps1
+M  scripts/messaging/provision-profile-audit-topology.ps1
+M  scripts/run-app-service.ps1
+D  scripts/run-discovery-docker.ps1
+M  scripts/run-schema-service.ps1
+M  scripts/seed-mvp-data.ps1
+M  scripts/setup-assistant-docker.ps1
+M  scripts/test-assistant-docker-setup.ps1
+D  scripts/test-discovery-docker.ps1
+M  scripts/test-setup.ps1
+M  setup.ps1
+M  src/Services/FacilityService/SmartParking.FacilityService.API/DiscoveryCatalogueEndpoints.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/ReservationServiceAuthentication.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/ReservationSlotMessaging.cs
+M  src/Services/OperationService/SmartParking.OperationService.API/Authentication/PassPlanServiceAuthentication.cs
+M  src/Services/OperationService/SmartParking.OperationService.API/DiscoveryHosting.cs
+M  src/Services/OperationService/SmartParking.OperationService.API/OperationHost.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/DiscoveryPolicy.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/IDiscoveryCapacityBatchReader.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/IDiscoveryOwners.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/ParkingSearchHandler.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/DiscoveryOrigins.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/DiscoveryOwners.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/InfrastructureDependencyInjection.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/PassPlans/PaymentPassTermsHttpAdapter.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Passes/PassFinancialTermsClient.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Passes/PassLatePaymentReconcilerClient.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Passes/PassPaymentOrderClient.cs
+D  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/DisabledAccountAccessRequester.cs
+D  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/DisabledReservationFactsPublisher.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/FacilityServiceToken.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/OperationsAuditPublisher.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/ReservationCommercialClient.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/ReservationFacilityClient.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/ReservationMessaging.cs
+D  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/UnavailableQuoteAdmissionStarter.cs
+D  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/UnavailableReservationQuoteOwner.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.API/Authentication/OperationsServiceAuthentication.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.API/Controllers/ReviewedReservationQuotesController.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.API/DiscoveryPriceHosting.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.API/appsettings.json
+M  src/Services/PaymentService/SmartParking.PaymentService.Application/DiscoveryPrices.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.Application/DiscoverySchedule.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.Infrastructure/InfrastructureDependencyInjection.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.Infrastructure/Options/RabbitMqOptions.cs
+M  src/Services/PaymentService/SmartParking.PaymentService.Persistence/Adapters/DiscoveryPriceSource.cs
+M  src/Services/UserService/SmartParking.UserService.API/UserHost.cs
+M  src/Services/UserService/SmartParking.UserService.Infrastructure/Messaging/ProfileMessagingRegistration.cs
+M  src/Services/UserService/SmartParking.UserService.Persistence/ProfileOutboxRegistration.cs
+M  tests/Services/SmartParking.FacilityService.Tests/GateTestRepositories.cs
+M  tests/Services/SmartParking.FacilityService.Tests/ReservationGateUseCaseTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/ReservationQuartzDeadlineTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/ReservationQuartzDurabilityTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/ReservationSagaTransportTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityTestHost.cs
+M  tests/Services/SmartParking.OperationService.Tests/SimulatedParkingScanContractTests.cs
+M  tests/Services/SmartParking.PaymentService.Tests/Integration/DiscoveryPriceHttpTests.cs
+M  tests/Services/SmartParking.PaymentService.Tests/LotTariffsTests.cs
+M  tests/Services/SmartParking.UserService.Tests/IdentityMessagingTests.cs
+M  tests/Services/SmartParking.UserService.Tests/OwnReservationReadFixture.cs
+M  tests/Services/SmartParking.UserService.Tests/OwnReservationReadHttpTests.cs
+M  tests/Services/SmartParking.UserService.Tests/ParkingSearchHttpTests.cs
+M  tests/Services/SmartParking.UserService.Tests/ProfileOutboxBrokerTests.cs
+M  tests/Services/SmartParking.UserService.Tests/ProfileOutboxTests.cs
+M  tests/Services/SmartParking.UserService.Tests/SearchTestCapacity.cs
+M  tests/Services/SmartParking.UserService.Tests/SearchTestHost.cs
+M  tests/Services/SmartParking.UserService.Tests/SearchTestOwners.cs
+M  tests/Services/SmartParking.UserService.Tests/UserServiceDatabaseFixture.cs
+A  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/PricingSiteScope.cs
+A  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Reservations/PaymentServiceToken.cs
+A  src/Services/PaymentService/SmartParking.PaymentService.Application/DiscoveryPriceSiteScope.cs
+```
+
+
 ## 1. Session Information
+
+The following AV-DOC, AV-E2d, AV-24 and F01 sections retain the original baselines, evidence and next steps for historical reference. Use the DC-R1 closure at the top for current work.
 
 - **Session ID:** TASK-SPARK-272-SESSION-20261202
 - **Date:** 2026-12-02
@@ -126,6 +406,151 @@ AV-DOC.2c's local handoff consisted of 35 unstaged Markdown modifications. Its i
 ## 10. Context for Next Session
 
 Start with the [accepted architecture][architecture], [public release contract][public] and [private wire contract][private]. Use the [guide][guide] for teaching and the [archive][archive] for historical commands, fixtures and findings. Confirm branch and publication with `git status --short --branch --untracked-files=all` and `git rev-parse HEAD '@{upstream}'`. The documentation programme can close after independent review while the broader product continuation remains active. The product work and evidence in §6 retain their own authorization and activation gates.
+
+## 11. AV-24.2b-R · Operations-local parking Scan · 2 December 2026
+
+The Technical Lead replaced the uncommitted AV-24.2b package on the PR #126 baseline. This entry supersedes the receipt, live-slot index, new endpoint, enablement policy, separate command and phased retention of the old physical writer in AV24-D11/D13/D17 and the original AV-24.2b authorization. The withdrawn receipt/index SQL and its installation preflight have been removed.
+
+### Implementation
+
+The existing Operator Scan button reads assigned-site parking sessions and sends the oldest active, unlocated CAR's reference to the existing bodyless `POST /api/parking-sessions/{referenceId}/scan?siteId={siteId}`. The handler authorizes the site, resolves the session or reservation reference, and returns the existing open location on retry. The global normalized-plate guard precedes the site guard. It reloads the target, reads the current signed Facility discovery representation, then evaluates the existing Operations current availability calculator on an independent read-only context. The site guard spans evaluation, the final vacancy check and commit.
+
+Selection requires genuine registered exclusive CAR membership, known structural eligibility, known physical vacancy and a known ordinary bay. Empty protected or allocated bays participate. Scan chooses uniformly from the proven pool, checks structural freshness, fulfills only a matching effective allocation, records the slot and scan time, and queues the site refresh in one save and transaction. The existing session DTO carries the committed result. Scan does not move an already located session. The existing checkouts record departure and preserve settlement and allocation release. All refreshes use the existing Operations outbox.
+
+Facility supplies registered structural membership, eligibility, restriction evidence and fixed-backup designation over its existing discovery route. Public discovery retains its existing wire fields. Facility claim/release commands, routes, mutation store, projection worker and repository were retired with the Operations lease client and compensation. Facility's operational and structural layouts and structure-edit guards now use occupied slot IDs from the existing Operations commitments snapshot. Owner, operator and public redaction boundaries remain in their respective handlers. The historical projection schema and records were preserved. The frontend renders actual session evidence and retains the display clock and SignalR refresh. The local pending queue, random placement, fabricated camera/session data, five-minute Scan timer and walk-in picker were removed.
+
+### Verification evidence
+
+| Evidence | Result |
+|---|---|
+| Earlier AV-24.2b checkpoint | 296 passes and 16 environment skips in the recovered historical ledger. Retained evidence includes 75 public search passes and earlier canonical five-bay/formula oracles. The public integration skip and other database skips remain unverified. The 296 total is historical and contributes zero to the revision total. |
+| Superseded | Receipt replay/retention, receipt and index mappings, second save, new site-level endpoint, request-key parsing and simulation-policy tests. Previous remote-claim, projection and explicit-slot expectations are superseded. |
+| Gate and Facility checks recovered during this revision | 42 passed across gate use cases, CQRS/security and the existing candidate validator. The later 18-case run had 15 overlaps and added three distinct cases covering canonical protected-bay placement, current-site validation and redaction. |
+| Other recovered revision results | 4 checkout/realtime tests, 6 existing cross-service structure HTTP checks and 16 Scan route/strict Facility client cases passed. The previous route/transport process finished with exit code zero. |
+| New checks at resumption | Both Facility response-shape cases passed. The 17-case Scan run added one distinct case for expired structural input. The other 16 were affected guard/response regressions. The independent-reader guard test passed. The Postman collection and environment parsed, all request scripts compiled and both Scan requests were bodyless. |
+| Frontend | 4 distinct Node cases passed across Scan selection, committed rendering, checkout refresh, Cashier refresh and slot inspection. The production build passed and targeted TypeScript semantic/syntax checks returned zero diagnostics for all five changed application files. An additional Owner dashboard test failed because its existing mock lacks `getSessionGeneration`. OwnerDashboard and that mock discrepancy predate this change. |
+| Recovered frontend dependency gap | The checkout component test passed using the locked FE dependencies installed in a temporary directory. The repository dependency tree was untouched. The missing workspace Vitest launcher, earlier empty filter and interrupted test-host attempts contribute no passing results. Cached .NET builds reported NU1900 for unavailable advisory data and existing CS9107 warnings. |
+
+The revision has **80 distinct passing cases** across .NET, Node and Vitest. Repeated regressions, builds, static checks and withdrawn cases are excluded from the total. Controlled save-failure evidence confirms the handler does not commit on failure. Actual PostgreSQL rollback, contention and cross-service refresh delivery require installed integration verification.
+
+### Integration and handoff
+
+The source producer and consumer are present. Joint rollout requires a current CAR publication, trusted Facility origin, existing signed Operations credential and discovery freshness settings, plus coordinated deployed versions of the occupied-slot snapshot and its Facility consumers. The consumer rejects an older snapshot missing occupied-slot evidence. Qualify the structural SQL against actual mixed, restricted, backup and legacy rows, PostgreSQL concurrency/rollback, real outbox and SignalR delivery, and browser check-in → Scan → existing checkout. Cash, PayOS and monthly-pass end-to-end runs remain gated. No infrastructure was started, no features were activated and no Jira state changed.
+
+Manual commit subject: `SPARK-272 Use the existing Scan for Operations-local bay placement`
+
+Manual commit description: Select a proven empty registered CAR bay using existing availability and transaction guards. Move layout occupation reads and departure refresh to Operations, retire Facility physical mutation and projection, and remove client-side simulated assignments.
+
+### Exact cumulative inventory against PR #126
+
+Paths are relative to the repository root. A includes untracked files. D includes the previous Facility projection fixture, whose discovery-only replacement appears under A. Changes are counted without rename detection. The index is empty of staged changes. The continuation branch and local develop point to `1ac464f673481237b4e76117d3bdb1bd15164939`. The independent SPARK-402 branch remains at `79c72ea03954cbc0bbd513ce9db312e711d4a756`.
+
+94 files. 2 added, 69 modified, 23 deleted. 1,069 insertions and 2,202 deletions, including the new files and this record.
+
+```text
+M  FE/src/lib/operatorApi.ts
+M  FE/src/roles/operator/check-in-out/CheckInOut.tsx
+M  FE/src/roles/operator/parking-lot/LotStatus.tsx
+M  FE/src/roles/operator/parking-lot/SlotInspectionModal.tsx
+M  FE/src/roles/operator/parking-lot/useLotStatus.ts
+M  FE/tests/realtime-screen-wiring.test.cjs
+M  ai/tasks/active/TASK-SPARK-272-SESSION-20261202.md
+M  compose.app.yml
+M  docs/04-testing/postman/SPARK-244-manual-test-guide.md
+M  docs/04-testing/postman/SmartParking-Realtime-Layout-SPARK-244.postman_collection.json
+M  docs/04-testing/postman/SmartParking-Realtime-Layout-SPARK-244.postman_environment.json
+M  docs/04-testing/test-plans/SPARK-238-branch-verification-test-guide.md
+M  docs/04-testing/test-plans/SPARK-244-branch-verification-test-guide.md
+M  src/Services/FacilityService/SmartParking.FacilityService.API/Controllers/DiscoverySlotCandidatesController.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.API/Controllers/FacilityController.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.API/FacilityHost.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Common/Interfaces/Persistence/IOperatorGateSlotRepository.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Common/Interfaces/Persistence/IStructureCommitments.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/DTOs/FacilityDtos.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/DiscoveryCandidateSlot.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/DiscoverySiteRequest.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/ReadDiscoverySlotCandidatesQuery.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Discovery/ReadDiscoverySlotCandidatesValidator.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Occupancy/IOccupancyProjectionRepository.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Occupancy/OccupancyProjectionEvent.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ClaimGateSlot/ClaimGateSlotCommand.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ClaimGateSlot/ClaimGateSlotCommandHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ClaimGateSlot/ClaimGateSlotCommandValidator.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ReleaseGateSlot/ReleaseGateSlotCommand.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ReleaseGateSlot/ReleaseGateSlotCommandHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Gate/Commands/ReleaseGateSlot/ReleaseGateSlotCommandValidator.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Layout/Queries/GetOperationalLayout/GetOperationalLayoutQueryHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Occupancy/Commands/ApplyOccupancyProjection/ApplyOccupancyProjectionCommand.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Occupancy/Commands/ApplyOccupancyProjection/ApplyOccupancyProjectionCommandHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Occupancy/Commands/ApplyOccupancyProjection/ApplyOccupancyProjectionCommandValidator.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Application/Usecases/Structure/Queries/GetParkingStructure/GetParkingStructureQueryHandler.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/OccupancyProjectionWorker.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/ServiceClients.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/SmartParking.FacilityService.Infrastructure.csproj
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/DiscoverySlotCandidateReader.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Persistence/OccupancyProjectionRepository.cs
+D  src/Services/FacilityService/SmartParking.FacilityService.Persistence/OperatorGateSlotRepository.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/PostgresOperationalLayoutReader.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/PostgresParkingStructureRepository.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/ReservationSlotReader.cs
+M  src/Services/FacilityService/SmartParking.FacilityService.Persistence/SlotEligibilitySql.cs
+M  src/Services/OperationService/SmartParking.OperationService.API/Controllers/ParkingSessionsController.cs
+D  src/Services/OperationService/SmartParking.OperationService.API/Controllers/ScanParkingLocationRequest.cs
+M  src/Services/OperationService/SmartParking.OperationService.API/Controllers/WalkInGateActionRequest.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/ApplicationDependencyInjection.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Common/Interfaces/Persistence/IParkingSessionRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Common/Interfaces/Persistence/ISlotAllocationRepository.cs
+D  src/Services/OperationService/SmartParking.OperationService.Application/Common/Interfaces/Services/IOperatorGateSlotClaims.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/DTOs/ReservationGateDtos.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/IDiscoveryCapacityBatchReader.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Discovery/IDiscoveryOwners.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Reservations/IReservationAvailabilityRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Reservations/ReservationAvailabilityFacts.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/CheckInWalkInCommandHandler.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateDeparture.cs
+D  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateSlotOccupancy.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateValidators.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/GateWriteHandlers.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/ReservationUseCases.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/ScanParkingSessionCommandHandler.cs
+M  src/Services/OperationService/SmartParking.OperationService.Application/Usecase/ReservationGate/SimulatePaidGateDepartureCommandHandler.cs
+M  src/Services/OperationService/SmartParking.OperationService.Domain/StructureEditPolicy.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/DiscoveryOwners.cs
+D  src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/ParkingGateSlotClient.cs
+M  src/Services/OperationService/SmartParking.OperationService.Infrastructure/InfrastructureDependencyInjection.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/ParkingSessionRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/ReservationAvailabilityRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/SlotAllocationRepository.cs
+M  src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/StructureRepository.cs
+M  tests/Services/SmartParking.FacilityService.Tests/CqrsAndSecurityVerificationTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/DiscoverySlotCandidateTests.cs
+A  tests/Services/SmartParking.FacilityService.Tests/FacilityDiscoveryFixture.cs
+D  tests/Services/SmartParking.FacilityService.Tests/GateCommandFixture.cs
+M  tests/Services/SmartParking.FacilityService.Tests/GateTestRepositories.cs
+D  tests/Services/SmartParking.FacilityService.Tests/GateTestSlotLease.cs
+D  tests/Services/SmartParking.FacilityService.Tests/OccupancyProjectionFixture.cs
+D  tests/Services/SmartParking.FacilityService.Tests/OccupancyProjectionRepositoryTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/OperationalLayoutReadPathTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/PostgresStructureWorkflowTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/PublishedSiteLocationTests.cs
+M  tests/Services/SmartParking.FacilityService.Tests/ReservationGateUseCaseTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/CheckoutRealtimeTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/DiscoveryCapacitySnapshotTests.cs
+M  tests/Services/SmartParking.OperationService.Tests/QuoteBookingDatabaseTests.CapacityConcurrency.cs
+M  tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityTestHost.cs
+A  tests/Services/SmartParking.OperationService.Tests/SimulatedParkingScanContractTests.cs
+M  tests/Services/SmartParking.UserService.Tests/SearchTestCapacity.cs
+M  tests/Services/SmartParking.UserService.Tests/StructureHttpContractTests.cs
+```
+
+## 12. AV24-R-F01 · Bound the guarded Facility read
+
+The reviewed source is `aedc543aa479dbcf92b61b80f75e5b280c09f68a` on `feature/SPARK-272-operations-local-parking-simulation`, directly above the PR #126 merge `1ac464f673481237b4e76117d3bdb1bd15164939`. The worktree was clean at preflight.
+
+Scan keeps the Facility structural read inside the vehicle and site guards so a coordinated structure edit cannot interleave with placement. That read now shares discovery's five-second deadline and links it to caller cancellation. The Facility client carries the token through response headers and body buffering. On expiry Scan returns HTTP 504 `DEPENDENCY_TIMEOUT`. Caller cancellation propagates. Both paths unwind before any placement, allocation or refresh write. Disposing the uncommitted EF transaction releases its transaction-scoped PostgreSQL advisory locks.
+
+Focused verification used `dotnet test tests/Services/SmartParking.FacilityService.Tests/SmartParking.FacilityService.Tests.csproj --no-restore --filter FullyQualifiedName~BlockedFacilityReadDisposesScanTransactionWithoutPlacement`. Both cases passed. The stalled Facility case took five seconds and returned the timeout code. The caller-cancelled case propagated cancellation. Both verified plate-before-site ordering, transaction disposal, unchanged session location/version and reserved allocation, and zero save, refresh or commit calls. These are controlled handler tests. Live PostgreSQL lock release remains an integration check. The 80 earlier revision passes were retained without rerunning them.
 
 [guide]: ../../../docs/06-research-and-reference/SmartParking-Availability-Calculation-Guide.md
 

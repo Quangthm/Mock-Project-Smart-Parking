@@ -203,7 +203,7 @@ export function LotStatus({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-[var(--muted)]">
-          Check-in camera events remain pending until the next scan.
+          Scan assigns a bay to the oldest unlocated car.
           {lastScanAt ? ` Last scan ${new Date(lastScanAt).toLocaleTimeString()}.` : ""}
         </p>
         {scanError && <p role="alert" className="w-full text-xs text-[var(--danger)]">{scanError}</p>}
@@ -214,7 +214,7 @@ export function LotStatus({
           disabled={isScanning}
         >
           <UntitledIcon name="scan" size={14} />
-          {isScanning ? "AI scanning..." : "Scan now"}
+          {isScanning ? "Scanning..." : "Scan now"}
         </button>
       </div>
 
@@ -561,8 +561,7 @@ export function LotStatus({
             <button type="button" className={slotOperations === "maintenance" ? "btn-primary" : "btn-outline"} aria-pressed={slotOperations === "maintenance"} onClick={() => setSlotOperations("maintenance")}>Maintenance</button>
           </div>
           <div hidden={slotOperations !== "backup"}>
-            <SlotManagement key={site.id} siteId={site.id} siteName={site.name} slots={allSlots} slotView={slotView}
-              hasOverridePermission={site.assignmentPermissions?.some(permission => permission === "SLOT_OVERRIDE" || permission === "ADMIN") ?? false} />
+            <SlotManagement key={site.id} siteId={site.id} siteName={site.name} slots={allSlots} slotView={slotView} />
           </div>
           {slotOperations === "maintenance" && <section className="grid gap-3" aria-label="Slots under maintenance">
             <p className="text-sm text-[var(--muted)]">Review bays reported under maintenance. The parking owner manages maintenance schedules.</p>

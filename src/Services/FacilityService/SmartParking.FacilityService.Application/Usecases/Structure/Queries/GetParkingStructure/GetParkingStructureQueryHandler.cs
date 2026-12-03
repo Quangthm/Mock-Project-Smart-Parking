@@ -11,6 +11,7 @@ public sealed class GetParkingStructureQueryHandler(
     IOwnerAuthorizer owners,
     IParkingStructureRepository repository,
     IMaintenanceWindowStore windows,
+    IStructureCommitments commitments,
     ILogger<GetParkingStructureQueryHandler> logger)
     : IRequestHandler<GetParkingStructureQuery, ParkingStructureResponse>
 {
@@ -21,8 +22,8 @@ public sealed class GetParkingStructureQueryHandler(
         if (!await owners.IsOwnerAsync(owner, ct))
             throw new StructureException("FORBIDDEN", "Current parking management access is required.");
 
-        // Pure read-only snapshot: lock-free, no advisory locks, no synchronization rows, no inter-service write holds
-        var structure = await repository.ReadAsync(owner, request.SiteId, null, ct);
+        var snapshot = await commitments.ReadSnapshotAsync(owner.TenantId, request.SiteId, ct);
+        var structure = await repository.ReadAsync(owner, request.SiteId, snapshot, ct);
         var windowList = await windows.ListAsync(owner, request.SiteId, ct);
         var now = DateTime.UtcNow;
         var state = MaintenanceWindowState.Derive(windowList, structure.Site.Status, now);

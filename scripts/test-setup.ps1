@@ -100,7 +100,7 @@ foreach ($pair in @{ Username='USER'; Password='PASSWORD'; VirtualHost='VHOST'; 
     Assert-Setup ($global:setupTestSecretMaps['User']["SMARTPARK_RABBITMQ_$($pair.Value)"] -ceq $localSettings["SMARTPARK_RABBITMQ_$($pair.Value)"]) 'Shared broker setting was not mapped to host configuration.'
 }
 Assert-Setup ($global:setupTestSecretMaps['User']['SMARTPARK_RABBITMQ_HOST'] -eq '127.0.0.1') 'Host broker address must be loopback.'
-Assert-Setup ($global:setupTestSecretMaps['User']['Messaging:OutboxDeliveryEnabled'] -eq 'false') 'Delivery enabled without explicit configuration.'
+Assert-Setup (!$global:setupTestSecretMaps['User'].ContainsKey('Messaging:OutboxDeliveryEnabled')) 'Retired delivery flag synchronized.'
 Assert-Setup ($global:setupTestSecretMaps['User']['Cors:AllowedOrigins'] -eq $localSettings['SMARTPARK_USER_CORS_ORIGINS']) 'CORS origins were not mapped.'
 $writes = $global:setupTestSecretWrites
 Invoke-Fixture $local
@@ -269,7 +269,7 @@ Write-Output 'PASS: full setup fresh/existing signer bootstrap, default LLM, sch
 & {
     $runner = Join-Path $assistantFixture 'scripts/run-app-service.ps1'
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/run-app-service.ps1') -Destination $runner
-    Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/discovery-docker.ps1') -Destination (Join-Path $assistantFixture 'scripts/discovery-docker.ps1')
+    Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/operations-tls.ps1') -Destination (Join-Path $assistantFixture 'scripts/operations-tls.ps1')
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/reservation-key-mounts.ps1') -Destination (Join-Path $assistantFixture 'scripts/reservation-key-mounts.ps1')
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'compose.app.yml') -Destination $assistantFixture
     $global:setupTestAssistantSteps = @()

@@ -26,6 +26,11 @@ function Test-AssistantDefaults {
     . (Join-Path $PSScriptRoot 'assistant-defaults.ps1')
     $fixture = @{}
     Set-AssistantDefaults $fixture
+    foreach ($owner in @('Operations','Search')) {
+        if (![string]::IsNullOrEmpty($fixture["Assistant__Reads__${owner}__Origin"])) {
+            throw "Retired or guessed Operations origin default: $owner"
+        }
+    }
     foreach ($name in @('SMARTPARK_ASSISTANT_DOCKER_ENABLED','Assistant__Guest__ReleaseEnabled','Assistant__Chat__ReleaseEnabled',
         'Assistant__Reads__User__Enabled','Assistant__Reads__Operations__Enabled','Assistant__Reads__Search__Enabled')) {
         if ($fixture[$name] -cne 'true') { throw "Missing enabled default: $name" }
@@ -99,7 +104,7 @@ function Test-AssistantReadiness {
     $scratch = Join-Path $testWorkspace 'assistant-check'
     New-Item -ItemType Directory -Path (Join-Path $scratch 'scripts') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'setup.ps1') -Destination $scratch
-    foreach ($name in @('load-env.ps1','jwt-environment.ps1','check-assistant-setup.ps1','assistant-knowledge-path.ps1','assistant-defaults.ps1','assistant-env.ps1')) {
+    foreach ($name in @('load-env.ps1','jwt-environment.ps1','check-assistant-setup.ps1','assistant-knowledge-path.ps1','assistant-defaults.ps1','assistant-env.ps1','operations-tls.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $scratch 'scripts')
     }
     function dotnet { throw 'Unexpected dotnet call from read-only check.' }
@@ -137,6 +142,24 @@ function Test-AssistantReadiness {
     $dockerRows = @(& (Join-Path $scratch 'setup.ps1') -AssistantCheck -AssistantEnvPath $dockerFixture)
     if (!($dockerRows | Where-Object { $_.Check -eq 'Assistant__Reads__Search__Origin' -and $_.Status -eq 'INVALID' -and $_.Detail -like 'Docker Assistant*' })) {
         throw 'Docker Assistant loopback origin not rejected.'
+    }
+    foreach ($owner in @('Operations','Search')) {
+        foreach ($case in @('missing','retired','disabled','configured')) {
+            $readFixture = Join-Path $scratch "$owner-$case.env"
+            $flag = if ($case -eq 'disabled') { 'false' } else { 'true' }
+            $origin = switch ($case) {
+                'retired' { 'https://operation-service:8443/' }
+                'configured' { 'https://operations.example.test' }
+                default { '' }
+            }
+            @("Assistant__Reads__${owner}__Enabled=$flag", "Assistant__Reads__${owner}__Origin=$origin") |
+                Set-Content -LiteralPath $readFixture -Encoding UTF8
+            $readRows = @(& (Join-Path $scratch 'setup.ps1') -AssistantCheck -AssistantEnvPath $readFixture)
+            $expected = switch ($case) { 'disabled' { 'DISABLED' }; 'configured' { 'CONFIGURED' }; default { 'INVALID' } }
+            if (!($readRows | Where-Object { $_.Check -eq "Assistant__Reads__${owner}__Origin" -and $_.Status -eq $expected })) {
+                throw "Unexpected readiness for $owner/$case."
+            }
+        }
     }
     $dockerOnlyFixture = Join-Path $scratch 'docker-only.env'
     ($before -replace '(?m)^ConnectionStrings__IoT=.*\r?\n', '') | Set-Content -LiteralPath $dockerOnlyFixture -Encoding UTF8
@@ -811,8 +834,8 @@ function Test-AssistantDockerSetup {
         foreach ($directory in @('FE','keys','knowledge','scripts/database/migrations','scripts/database/microservices')) {
             New-Item -ItemType Directory -Path (Join-Path $scratch $directory) -Force | Out-Null
         }
-        foreach ($file in @('.env.example','compose.assistant.yml','compose.schema-integration.yml','scripts/setup-assistant-docker.ps1','scripts/assistant-knowledge-path.ps1','scripts/assistant-defaults.ps1','scripts/assistant-env.ps1',
-            'scripts/apply-workflow-migrations.ps1','scripts/load-env.ps1','scripts/jwt-environment.ps1','scripts/discovery-docker.ps1',
+        foreach ($file in @('.env.example','compose.assistant.yml','compose.schema-integration.yml','scripts/setup-assistant-docker.ps1','scripts/assistant-knowledge-path.ps1','scripts/assistant-defaults.ps1','scripts/assistant-env.ps1','scripts/operations-tls.ps1',
+            'scripts/apply-workflow-migrations.ps1','scripts/load-env.ps1','scripts/jwt-environment.ps1',
             'scripts/database/microservices/06-iot-recognition-service-db.sql',
             'scripts/database/migrations/20261103_iot_assistant_management.sql','scripts/database/migrations/20261105_iot_assistant_s02.sql',
             'scripts/database/migrations/20261105_iot_assistant_s05.sql','scripts/database/migrations/20261110_iot_assistant_current_chat.sql',
