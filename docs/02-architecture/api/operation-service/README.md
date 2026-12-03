@@ -25,5 +25,7 @@ Mọi API Contract thuộc Operation Service phải tuân thủ nghiêm ngặt q
 | STT | Mã Jira | Tên Contract / Tính năng | API Version | Document Revision | Loại giao tiếp | Trạng thái | Đường dẫn tài liệu |
 | :---: | :---: | :--- | :---: | :---: | :--- | :---: | :--- |
 | **01** | `SPARK-233` / `SPARK-230` | **Owner Configures Parking Lot Policies** (Catalogue, Draft, Publish & Revisions) | `v1` | `v1.0` | Client-to-Backend HTTP REST | `Approved` | [01-owner-parking-lot-policies.contract.md](01-owner-parking-lot-policies.contract.md) |
+| **02** | `SPARK-334` / `SPARK-350` | **Operator Incidents, Violations, Slot Overrides & Conflict Recovery** | `v1` | `v1.0` | Client-to-Backend HTTP REST | `Approved` | [02-operator-incidents-and-conflicts.contract.md](02-operator-incidents-and-conflicts.contract.md) |
+| **03** | `SPARK-336` / `SPARK-356` | **Driver Reservation Cancellation & Refund Tracking** (Eligibility, `REQUEST` Saga & Refund Status) | `v1` | `v1.0` | Client-to-Backend HTTP REST + MassTransit Saga | `Draft` | [03-reservation-cancellation-and-refund.contract.md](03-reservation-cancellation-and-refund.contract.md) |
 
 > **Quy ước:** `API Version` áp dụng cho HTTP route công khai (`/api/v1/lots/{siteId}/policies/...`); `Document Revision` là phiên bản tài liệu contract (bắt đầu từ `v1.0`).

@@ -12,6 +12,10 @@ import {
   type WalkInParkingSession,
   paymentApi,
 } from "../../../lib/operatorApi"
+import {
+  invalidateOperatorParkingSessions,
+  subscribeOperatorParkingSessions,
+} from "../../../lib/operatorRealtimeResources"
 import { PlateScanPanel } from "./PlateScanPanel"
 import type { Booking } from "../../../lib/types"
 
@@ -43,8 +47,6 @@ export function CheckInOut({
   const [quickError, setQuickError] = useState("")
   const [latestScanImage, setLatestScanImage] = useState("")
   const [latestImageIsUpload, setLatestImageIsUpload] = useState(false)
-
-  const [historyRefresh, setHistoryRefresh] = useState(0)
 
   // Confirmation modal state for check-in / check-out
   const [confirmingAction, setConfirmingAction] = useState<{
@@ -94,28 +96,42 @@ export function CheckInOut({
   useEffect(() => {
     if (!lot) {
       setSessions([])
+      setSessionsLoading(false)
+      setSessionsError("")
       return
     }
     let active = true
-    setSessions(current => current.filter(session => session.siteId === lot.id))
+    const siteId = lot.id
+    setSessions(current => current.filter(session => session.siteId === siteId))
     setSessionsLoading(true)
     setSessionsError("")
-    reservationApi
-      .listParkingSessions(lot.id)
-      .then((items) => {
-        if (active) setSessions(items)
-      })
-      .catch((error) => {
-        if (active)
-          setSessionsError(error instanceof Error ? error.message : "Could not load parking history.")
-      })
-      .finally(() => {
-        if (active) setSessionsLoading(false)
-      })
+    const unsubscribe = subscribeOperatorParkingSessions(siteId, (snapshot) => {
+      if (!active) return
+      if (snapshot.data) {
+        setSessions(snapshot.data)
+      }
+      if (snapshot.lastOutcome === "error") {
+        setSessionsError(
+          snapshot.lastError instanceof Error
+            ? snapshot.lastError.message
+            : "Could not load parking history.",
+        )
+        setSessionsLoading(false)
+        return
+      }
+      if (snapshot.lastOutcome === "synced") {
+        setSessionsError("")
+        setSessionsLoading(false)
+        return
+      }
+      setSessionsLoading(snapshot.inFlight && !snapshot.data)
+    })
+    invalidateOperatorParkingSessions(siteId, "initial")
     return () => {
       active = false
+      unsubscribe()
     }
-  }, [lot?.id, historyRefresh, realtimeRevision])
+  }, [lot?.id])
 
   useEffect(() => {
     if (!lot || sessions.length === 0) return
@@ -297,7 +313,7 @@ export function CheckInOut({
           ? await reservationApi.checkOut(lot.id, booking.id, booking.licensePlate, imageData)
           : booking
 
-      setHistoryRefresh((current) => current + 1)
+      if (!onDataChanged) invalidateOperatorParkingSessions(lot.id, "mutation")
       setActionFeedback({
         type: "success",
         message: `${action === "check-in" ? "Check-in" : "Check-out"} completed for ${updatedBooking.licensePlate} (${slotLabel(updatedBooking)}).`,
@@ -475,14 +491,14 @@ export function CheckInOut({
           imageData,
         })
         if (settlement === "PENDING") {
-          if (payment === "CASH") setHistoryRefresh((current) => current + 1)
+          if (payment === "CASH") invalidateOperatorParkingSessions(lot.id, "mutation")
           return
         }
         session = settlement === "FREE"
           ? await reservationApi.walkInCheckOut(lot.id, result.session.id, result.plate, imageData)
           : result.session
       }
-      setHistoryRefresh((current) => current + 1)
+      if (!onDataChanged) invalidateOperatorParkingSessions(lot.id, "mutation")
       setActionFeedback({
         type: "success",
         message: action === "check-in"
@@ -840,7 +856,9 @@ export function CheckInOut({
         loading={sessionsLoading}
         quietLoading
         error={sessionsError}
-        onRetry={() => setHistoryRefresh(current => current + 1)}
+        onRetry={() => {
+          if (lot) invalidateOperatorParkingSessions(lot.id, "mutation")
+        }}
         showVehicleFilter
       />
       {/* MODAL 2: Action Confirmation Dialog */}

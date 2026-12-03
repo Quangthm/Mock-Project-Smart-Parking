@@ -161,7 +161,7 @@ public sealed class CqrsAndSecurityVerificationTests
     private sealed class StubMaintenanceWindowStore : IMaintenanceWindowStore
     {
         public Task CancelAsync(OwnerScope owner, Guid siteId, Guid windowId, CancellationToken ct) => Task.CompletedTask;
-        public Task<MaintenanceWindow> CreateAsync(OwnerScope owner, Guid siteId, DateTime start, DateTime end, string reason, CancellationToken ct) => throw new NotImplementedException();
+        public Task<MaintenanceWindow> CreateAsync(OwnerScope owner, Guid siteId, DateTime start, DateTime end, string reason, CancellationToken ct, Guid? unitId = null, Guid? slotId = null) => throw new NotImplementedException();
         public Task<MaintenanceWindow?> GetByIdAsync(OwnerScope owner, Guid siteId, Guid windowId, CancellationToken ct) => Task.FromResult<MaintenanceWindow?>(null);
         public Task<MaintenanceWindow> ExtendAsync(OwnerScope owner, Guid siteId, Guid windowId, DateTime newEnd, CancellationToken ct) => throw new NotImplementedException();
         public Task<IReadOnlyList<MaintenanceWindow>> ListAsync(OwnerScope owner, Guid siteId, CancellationToken ct)
@@ -193,7 +193,7 @@ public sealed class CqrsAndSecurityVerificationTests
             return Task.FromResult(new ParkingStructure(site, [], [], [], null, false, null, null, [], [], [], null));
         }
 
-        public Task<IParkingStructureEdit> BeginEditAsync(OwnerScope owner, Guid siteId, CommitmentSnapshot snapshot, Guid? operationId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<IParkingStructureEdit> BeginEditAsync(OwnerScope owner, Guid siteId, Guid? operationId, CancellationToken ct) => throw new NotImplementedException();
         public Task<SiteProfile> CreateAsync(OwnerScope owner, SiteProfile site, CancellationToken ct) => throw new NotImplementedException();
         public Task<IReadOnlyList<SiteProfile>> ListAsync(OwnerScope owner, CancellationToken ct) => throw new NotImplementedException();
     }

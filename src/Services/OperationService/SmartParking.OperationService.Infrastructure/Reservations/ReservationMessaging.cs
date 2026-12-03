@@ -29,6 +29,13 @@ public static class ReservationMessaging
             .Validate(o => o.OverallTimeoutSeconds is >= 1 and <= 90, "Admission timeout must be 1 through 90 seconds.")
             .ValidateOnStart();
         services.AddReservationScheduler(configuration);
+        services.AddScoped<CancellationMessages>();
+        services.AddScoped<ICancellationMessages>(provider => provider.GetRequiredService<CancellationMessages>());
+        services.AddScoped<ICancellationSagaStarter>(provider => provider.GetRequiredService<CancellationMessages>());
+        var layoutRelayEnabled = configuration.GetValue<bool>("Messaging:LayoutRelayEnabled");
+        var layoutRelayQueueName = configuration["Messaging:LayoutRelayQueueName"];
+        if (string.IsNullOrWhiteSpace(layoutRelayQueueName))
+            layoutRelayQueueName = FacilityLayoutInvalidationTopology.QueueName;
         services.AddScoped<AdmissionMessages>();
         services.AddScoped<IAdmissionMessages>(provider => provider.GetRequiredService<AdmissionMessages>());
         services.AddScoped<IQuoteAdmissionStarter>(provider => provider.GetRequiredService<AdmissionMessages>());
@@ -42,6 +49,16 @@ public static class ReservationMessaging
         services.AddMassTransit(registration =>
         {
             registration.AddConsumer<AccountAccessDecisionConsumer>();
+            registration.AddConsumer<CancellationFinalizationConsumer>();
+            registration.AddSagaStateMachine<ReservationCancellationMachine, Persistence.Entities.ReservationCancellationState>()
+                .EntityFrameworkRepository(repository =>
+                {
+                    repository.ConcurrencyMode = ConcurrencyMode.Pessimistic;
+                    repository.ExistingDbContext<ReservationDbContext>();
+                    repository.UsePostgres();
+                });
+            if (layoutRelayEnabled)
+                registration.AddConsumer<LayoutInvalidatedConsumer>();
             registration.AddConsumer<QuoteEvaluationConsumer>();
             registration.AddConsumer<PlateDecisionConsumer>();
             registration.AddConsumer<SlotDecisionConsumer>();
@@ -76,6 +93,16 @@ public static class ReservationMessaging
                         host.Password(brokerPassword);
                     });
                 bus.Message<PaymentSucceededV1>(message => message.SetEntityName("smartpark.payment.payment-succeeded.v1"));
+                bus.Message<FacilityLayoutInvalidatedMessage>(message => message.SetEntityName(FacilityLayoutInvalidationTopology.ExchangeName));
+                if (layoutRelayEnabled)
+                {
+                    bus.ReceiveEndpoint(layoutRelayQueueName, endpoint =>
+                    {
+                        endpoint.UseMessageRetry(retry => retry.Intervals(
+                            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
+                        endpoint.ConfigureConsumer<LayoutInvalidatedConsumer>(context);
+                    });
+                }
                 bus.ReceiveEndpoint("smartpark-operation-payment-succeeded-v1", endpoint =>
                 {
                     endpoint.UseMessageRetry(retry => retry.Intervals(
@@ -172,6 +199,19 @@ public static class ReservationMessaging
                     endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromMilliseconds(250)));
                     endpoint.UseEntityFrameworkOutbox<ReservationDbContext>(context);
                     endpoint.ConfigureSaga<Persistence.Entities.ReservationAdmissionState>(context);
+                });
+                bus.ReceiveEndpoint(CancellationMessages.FinalizationQueue, endpoint =>
+                {
+                    endpoint.ConfigureConsumeTopology = false;
+                    endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(1)));
+                    endpoint.ConfigureConsumer<CancellationFinalizationConsumer>(context);
+                });
+                bus.ReceiveEndpoint(CancellationMessages.SagaQueue, endpoint =>
+                {
+                    endpoint.ConfigureConsumeTopology = false;
+                    endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromMilliseconds(250)));
+                    endpoint.UseEntityFrameworkOutbox<ReservationDbContext>(context);
+                    endpoint.ConfigureSaga<Persistence.Entities.ReservationCancellationState>(context);
                 });
                 bus.ReceiveEndpoint(AccountAccessEndpoints.Decisions, endpoint =>
                 {

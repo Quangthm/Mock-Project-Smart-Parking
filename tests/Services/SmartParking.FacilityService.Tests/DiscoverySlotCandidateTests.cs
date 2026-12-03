@@ -48,8 +48,10 @@ public sealed class DiscoverySlotCandidateTests
                 VALUES ('{f.TenantId}','{f.SiteId}',tstzrange('{end:O}','{end.AddHours(1):O}','[)'),'test','{Guid.NewGuid()}','acknowledged');
             """);
         var site = Assert.Single((await new DiscoverySlotCandidateReader(f.DataSource).ReadAsync(query, default)).Items);
-        Assert.True(site.Complete);
-        Assert.Equal("ELIGIBLE", Assert.Single(site.Slots).Outcome);
+        Assert.True(site.RegisteredMembershipComplete);
+        var candidate = Assert.Single(site.Slots);
+        Assert.True(candidate.Eligible);
+        Assert.False(candidate.FixedBackup);
         await using var db = new ParkingDbContext(new DbContextOptionsBuilder<ParkingDbContext>().UseNpgsql(f.DataSource).Options);
         var selected = await new ReservationSlotReader(db).CheckSlotEligibilityAsync(f.SlotId, At, end, default);
         Assert.Equal("ELIGIBLE", selected?.Outcome);
@@ -92,16 +94,16 @@ public sealed class DiscoverySlotCandidateTests
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
         var batch = await reader.ReadAsync(query with { Sites = [new(empty, version), query.Sites[0]] }, default);
         Assert.Equal(2, batch.Items.Count);
-        Assert.True(batch.Items[0].Complete);
+        Assert.True(batch.Items[0].RegisteredMembershipComplete);
         Assert.Empty(batch.Items[0].Slots);
         var site = batch.Items[1];
         Assert.Equal((f.SiteId, f.TenantId, query.Sites[0].ConfigurationVersion, true),
-            (site.SiteId, site.TenantId, site.ConfigurationVersion, site.Complete));
+            (site.SiteId, site.TenantId, site.ConfigurationVersion, site.RegisteredMembershipComplete));
         Assert.Equal(2, site.Slots.Count);
         var occupied = Assert.Single(site.Slots, s => s.SlotId == f.SlotId);
-        Assert.Equal(("ELIGIBLE", "OCCUPIED"), (occupied.Outcome, occupied.PhysicalState));
-        Assert.True(occupied.SlotUpdatedAt <= batch.AsOf);
-        Assert.Equal("INELIGIBLE", Assert.Single(site.Slots, s => s.SlotId == backup).Outcome);
+        Assert.Equal((true, false), (occupied.Eligible, occupied.FixedBackup));
+        var backupSlot = Assert.Single(site.Slots, s => s.SlotId == backup);
+        Assert.Equal((true, true), (backupSlot.Eligible, backupSlot.FixedBackup));
     }
 
     [StructurePostgresFact]
@@ -119,18 +121,31 @@ public sealed class DiscoverySlotCandidateTests
                     tstzrange('{At:O}','{At.AddMinutes(10):O}','[)'),'test','{Guid.NewGuid()}');
             """);
         var instant = Assert.Single((await reader.ReadAsync(query, default)).Items);
-        Assert.False(instant.Complete);
-        Assert.Equal("DEPENDENCY_UNAVAILABLE", Assert.Single(instant.Slots, s => s.SlotId == f.SlotId).Outcome);
-        Assert.Equal("ELIGIBLE", Assert.Single(instant.Slots, s => s.SlotId == other).Outcome);
+        Assert.True(instant.RegisteredMembershipComplete);
+        var affectedInstant = Assert.Single(instant.Slots, s => s.SlotId == f.SlotId);
+        Assert.Null(affectedInstant.Eligible);
+        Assert.False(affectedInstant.FixedBackup);
+        var unaffectedInstant = Assert.Single(instant.Slots, s => s.SlotId == other);
+        Assert.Equal((true, false), (unaffectedInstant.Eligible, unaffectedInstant.FixedBackup));
+
         var endingAtStart = query with { StartAt = At.AddMinutes(-30), EndAt = At };
-        Assert.True(Assert.Single((await reader.ReadAsync(endingAtStart, default)).Items).Complete);
-        Assert.True(Assert.Single((await reader.ReadAsync(query with { At = At.AddMinutes(10) }, default)).Items).Complete);
+        var beforeMaint = Assert.Single((await reader.ReadAsync(endingAtStart, default)).Items);
+        Assert.True(beforeMaint.RegisteredMembershipComplete);
+        Assert.All(beforeMaint.Slots, s => Assert.Equal((true, false), (s.Eligible, s.FixedBackup)));
+
+        var atEnd = Assert.Single((await reader.ReadAsync(query with { At = At.AddMinutes(10) }, default)).Items);
+        Assert.True(atEnd.RegisteredMembershipComplete);
+        Assert.All(atEnd.Slots, s => Assert.Equal((true, false), (s.Eligible, s.FixedBackup)));
+
         var overlap = query with { StartAt = At.AddMinutes(-5), EndAt = At.AddMinutes(1) };
-        Assert.False(Assert.Single((await reader.ReadAsync(overlap, default)).Items).Complete);
+        var pendingOverlap = Assert.Single((await reader.ReadAsync(overlap, default)).Items);
+        Assert.True(pendingOverlap.RegisteredMembershipComplete);
+        Assert.Null(Assert.Single(pendingOverlap.Slots, s => s.SlotId == f.SlotId).Eligible);
+
         await f.ExecuteAsync($"UPDATE structure_maintenance_windows SET slot_id=NULL, unit_id=NULL,enforcement_state='acknowledged' WHERE site_id='{f.SiteId}'");
         var closed = Assert.Single((await reader.ReadAsync(overlap, default)).Items);
-        Assert.True(closed.Complete);
-        Assert.All(closed.Slots, s => Assert.Equal("INELIGIBLE", s.Outcome));
+        Assert.True(closed.RegisteredMembershipComplete);
+        Assert.All(closed.Slots, s => Assert.Equal((false, false), (s.Eligible, s.FixedBackup)));
     }
 
     [StructurePostgresFact]
@@ -139,20 +154,23 @@ public sealed class DiscoverySlotCandidateTests
         await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
         var query = await Publish(f);
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
-        async Task Check(bool complete, string outcome)
+        async Task Check(bool complete, bool? eligible, bool? fixedBackup)
         {
             var site = Assert.Single((await reader.ReadAsync(query, default)).Items);
-            Assert.Equal(complete, site.Complete);
-            Assert.Equal(outcome, Assert.Single(site.Slots).Outcome);
+            Assert.Equal(complete, site.RegisteredMembershipComplete);
+            var slot = Assert.Single(site.Slots);
+            Assert.Equal((eligible, fixedBackup), (slot.Eligible, slot.FixedBackup));
         }
         await f.ExecuteAsync($"UPDATE parking_slots SET physical_state='UNKNOWN' WHERE id='{f.SlotId}'");
-        await Check(false, "DEPENDENCY_UNAVAILABLE");
+        await Check(true, null, false);
         await f.ExecuteAsync($"UPDATE parking_slots SET physical_state='AVAILABLE', supported_vehicle_type=NULL WHERE id='{f.SlotId}'");
-        await Check(false, "DEPENDENCY_UNAVAILABLE");
+        var missingCategory = Assert.Single((await reader.ReadAsync(query, default)).Items);
+        Assert.False(missingCategory.RegisteredMembershipComplete);
+        Assert.Empty(missingCategory.Slots);
         await f.ExecuteAsync($"UPDATE parking_slots SET supported_vehicle_type='CAR' WHERE id='{f.SlotId}'; UPDATE spatial_units SET deleted_at=now() WHERE id='{f.UnitId}'");
-        await Check(true, "INELIGIBLE");
+        await Check(true, false, false);
         await f.ExecuteAsync($"UPDATE spatial_units SET deleted_at=NULL,parent_id=id WHERE id='{f.UnitId}'");
-        await Check(false, "DEPENDENCY_UNAVAILABLE");
+        await Check(true, null, null);
     }
 
     [StructurePostgresFact]
@@ -194,8 +212,6 @@ public sealed class DiscoverySlotCandidateTests
             builder.Host.ConfigureContainer<IServiceCollection>((_, services) =>
             {
                 services.AddSingleton(f.DataSource);
-                var worker = services.Single(s => s.ImplementationType == typeof(StructureSynchronizationWorker));
-                services.Remove(worker);
             });
         });
         await host.StartAsync();
@@ -229,7 +245,7 @@ public sealed class DiscoverySlotCandidateTests
         Assert.True(json.RootElement.GetProperty("success").GetBoolean());
         Assert.Equal(f.SlotId, json.RootElement.GetProperty("data").GetProperty("items")[0]
             .GetProperty("slots")[0].GetProperty("slotId").GetGuid());
-        using var invalid = await http.PostAsJsonAsync(route, query with { VehicleType = "MOTORCYCLE" });
+        using var invalid = await http.PostAsJsonAsync(route, query with { VehicleType = "TRUCK" });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var changed = await http.PostAsJsonAsync(route, query with { Sites = [new(f.SiteId, Guid.NewGuid())] });
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);

@@ -6,9 +6,11 @@ public sealed class ReadDiscoverySlotCandidatesValidator : AbstractValidator<Rea
 {
     public ReadDiscoverySlotCandidatesValidator()
     {
-        RuleFor(q => q.VehicleType).Equal("CAR");
+        RuleFor(q => q.VehicleType)
+            .Must(type => type is "CAR" or "MOTORCYCLE")
+            .WithMessage("VehicleType must be 'CAR' or 'MOTORCYCLE'.");
         RuleFor(q => q.Purpose).Must(p => p is null or "SIMULATED_SCAN");
-        RuleFor(q => q).Must(q => q.Sites is [var site] && site is not null &&
+        RuleFor(q => q).Must(q => q.VehicleType == "CAR" && q.Sites is [var site] && site is not null &&
             site.SiteId != Guid.Empty && site.ConfigurationVersion == Guid.Empty &&
             q.At == default && q.StartAt is null && q.EndAt is null)
             .When(q => q.Purpose == "SIMULATED_SCAN");
