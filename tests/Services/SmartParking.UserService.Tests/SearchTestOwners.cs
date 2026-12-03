@@ -18,7 +18,6 @@ namespace SmartParking.UserService.Tests;
 
 internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : HttpMessageHandler
 {
-    public Guid? OccupiedSlot { get; set; }
     public Guid ProtectionTenant { get; } = Guid.NewGuid();
     public Guid[] ProtectionSlots { get; } = Enumerable.Range(0, 57).Select(_ => Guid.NewGuid()).ToArray();
     public Guid Version = ParkingSearchHttpTests.FirstVersion;
@@ -53,10 +52,13 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             {
                 siteId = mode == "scope" ? Guid.NewGuid() : s.GetProperty("siteId").GetGuid(),
                 tenantId = mode == "tenant" ? Guid.Empty : ProtectionTenant, configurationVersion = ParkingSearchHttpTests.FirstVersion,
-                complete = mode is not (null or "partial" or "coverage") &&
+                registeredMembershipComplete = mode is not (null or "partial" or "coverage") &&
                     (day.ValueKind == JsonValueKind.Null || day.GetDateTimeOffset() < clock.Now.AddDays(1)),
-                slots = slots.Select(id => new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
-                    physicalState = mode == "contradiction" ? "UNKNOWN" : id == OccupiedSlot ? "OCCUPIED" : "AVAILABLE", outcome = "ELIGIBLE", slotUpdatedAt = clock.Now })
+                slots = slots.Select((id, index) => mode == "missingEligibility"
+                    ? (object)new { slotId = id, fixedBackup = false }
+                    : new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
+                        eligible = mode == "structuralFlags" && index == 1 ? (bool?)null : true,
+                        fixedBackup = mode == "structuralFlags" ? index == 0 ? (bool?)true : null : false })
             });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data = new
                 { items, at = query.GetProperty("at"), startAt = day, endAt = query.GetProperty("endAt"),

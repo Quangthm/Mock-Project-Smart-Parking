@@ -67,6 +67,31 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StructuralFlagsReachCapacityReaderWithoutInferringTheOtherTimeWindow(bool interval)
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "structuralFlags");
+        var stay = interval ? "&startAt=2031-01-01T01:00:00Z&endAt=2031-01-01T02:00:00Z" : "";
+        await host.Data(Path + stay);
+
+        var scope = Assert.Single(host.CapacitySource!.LastScopes);
+        Assert.Equal(!interval, scope.PointStockComplete);
+        Assert.Equal(interval, scope.StayStockComplete);
+        Assert.Collection(scope.Resources, backup =>
+        {
+            Assert.True(backup.FixedBackup);
+            Assert.Equal(interval ? (bool?)null : true, backup.EligibleAtPoint);
+            Assert.Equal(interval ? true : (bool?)null, backup.EligibleThroughoutRequestedStay);
+        }, unknown =>
+        {
+            Assert.Null(unknown.FixedBackup);
+            Assert.Null(unknown.EligibleAtPoint);
+            Assert.Null(unknown.EligibleThroughoutRequestedStay);
+        });
+    }
+
+    [Theory]
     [InlineData("exact", false)]
     [InlineData("exact", true)]
     [InlineData("lowerBound", false)]
@@ -169,7 +194,7 @@ public sealed class ParkingSearchHttpTests(ITestOutputHelper output)
     [InlineData("duplicate")]
     [InlineData("tenant")]
     [InlineData("oversized")]
-    [InlineData("contradiction")]
+    [InlineData("missingEligibility")]
     [InlineData("outage")]
     public async Task InvalidOrUnavailableCapacityCannotBecomeEmpty(string mode)
     {
