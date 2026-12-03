@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { CheckInOut } from "@/roles/operator/check-in-out/CheckInOut"
 import { AuthApiError } from "@/lib/authApi"
+import type { Booking } from "@/lib/types"
 import {
   paymentApi,
   reservationApi,
@@ -23,7 +24,13 @@ vi.mock("@/components/icon/UntitledIcon", () => ({
 }))
 
 vi.mock("@/roles/operator/check-in-out/PlateScanPanel", () => ({
-  PlateScanPanel: () => null,
+  PlateScanPanel: ({ onImageCaptured }: {
+    onImageCaptured: (imageData: string) => void
+  }) => (
+    <button type="button" onClick={() => onImageCaptured("captured-test-image")}>
+      Capture test image
+    </button>
+  ),
 }))
 
 vi.mock("@/lib/uiToast", () => ({
@@ -79,6 +86,21 @@ const completedHistoryEntry: ParkingSessionHistoryEntry = {
   status: "COMPLETED",
   version: 2,
   createdAt: walkInSession.entryTime,
+}
+
+const confirmedBooking: Booking = {
+  id: "reservation-1",
+  driverId: "driver-1",
+  lotId: site.id,
+  lotName: site.name,
+  slotId: "slot-1",
+  slotNumber: "A-01",
+  licensePlate: "27F-333.33",
+  startTime: "2026-12-02T03:00:00Z",
+  endTime: "2026-12-02T05:00:00Z",
+  status: "confirmed",
+  amount: 0,
+  createdAt: "2026-12-01T03:00:00Z",
 }
 
 describe("CheckInOut walk-in cash checkout", () => {
@@ -137,5 +159,40 @@ describe("CheckInOut walk-in cash checkout", () => {
       expect(screen.queryByText(`Walk-in session #${walkInSession.id}`)).toBeNull()
     })
     expect(paymentApi.cash).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["omits the image when the operator opts out", true, undefined],
+    ["preserves the image when the operator leaves the option off", false, "captured-test-image"],
+  ])("%s", async (_description, omitImage, expectedImage) => {
+    const user = userEvent.setup()
+    vi.spyOn(reservationApi, "listParkingSessions").mockResolvedValue([])
+    vi.spyOn(reservationApi, "lookup").mockResolvedValue(confirmedBooking)
+    const checkIn = vi.spyOn(reservationApi, "checkIn").mockResolvedValue({
+      ...confirmedBooking,
+      status: "checked-in",
+    })
+    render(<CheckInOut mode="check-in" lot={site} />)
+
+    await user.click(screen.getByRole("button", { name: "Capture test image" }))
+    const imageOption = screen.getByRole("checkbox", { name: "Do not attach a check-in image" })
+    if (omitImage) await user.click(imageOption)
+
+    fireEvent.change(screen.getByLabelText("Enter vehicle license plate manually"), {
+      target: { value: confirmedBooking.licensePlate },
+    })
+    await user.click(screen.getByRole("button", { name: /^Check-In$/i }))
+    await screen.findByText("Assigned Slot:")
+
+    await user.click(screen.getByRole("button", { name: "Confirm Check-In" }))
+    const confirmationButtons = await screen.findAllByRole("button", { name: "Confirm Check-In" })
+    await user.click(confirmationButtons[confirmationButtons.length - 1])
+
+    await waitFor(() => expect(checkIn).toHaveBeenCalledWith(
+      site.id,
+      confirmedBooking.id,
+      confirmedBooking.licensePlate,
+      expectedImage,
+    ))
   })
 })

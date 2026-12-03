@@ -139,6 +139,8 @@ export function CheckInOut({
   const [quickInput, setQuickInput] = useState(initialPlateQuery)
   const [quickResult, setQuickResult] = useState<QuickGateResult | null>(null)
   const [preferredWalkInSlotId, setPreferredWalkInSlotId] = useState("")
+  const [omitCheckInImage, setOmitCheckInImage] = useState(false)
+  const [quickResultNoImage, setQuickResultNoImage] = useState(false)
   const [quickError, setQuickError] = useState("")
   const [latestScanImage, setLatestScanImage] = useState("")
   const [latestImageIsUpload, setLatestImageIsUpload] = useState(false)
@@ -330,9 +332,11 @@ export function CheckInOut({
     autoCheckIn = false,
     imageData?: string,
     vehicleType?: string,
+    omitImage = false,
   ) {
     setQuickError("")
     dismissQuickResult()
+    setQuickResultNoImage(omitImage)
     setFeePreview(null)
     setPreparedCheckout(null)
     setPaymentMessage("")
@@ -845,18 +849,30 @@ export function CheckInOut({
                 setQuickInput(e.target.value)
                 if (!latestImageIsUpload) setLatestScanImage("")
               }}
-              onKeyDown={(e) => e.key === "Enter" && handleQuickSearch()}
+              onKeyDown={(e) => e.key === "Enter" && handleQuickSearch(undefined, false, undefined, undefined, omitCheckInImage)}
               placeholder="Enter license plate"
             />
           </div>
           <button
             type="button"
             className="btn-primary justify-center px-6 py-2.5 text-sm sm:shrink-0"
-            onClick={() => handleQuickSearch()}
+            onClick={() => handleQuickSearch(undefined, false, undefined, undefined, omitCheckInImage)}
           >
             <UntitledIcon name="search" size={16} /> {mode === "check-in" ? "Check-In" : "Check-Out"}
           </button>
         </div>
+        {mode === "check-in" && (
+          <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-[var(--muted)]">
+            <input
+              aria-label="Do not attach a check-in image"
+              checked={omitCheckInImage}
+              className="mt-0.5 accent-[var(--primary)]"
+              onChange={(event) => setOmitCheckInImage(event.target.checked)}
+              type="checkbox"
+            />
+            <span>Do not attach a check-in image</span>
+          </label>
+        )}
       </div>
 
       {quickError && (
@@ -988,7 +1004,10 @@ export function CheckInOut({
                   type="button"
                   className="btn-primary justify-center px-4 py-2 text-xs sm:shrink-0"
                   disabled={actionLoading || lookupLoading}
-                  onClick={() => setConfirmingAction({ ...quickResult, imageData: latestScanImage || undefined })}
+                  onClick={() => setConfirmingAction({
+                    ...quickResult,
+                    imageData: quickResultNoImage ? undefined : latestScanImage || undefined,
+                  })}
                 >
                   Confirm Check-In
                 </button>
