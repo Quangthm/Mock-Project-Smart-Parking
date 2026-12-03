@@ -161,8 +161,10 @@ public sealed partial class AccountWorkflowService
     private async Task<User> LoadActiveMfaUserAsync(Guid id, CancellationToken ct)
     {
         var user = await db.LockUserWithRolesAsync(id, ct);
-        if (user.DeletedOn is not null || user.Status != UserStatus.Active || AccountRolePolicy.CurrentRole(user) is null)
-            throw Error("AUTH_FAILED", "Account access is blocked.", 401);
+        if (user.DeletedOn is not null || user.Status != UserStatus.Active
+            || user.AdminLockedAt is not null || user.AdminDisabledAt is not null
+            || AccountRolePolicy.CurrentRole(user) is null)
+            throw SignInErrors.ForUser(user, clock.GetUtcNow());
         return user;
     }
 

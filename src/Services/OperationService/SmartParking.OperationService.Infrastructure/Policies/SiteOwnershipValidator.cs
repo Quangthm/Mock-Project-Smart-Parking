@@ -14,7 +14,7 @@ public sealed class SiteOwnershipValidator(
     public async Task<Guid> ValidateOwnershipAsync(Guid? actorId, Guid siteId, CancellationToken ct)
     {
         // 1. Resolve owner's authorized tenant scopes via UserService first (AuthN / Scope check)
-        var scope = await identityClient.GetOwnerScopeAsync("PARKING_MANAGE", ct);
+        var scope = await identityClient.GetOwnerScopeAsync(ct);
 
         // 2. Verify parking lot existence in structure_site_state, falling back to site_capacity_pools or operational_policies
         Guid? siteTenantId = await db.StructureSiteStates

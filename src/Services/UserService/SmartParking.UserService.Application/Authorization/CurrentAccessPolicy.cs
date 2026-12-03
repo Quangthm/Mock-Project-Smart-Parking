@@ -29,7 +29,9 @@ public static class CurrentAccessPolicy
         if (state.Account.Id != actor.AccountId || state.Account.UserId != actor.UserId
             || state.User.Id != state.Account.UserId || state.User.DeletedOn is not null
             || state.User.Status != UserStatus.Active || state.User.LockedUntil > now
-            || state.Account.DeletedOn is not null || state.Account.Status != "ACTIVE")
+            || state.User.AdminLockedAt is not null || state.User.AdminDisabledAt is not null
+            || state.Account.DeletedOn is not null || state.Account.Status != "ACTIVE"
+            || state.Account.AdminDisabledAt is not null)
             throw Forbidden();
 
         // Operational permissions and resource scope are checked separately by each use case.

@@ -34,6 +34,9 @@ export interface Site {
   status: string
   isActive: boolean
   totalPhysicalCapacity: number
+  lotType?: string | null
+  modelFileName?: string | null
+  maxFloors?: number | null
 }
 
 export type StructureVehicleType = "CAR" | "MOTORCYCLE" | "OVERSIZED"
@@ -85,6 +88,7 @@ export type ServiceStateName =
 
 export interface MaintenanceWindow {
   id: string
+  scope?: "SITE" | "UNIT" | "SLOT" | string | null
   start: string
   end: string
   /** `pending` until an external acknowledgement exists; never "in force" by default. */
@@ -258,7 +262,16 @@ async function call<T>(
 export const parkingApi = {
   list: () => call<Site[]>(""),
 
-  create: (body: { code: string; name: string; address: string; latitude?: number; longitude?: number }) =>
+  create: (body: {
+    code: string
+    name: string
+    address: string
+    latitude?: number
+    longitude?: number
+    lotType?: string | null
+    modelFileName?: string | null
+    maxFloors?: number | null
+  }) =>
     call<Site>("", "POST", body),
 
   structure: (id: string) => call<Structure>(`/${id}/structure`),
@@ -462,7 +475,6 @@ export interface Operator {
   email: string
   status: string
   siteIds: string[]
-  permissions: string[]
   deliveryId?: string
   deliveryStatus: string
 }
@@ -470,7 +482,6 @@ export interface Operator {
 export interface OperatorAssignment {
   siteId: string
   tenantId: string
-  permissions: string[]
 }
 
 export const operatorsApi = {
@@ -487,8 +498,7 @@ export const operatorsApi = {
       )
     ).data
     if (!Array.isArray(assignments) || assignments.some((assignment) =>
-      !assignment || typeof assignment.siteId !== "string" || typeof assignment.tenantId !== "string" ||
-      !Array.isArray(assignment.permissions))) {
+      !assignment || typeof assignment.siteId !== "string" || typeof assignment.tenantId !== "string")) {
       throw new Error("The assignment service returned an invalid site list. Please try again.")
     }
     return assignments
@@ -509,7 +519,6 @@ export const operatorsApi = {
     fullName: string
     email: string
     siteIds: string[]
-    permissions: string[]
   }) {
     const result = await request<Response<Operator>>(
       "",

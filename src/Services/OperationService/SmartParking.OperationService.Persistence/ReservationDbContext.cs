@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MassTransit;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Domain.Entities;
+using SmartParking.OperationService.Domain.PassPlans;
 using SmartParking.OperationService.Persistence.Entities;
 
 namespace SmartParking.OperationService.Persistence;
@@ -10,7 +11,6 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
 {
     public DbSet<ReservationRow> Reservations => Set<ReservationRow>();
     public DbSet<ParkingSessionRow> ParkingSessions => Set<ParkingSessionRow>();
-    public DbSet<SubscribedVehicleRow> SubscribedVehicles => Set<SubscribedVehicleRow>();
     public DbSet<SlotAllocationRow> SlotAllocations => Set<SlotAllocationRow>();
     public DbSet<SiteCapacityPoolRow> SiteCapacityPools => Set<SiteCapacityPoolRow>();
     public DbSet<StructureEditHoldRow> StructureEditHolds => Set<StructureEditHoldRow>();
@@ -21,6 +21,8 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
     public DbSet<OutboxEventRow> OutboxEvents => Set<OutboxEventRow>();
     public DbSet<ParkingPassPlanRow> ParkingPassPlans => Set<ParkingPassPlanRow>();
     public DbSet<ParkingPassPlanRevisionRow> ParkingPassPlanRevisions => Set<ParkingPassPlanRevisionRow>();
+    public DbSet<SubscribedVehicleRow> SubscribedVehicles => Set<SubscribedVehicleRow>();
+    public DbSet<PassSubscriptionRequest> PassSubscriptionRequests => Set<PassSubscriptionRequest>();
     public DbSet<SearchFacilityProjectionRow> SearchFacilityProjections => Set<SearchFacilityProjectionRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -80,6 +82,23 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
         modelBuilder.Entity<ParkingPassPlanRevisionRow>().HasIndex(x => new { x.PlanId, x.RevisionNumber }).IsUnique();
         modelBuilder.Entity<ParkingPassPlanRevisionRow>().HasIndex(x => new { x.PlanId, x.IdempotencyKey }).IsUnique()
             .HasFilter("idempotency_key IS NOT NULL");
+
+        Map<SubscribedVehicleRow>(modelBuilder, "subscribed_vehicles");
+        modelBuilder.Entity<SubscribedVehicleRow>().HasKey(x => x.SubscriptionId);
+        modelBuilder.Entity<SubscribedVehicleRow>().Property(x => x.LicensePlate).HasMaxLength(50).IsRequired();
+        modelBuilder.Entity<SubscribedVehicleRow>().Property(x => x.VehicleType).HasMaxLength(50).IsRequired();
+        modelBuilder.Entity<SubscribedVehicleRow>().HasIndex(x => x.TransactionId).IsUnique();
+        modelBuilder.Entity<SubscribedVehicleRow>().ToTable(table =>
+        {
+            table.HasCheckConstraint("ck_subscribed_vehicles_vehicle_type", "vehicle_type IN ('CAR', 'MOTORCYCLE', 'OVERSIZED')");
+            table.HasCheckConstraint("ck_subscribed_vehicles_period", "expire_at > active_at");
+        });
+
+        Map<PassSubscriptionRequest>(modelBuilder, "pass_subscription_requests");
+        modelBuilder.Entity<PassSubscriptionRequest>().HasIndex(x => new { x.AccountId, x.IdempotencyKey }).IsUnique();
+        modelBuilder.Entity<PassSubscriptionRequest>().HasIndex(x => new { x.State, x.NextActionAt });
+        modelBuilder.Entity<PassSubscriptionRequest>().Property(x => x.PlanSnapshotJson).HasColumnType("jsonb");
+        modelBuilder.Entity<PassSubscriptionRequest>().Property(x => x.FinancialSnapshotJson).HasColumnType("jsonb");
 
         Map<SearchFacilityProjectionRow>(modelBuilder, "search_facility_projections");
         modelBuilder.Entity<SearchFacilityProjectionRow>().HasKey(x => x.SiteId);

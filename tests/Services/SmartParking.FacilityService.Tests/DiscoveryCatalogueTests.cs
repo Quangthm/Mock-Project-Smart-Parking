@@ -163,8 +163,6 @@ public sealed class DiscoveryCatalogueTests
             {
                 services.RemoveAll<ICatalogueStore>(); services.AddSingleton<ICatalogueStore>(Store);
                 services.RemoveAll<IPublicationAuthority>(); services.AddSingleton<IPublicationAuthority>(Authority);
-                var worker=services.FirstOrDefault(s => s.ImplementationType==typeof(StructureSynchronizationWorker));
-                if (worker != null) services.Remove(worker);
             });
         }
     }

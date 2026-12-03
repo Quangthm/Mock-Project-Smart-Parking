@@ -115,13 +115,16 @@ public sealed class ApiExceptionMapper
         Add("OPERATOR_NOT_FOUND", "Pending Operator was not found in your authorized scope.", 404);
         Add("MFA_ALREADY_ENABLED", "MFA is already enabled.", 409);
         Add("MFA_INVALID", "Invalid authenticator code.", 400);
+        Add("MFA_INVALID", "Invalid or already used verification code.", 401);
         Add("DELIVERY_NOT_FOUND", "Delivery was not found.", 404);
         Add("APPLICATION_NOT_FOUND", "Owner application was not found.", 404);
         Add("APPLICATION_CLOSED", "Owner application is no longer pending.", 409);
         Add("SITE_ACCESS_DENIED", "Every assigned site must be active and owned by this Owner.", 403);
         Add("USER_NOT_FOUND", "User was not found.", 404);
+        Add("ACCOUNT_NOT_FOUND", "Account was not found.", 404);
         Add("ADMIN_ACCOUNT_PROTECTED", "Admin accounts cannot be changed through user management.", 409);
         Add("INVALID_STATUS_TRANSITION", "Verification or owner approval must complete before managing access.", 409);
+        Add("IDEMPOTENCY_CONFLICT", "Idempotency key was already used for different input.", 409);
         Add("PARKING_UNAVAILABLE", "Parking service is unavailable. Please retry.", 503);
         Add("BOT_VERIFICATION_REQUIRED", "Bot verification token is required.", 400);
         Add("BOT_VERIFICATION_FAILED", "Bot verification failed.", 400);

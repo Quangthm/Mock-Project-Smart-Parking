@@ -5,6 +5,7 @@ using SmartParking.OperationService.API.Controllers;
 using SmartParking.OperationService.API.Hubs;
 using SmartParking.OperationService.API.Middleware;
 using SmartParking.OperationService.API.Realtime;
+using SmartParking.OperationService.API.ResourceAvailability;
 using SmartParking.OperationService.Application.Common.Interfaces.Services;
 using SmartParking.OperationService.Infrastructure;
 using SmartParking.OperationService.Infrastructure.Authentication;
@@ -28,7 +29,9 @@ public static class OperationHost
         builder.AddParkingSearch();
         builder.AddOwnReservationReadDependencies();
         var admissionEnabled = builder.Configuration.GetValue<bool>("ReservationAdmission:Enabled");
-        var consumerAuthEnabled = admissionEnabled || !string.IsNullOrWhiteSpace(builder.Configuration["JwtValidation:JwksUri"]);
+        var sharedHubEnabled = builder.Configuration.GetValue<bool>("Realtime:SharedMultiSiteHubEnabled");
+        var allowLoopbackHttp = !admissionEnabled && builder.Environment.IsEnvironment("Testing");
+        var consumerAuthEnabled = admissionEnabled || ConsumerAuthenticationRegistration.IsConfigured(builder.Configuration, allowLoopbackHttp);
         builder.Services.AddAuthorization();
         builder.Services.AddPassPlanOwnerPolicy();
         builder.Services.AddScoped<ICurrentActor, HttpCurrentActor>();
@@ -36,7 +39,7 @@ public static class OperationHost
         {
             builder.Services.AddConsumerAuthentication(
                 builder.Configuration,
-                allowLoopbackHttp: !admissionEnabled && builder.Environment.IsEnvironment("Testing"));
+                allowLoopbackHttp: allowLoopbackHttp);
             builder.Services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
                 Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme, options =>
                 {
@@ -80,6 +83,9 @@ public static class OperationHost
                 });
         }
         builder.Services.AddPassPlanServiceAuthentication(builder.Configuration);
+        var availability = ResourceAvailabilityOptions.Load(builder.Configuration);
+        builder.Services.AddSingleton(availability);
+        builder.Services.AddFacilityDiscovery(availability);
         builder.Services.AddSingleton<IReservationProgressRelay, ReservationProgressRelay>();
         builder.Services.AddReservationMessaging(builder.Configuration);
         builder.Services.AddExceptionHandler<ReservationExceptionHandler>();
@@ -121,16 +127,33 @@ public static class OperationHost
             if (origins.Length > 0) policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
         }));
         var app = builder.Build();
+        app.Use(ResourceAvailabilityGuard.RecordEntry);
+        app.UseRouting();
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
         app.UseCors();
         ApiErrors.Use(app);
         app.Use(async (context, next) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            if (!consumerAuthEnabled && context.Request.Path.StartsWithSegments("/ws/parking-lots"))
+            {
+                await ApiErrors.WriteAsync(context, 503, "AUTHENTICATION_KEYS_UNAVAILABLE",
+                    "Realtime authentication is not configured.", ct: context.RequestAborted);
+                return;
+            }
+            if (!sharedHubEnabled && context.Request.Path.StartsWithSegments("/ws/parking-lots/layout"))
+            {
+                await ApiErrors.WriteAsync(context, 503, "REALTIME_SHARED_HUB_DISABLED",
+                    "Shared multi-site realtime hub is not enabled.", ct: context.RequestAborted);
+                return;
+            }
+            var passSubscriptionPost = HttpMethods.IsPost(context.Request.Method) &&
+                context.Request.Path.StartsWithSegments("/api/v1/pass-subscriptions");
             if (!admissionEnabled && (context.Request.Path.StartsWithSegments("/api/reservation-requests") ||
                 context.Request.Path.StartsWithSegments("/api/reservation-price-previews") ||
                 context.Request.Path.StartsWithSegments("/api/reservation-quotes") ||
-                context.Request.Path.StartsWithSegments("/api/me/reservations")))
+                context.Request.Path.StartsWithSegments("/api/me/reservations") ||
+                passSubscriptionPost))
             {
                 await ApiErrors.WriteAsync(context, 503, "RESERVATION_ADMISSION_DISABLED",
                     "Reservation admission is not enabled.", ct: context.RequestAborted);
@@ -138,15 +161,33 @@ public static class OperationHost
             }
             await next(context);
         });
+        app.UseMiddleware<ResourceAvailabilityGuard>();
         app.UseMiddleware<InternalServiceKeyMiddleware>();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
         app.MapParkingSearch();
+        ResourceAvailabilityEndpoint.Map(app);
         if (admissionEnabled)
             app.MapHub<ReservationProgressHub>("/hubs/reservation-progress", options =>
                 options.CloseOnAuthenticationExpiration = true);
-        app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/{siteId}/layout");
+        var singleSiteHub = app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/{siteId}/layout", options =>
+        {
+            options.CloseOnAuthenticationExpiration = true;
+        });
+        if (consumerAuthEnabled)
+        {
+            singleSiteHub.RequireAuthorization();
+        }
+        if (sharedHubEnabled)
+        {
+            var sharedHub = app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/layout", options =>
+            {
+                options.CloseOnAuthenticationExpiration = true;
+            });
+            if (consumerAuthEnabled)
+                sharedHub.RequireAuthorization();
+        }
         return app;
     }
 }

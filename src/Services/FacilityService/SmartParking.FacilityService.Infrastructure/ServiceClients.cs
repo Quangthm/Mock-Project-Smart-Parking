@@ -12,7 +12,7 @@ public sealed class OwnerIdentityClient(
     IHttpContextAccessor context,
     ILogger<OwnerIdentityClient>? logger = null) : IOwnerAuthorizer, IOwnerScopeReader
 {
-    public async Task<IdentityScope> ScopeAsync(CancellationToken ct, string permission = "PARKING_MANAGE")
+    public async Task<IdentityScope> ScopeAsync(CancellationToken ct)
     {
         var bearer = context.HttpContext?.Request.Headers.Authorization.ToString();
         if (string.IsNullOrWhiteSpace(bearer))
@@ -22,7 +22,7 @@ public sealed class OwnerIdentityClient(
         }
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "api/auth/owner-scope?permission=" + Uri.EscapeDataString(permission));
+            using var request = new HttpRequestMessage(HttpMethod.Get, "api/auth/owner-scope");
             request.Headers.TryAddWithoutValidation("Authorization", bearer);
             using var response = await client.SendAsync(request, ct);
             if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
@@ -54,94 +54,4 @@ public sealed class OwnerIdentityClient(
         var scope = await ScopeAsync(ct);
         return scope.UserId == owner.UserId && scope.TenantIds.Contains(owner.TenantId);
     }
-}
-
-
-public sealed class StructureCommitmentsClient(
-    HttpClient client,
-    ILogger<StructureCommitmentsClient>? logger = null) : IStructureCommitments
-{
-    public async Task<CommitmentSnapshot> ReadSnapshotAsync(Guid tenantId, Guid siteId, CancellationToken ct)
-    {
-        try
-        {
-            using var response = await client.PostAsJsonAsync($"internal/structure/{siteId}/snapshot", new { tenantId }, ct);
-            if (!response.IsSuccessStatusCode) throw Unavailable();
-            var snapshot = await response.Content.ReadFromJsonAsync<CommitmentSnapshot>(ct) ?? throw Unavailable();
-            if (snapshot.ProtectedSlots is null) throw Unavailable();
-            return snapshot;
-        }
-        catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !ct.IsCancellationRequested)
-        {
-            logger?.LogError(e, "Failed to read structure commitments snapshot for SiteId {SiteId}", siteId);
-            throw Unavailable();
-        }
-    }
-
-
-    public async Task<CommitmentSnapshot> AcquireAsync(
-        Guid tenantId, Guid siteId, Guid token, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var response = await client.PutAsJsonAsync(
-                $"internal/structure/{siteId}/{token}", new { tenantId }, cancellationToken);
-            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-                throw new StructureException("STRUCTURE_BUSY", "Another edit has a pending hold.");
-            if (!response.IsSuccessStatusCode) throw Unavailable();
-
-            var snapshot = await response.Content.ReadFromJsonAsync<CommitmentSnapshot>(cancellationToken);
-            return snapshot?.ProtectedSlots is not null ? snapshot : throw Unavailable();
-        }
-        catch (Exception error) when (IsTransportFailure(error, cancellationToken))
-        {
-            logger?.LogError(error, "Failed to acquire structure commitments for SiteId {SiteId} with Token {Token}", siteId, token);
-            throw Unavailable();
-        }
-    }
-
-    public async Task ReleaseAsync(
-        Guid tenantId, Guid siteId, Guid token, StructureOutcome? outcome,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var response = await client.PostAsJsonAsync(
-                $"internal/structure/{siteId}/{token}/release",
-                new { tenantId, outcome }, cancellationToken);
-            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-                throw new StructureException("STRUCTURE_BUSY", "Another edit has a pending hold.");
-            if (!response.IsSuccessStatusCode) throw Unavailable();
-        }
-        catch (Exception error) when (IsTransportFailure(error, cancellationToken))
-        {
-            logger?.LogError(error, "Failed to release structure commitments for SiteId {SiteId} with Token {Token}", siteId, token);
-            throw Unavailable();
-        }
-    }
-
-    public async Task ForceReleaseAsync(
-        Guid tenantId, Guid siteId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var response = await client.DeleteAsync(
-                $"internal/structure/{siteId}/holds?tenantId={tenantId}", cancellationToken);
-            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-                throw new StructureException("STRUCTURE_BUSY", "Another edit has a pending hold.");
-            if (!response.IsSuccessStatusCode) throw Unavailable();
-        }
-        catch (Exception error) when (IsTransportFailure(error, cancellationToken))
-        {
-            logger?.LogError(error, "Failed to force release structure commitments holds for SiteId {SiteId}", siteId);
-            throw Unavailable();
-        }
-    }
-
-    private static bool IsTransportFailure(Exception error, CancellationToken cancellationToken)
-        => error is HttpRequestException or JsonException ||
-           error is OperationCanceledException && !cancellationToken.IsCancellationRequested;
-
-    private static StructureException Unavailable()
-        => new("COMMITMENTS_UNAVAILABLE", "Reservation synchronization is pending; retry after recovery.");
 }

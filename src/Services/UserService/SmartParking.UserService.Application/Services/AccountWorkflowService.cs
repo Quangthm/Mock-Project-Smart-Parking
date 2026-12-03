@@ -32,11 +32,11 @@ public sealed partial class AccountWorkflowService(IIdentityWorkflowStore db, IP
         if(value.StartsWith("84") && value.Length==11) return "0"+value[2..];
         return value;
     }
-    public static async Task RequirePermissionAsync(IIdentityWorkflowStore db, Guid id, string permission, CancellationToken ct)
+    public static async Task RequireActiveAdminAsync(IIdentityWorkflowStore db, Guid id, CancellationToken ct)
     {
         // Shared locks remain held by a caller's transaction until the action commits.
-        var rows = await db.LockPermissionRowsAsync(id, permission, ct);
-        if(rows.Count==0) throw Error("FORBIDDEN","Current action permission is required.",403);
+        var rows = await db.LockActiveAdminAccountsAsync(id, ct);
+        if (rows.Count == 0) throw Error("FORBIDDEN", "Active Admin access is required.", 403);
     }
     public async Task<Guid> QueueAsync(Guid userId, Guid actorId, string kind, WorkflowMessage message, CancellationToken ct, Guid? challengeId=null)
     {
@@ -110,7 +110,9 @@ public sealed partial class AccountWorkflowService(IIdentityWorkflowStore db, IP
         if(user?.Status==UserStatus.Locked && user.LockedUntil is {} until && until<=clock.GetUtcNow())
         {user.Status=UserStatus.Active;user.LockedUntil=null;user.FailedLoginAttempts=0;}
         if(user is null) throw Error("AUTH_FAILED","Account is not eligible for sign in.",401);
-        if(user.Status!=UserStatus.Active || AccountRolePolicy.CurrentRole(user) is null) throw SignInErrors.ForStatus(user.Status);
+        if(user.AdminLockedAt is not null || user.AdminDisabledAt is not null
+           || user.Status!=UserStatus.Active || AccountRolePolicy.CurrentRole(user) is null)
+            throw SignInErrors.ForUser(user, clock.GetUtcNow());
         var role=AccountRolePolicy.CurrentRole(user);
         if(contact.Contains('@')?user.EmailVerifiedAt is null:user.PhoneVerifiedAt is null)
             throw Error("CONTACT_UNVERIFIED","Use a verified contact for OTP sign in.",401);
@@ -183,7 +185,9 @@ public sealed partial class AccountWorkflowService(IIdentityWorkflowStore db, IP
         Validate(body);await using var tx=await db.BeginTransactionAsync(ct);var c=await LoadAsync(body.ChallengeId,"LOGIN",ct);
         var user=await db.LockUserWithRolesAsync(c.UserId, ct);
         if(user.DeletedOn!=null)throw Error("AUTH_FAILED","Account access is blocked.",401);
-        if(user.Status!=UserStatus.Active || AccountRolePolicy.CurrentRole(user) is null)throw SignInErrors.ForStatus(user.Status);
+        if(user.AdminLockedAt is not null || user.AdminDisabledAt is not null
+           || user.Status!=UserStatus.Active || AccountRolePolicy.CurrentRole(user) is null)
+            throw SignInErrors.ForUser(user, clock.GetUtcNow());
         if(!await CheckAsync(c,body.Code,ct)) {await tx.CommitAsync(ct);throw Error(c.LockedUntil!=null?"OTP_LOCKED":"OTP_INVALID","Invalid code.",c.LockedUntil!=null?423:400);}
         var mfa=await db.LockMfaCredentialAsync(c.UserId, ct);
         if (mfa?.Enabled == true)
@@ -208,12 +212,15 @@ public sealed partial class AccountWorkflowService(IIdentityWorkflowStore db, IP
         await authorization.RequireDeliveryAsync(actor, d, ct);
         if (d.Kind == "OPERATOR_ONBOARDING")
         {
-            var tenants = await db.ReadOwnerTenantsAsync(actor, "OPERATOR_MANAGE", ct);
+            var tenants = await db.ReadOwnerTenantsAsync(actor, ct);
             var targetTenants = await db.ReadInvitationTenantsAsync(d.UserId, ct);
             if (targetTenants.Length == 0 || targetTenants.Any(t => t is null || !tenants.Contains(t.Value)))
-                throw Error("FORBIDDEN", "Current permission for every invitation tenant is required.", 403);
+                throw Error("FORBIDDEN", "Current Owner access for every invitation tenant is required.", 403);
         }
-        else await RequirePermissionAsync(db, actor, "ACCOUNT_ADMIN", ct);
+        else
+        {
+            await RequireActiveAdminAsync(db, actor, ct);
+        }
         if(retry && d.Status=="failed") {d.Status="pending";d.RetryAt=null;await db.SaveChangesAsync(ct);}
         await tx.CommitAsync(ct);return new {d.Id,d.Kind,d.Status,d.Attempts,d.SentAt};
     }

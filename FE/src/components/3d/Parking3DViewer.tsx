@@ -12,9 +12,12 @@ import {
   formatSlotLabel,
   isLayoutStale,
   layoutAgeSeconds,
+  mapPrivateResourceToSlotAxes,
+  resolveLayoutAvailability,
   type OperationalLayoutProjection,
   type PhysicalState,
   type ReservationState,
+  type ResolvedLayoutAvailability,
   type SlotVisualState,
   type SlotVisualStateDto,
 } from "../../lib/operationalLayout"
@@ -24,6 +27,7 @@ import { StaleDataBanner, STALE_DIM_OPACITY } from "../ui/StaleDataBanner"
 
 import {
   ALLOWED_PARKING_MODELS,
+  PARKING_MODEL_ASSET_REVISIONS,
   SLOT_VISUAL_STATE_HEX,
   SLOT_VISUAL_STATE_LABELS,
   inferLotType,
@@ -105,6 +109,40 @@ function withProjectedState(
     physicalState: projected.physicalState,
     reservationState: projected.reservationState,
   }
+}
+
+function resolveMeshVisualSlot(
+  mesh: THREE.Object3D,
+  boundSlot: ParkingSlot | null | undefined,
+  layoutSlots: Map<string, SlotVisualStateDto>,
+  layoutAvailability: ResolvedLayoutAvailability | null,
+  isAvailabilityNeutral: boolean,
+): ViewerSlotData {
+  const isRegistered = Boolean(boundSlot && !String(boundSlot.id ?? "").startsWith("slot-auto-"))
+  const slotData = viewerSlotFor(mesh, boundSlot)
+  if (!isRegistered) return slotData
+  // Join strictly by registered SlotId — never by display label, array index, or GLB filename.
+  const projected = layoutSlots.get(slotData.id)
+  if (isAvailabilityNeutral) {
+    const structural = projected?.physicalState ?? slotData.physicalState
+    if (structural === "MAINTENANCE" || structural === "UNAVAILABLE") {
+      return { ...slotData, physicalState: structural, reservationState: null }
+    }
+    return { ...slotData, physicalState: "UNKNOWN", reservationState: null }
+  }
+  if (layoutAvailability) {
+    const resource = layoutAvailability.resourcesBySlotId.get(slotData.id)
+    const axes = mapPrivateResourceToSlotAxes(
+      resource,
+      projected?.physicalState ?? slotData.physicalState,
+    )
+    return {
+      ...slotData,
+      physicalState: axes.physicalState,
+      reservationState: axes.reservationState,
+    }
+  }
+  return withProjectedState(slotData, projected)
 }
 
 // Legend order mirrors the 2D KPI strip so the same reading order applies in
@@ -205,6 +243,13 @@ export interface Parking3DViewerProps {
 
   /** Floor grouping isolation: isolates and renders only the selected floor group. */
   activeFloor?: string | null
+
+  /** Fail-closed neutral mode when private availability fails or revisions drift. */
+  availabilityNeutral?: boolean
+
+  expectedModelAssetRevision?: string | null
+
+  expectedRegisteredMappingRevision?: string | null
 }
 
 export function Parking3DViewer({
@@ -245,6 +290,12 @@ export function Parking3DViewer({
   onMeshCensus,
 
   activeFloor = null,
+
+  availabilityNeutral = false,
+
+  expectedModelAssetRevision = null,
+
+  expectedRegisteredMappingRevision = null,
 }: Parking3DViewerProps) {
   const resolvedLotType = useMemo(() => {
     if (lotType && lotType !== "outdoor") return lotType
@@ -324,21 +375,40 @@ export function Parking3DViewer({
     return () => window.clearInterval(id)
   }, [staleEnabled, layout])
 
-  // Exact contract binding: `slotCode` is the raw mesh name (FR-MAP-03).
+  // Strict registered SlotId join only — never index by slotCode, display label, or GLB filename.
   const layoutSlots = useMemo(() => {
     const map = new Map<string, SlotVisualStateDto>()
     for (const slot of layout?.slots ?? []) {
-      map.set(slot.slotCode, slot)
-      if (slot.slotCode) {
-        map.set(slot.slotCode.toUpperCase(), slot)
-        map.set(slot.slotCode.toLowerCase(), slot)
-        const norm = normalizeSlotIdentifier(slot.slotCode)
-        if (norm) map.set(norm, slot)
-      }
-      map.set(slot.slotId, slot)
+      if (slot.slotId) map.set(slot.slotId, slot)
     }
     return map
   }, [layout])
+
+  // Determine target model file URL
+  const targetUrl = modelUrl || ALLOWED_PARKING_MODELS[resolvedLotType]?.path
+
+  const expectedFileName =
+    ALLOWED_PARKING_MODELS[resolvedLotType]?.fileName ||
+    "outdoor_parking_lot.glb"
+
+  const bundledExpectedAssetRevision =
+    !modelUrl || modelUrl === ALLOWED_PARKING_MODELS[resolvedLotType]?.path
+      ? PARKING_MODEL_ASSET_REVISIONS?.[expectedFileName] ?? null
+      : null
+
+  const resolvedExpectedModelAssetRevision =
+    expectedModelAssetRevision ?? bundledExpectedAssetRevision
+
+  const layoutAvailability = useMemo(
+    () =>
+      resolveLayoutAvailability(layout, {
+        expectedModelAssetRevision: resolvedExpectedModelAssetRevision,
+        expectedRegisteredMappingRevision,
+      }),
+    [layout, resolvedExpectedModelAssetRevision, expectedRegisteredMappingRevision],
+  )
+
+  const isAvailabilityNeutral = Boolean(availabilityNeutral || layoutAvailability?.isNeutral)
 
   // Fullscreen listener
 
@@ -370,16 +440,6 @@ export function Parking3DViewer({
     }
   }
 
-  // Determine target model file URL
-
-  const targetUrl = modelUrl || ALLOWED_PARKING_MODELS[resolvedLotType]?.path
-
-  const expectedFileName =
-    ALLOWED_PARKING_MODELS[resolvedLotType]?.fileName ||
-    "outdoor_parking_lot.glb"
-
-  // Apply slot statuses & highlights
-
   const refreshSlotVisuals = useCallback(() => {
     const inst = threeRef.current
 
@@ -395,38 +455,37 @@ export function Parking3DViewer({
     for (const mesh of allSlotMeshes) {
       if (!(mesh instanceof THREE.Mesh)) continue
 
-      const slotData = viewerSlotFor(
-        mesh,
+      const boundSlot =
         inst.overlayMapping.slotByObjectId.get(mesh.id) ??
-          inst.registrationMapping?.slotByObjectId.get(mesh.id),
-      )
+        inst.registrationMapping?.slotByObjectId.get(mesh.id)
 
-      const projected =
-        layoutSlots.get(mesh.name) ??
-        layoutSlots.get(mesh.name.toUpperCase()) ??
-        layoutSlots.get(normalizeSlotIdentifier(mesh.name)) ??
-        layoutSlots.get(slotData.id) ??
-        layoutSlots.get(slotData.number)
+      const visualSlot = resolveMeshVisualSlot(
+        mesh,
+        boundSlot,
+        layoutSlots,
+        layoutAvailability,
+        isAvailabilityNeutral,
+      )
 
       const isSelected =
         !!selectedSlotId &&
-        (slotData.id === selectedSlotId ||
-          slotData.number === selectedSlotId ||
+        (visualSlot.id === selectedSlotId ||
+          visualSlot.number === selectedSlotId ||
           mesh.name === selectedSlotId ||
-          normalizeSlotIdentifier(slotData.number) ===
+          normalizeSlotIdentifier(visualSlot.number) ===
             normalizeSlotIdentifier(selectedSlotId))
 
       const isFocused =
         !!focusSlotId &&
-        (slotData.id === focusSlotId ||
-          slotData.number === focusSlotId ||
+        (visualSlot.id === focusSlotId ||
+          visualSlot.number === focusSlotId ||
           mesh.name === focusSlotId ||
-          normalizeSlotIdentifier(slotData.number) ===
+          normalizeSlotIdentifier(visualSlot.number) ===
             normalizeSlotIdentifier(focusSlotId))
 
       inst.materialManager.applySlotState(
         mesh,
-        withProjectedState(slotData, projected),
+        visualSlot,
         isSelected,
         isFocused,
       )
@@ -443,7 +502,7 @@ export function Parking3DViewer({
         inst.materialManager.applyRegistrationState(mesh, selected.has(mesh.uuid))
       else inst.materialManager.restoreOriginal(mesh)
     }
-  }, [selectedSlotId, focusSlotId, layoutSlots])
+  }, [selectedSlotId, focusSlotId, layoutSlots, layoutAvailability, isAvailabilityNeutral])
 
   const lastFocusedKeyRef = useRef<string | null>(null)
 
@@ -991,19 +1050,13 @@ export function Parking3DViewer({
     const targetMesh = pickMesh(e, inst.registrationMapping.allSlotMeshes)
 
     if (targetMesh && targetMesh.userData.isSlot) {
-      const slotData = viewerSlotFor(
+      const visualSlot = resolveMeshVisualSlot(
         targetMesh,
         inst.registrationMapping.slotByObjectId.get(targetMesh.id),
+        layoutSlots,
+        layoutAvailability,
+        isAvailabilityNeutral,
       )
-
-      const projected =
-        layoutSlots.get(targetMesh.name) ??
-        layoutSlots.get(targetMesh.name.toUpperCase()) ??
-        layoutSlots.get(normalizeSlotIdentifier(targetMesh.name)) ??
-        layoutSlots.get(slotData.id) ??
-        layoutSlots.get(slotData.number)
-
-      const visualSlot = withProjectedState(slotData, projected)
 
       if (onSelectSlot) {
         onSelectSlot(visualSlot)
@@ -1052,19 +1105,13 @@ export function Parking3DViewer({
     const targetMesh = pickMesh(e, inst.registrationMapping.allSlotMeshes)
 
     if (targetMesh && targetMesh.userData.isSlot) {
-      const slotData = viewerSlotFor(
+      const visualSlot = resolveMeshVisualSlot(
         targetMesh,
         inst.registrationMapping.slotByObjectId.get(targetMesh.id),
+        layoutSlots,
+        layoutAvailability,
+        isAvailabilityNeutral,
       )
-
-      const projected =
-        layoutSlots.get(targetMesh.name) ??
-        layoutSlots.get(targetMesh.name.toUpperCase()) ??
-        layoutSlots.get(normalizeSlotIdentifier(targetMesh.name)) ??
-        layoutSlots.get(slotData.id) ??
-        layoutSlots.get(slotData.number)
-
-      const visualSlot = withProjectedState(slotData, projected)
 
       setHoveredMesh(null)
       setHoveredSlot({
@@ -1103,6 +1150,15 @@ export function Parking3DViewer({
           ageSeconds={staleAgeSeconds}
           className="absolute left-3 top-3 right-20 sm:right-auto sm:max-w-md z-20 pointer-events-none shadow-lg"
         />
+      )}
+
+      {isAvailabilityNeutral && (
+        <div
+          role="status"
+          className="pointer-events-none absolute left-3 top-3 z-20 max-w-[min(26rem,calc(100%-5rem))] rounded-lg border border-slate-400/40 bg-[#151c1b]/95 px-3 py-2 text-xs text-slate-200 shadow-lg"
+        >
+          Live availability unavailable or model revision drifted — showing neutral 3D geometry.
+        </div>
       )}
 
       {registerMode && (

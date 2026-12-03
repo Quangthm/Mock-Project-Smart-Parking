@@ -25,3 +25,21 @@ Earlier dated decision/review records remain historical sources. v1.0 was an uns
 - [10 November confirmation evaluation checkpoint](2026-11-10-reservation-evaluation-checkpoint.md): replaces commit-time cutoff and candidate proof with one guarded database evaluation timestamp; durable commit still required for exposure.
 
 - [**11 November reservation event-driven confirmation architecture**](2026-11-11-reservation-event-driven-confirmation.md): creation ends at committed `PENDING_PAYMENT` hold; separate Payment event consumer; immutable versioned reviewed pricing and combined `EnsureOrder`; live-hold aggregate-only confirmation after proved Facility/writer invariants, otherwise existing confirmation guard; expired-hold reacquisition before T or reconciliation. This does not supersede the approved 10 November timestamp cutoff.
+
+## SPARK-272 availability decisions
+
+Use the [availability architecture and integration reference](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) for current rules, owner boundaries and acceptance status. DOC-A07 accepted the canonical successor in the independently reviewed [published AV-DOC.2a foundation](https://github.com/Quangthm/Mock-Project-Smart-Parking/commit/bc108483853e790d87de4cb26eeed1b51256158d). The versioned records below preserve original decisions, findings and tests. Their dated instructions apply to the checkpoint where they were written.
+
+| Revision | Historical purpose |
+|---|---|
+| [v0.1](SPARK-272-Architecture-Decisions-v0.1.md) | Original AV-01–16 design, assumptions and acceptance candidates. |
+| [v0.2](SPARK-272-Architecture-Decisions-v0.2.md) | AV-A acceptance and AV-B evaluator delivery. |
+| [v0.3](SPARK-272-Architecture-Decisions-v0.3.md) | AV-C preflight, retrieval and corrective gates. |
+| [v0.4](SPARK-272-Architecture-Decisions-v0.4.md) | AV-E1 public CAR integration and evidence. |
+| [v0.5](SPARK-272-Architecture-Decisions-v0.5.md) | AV-E1 acceptance and AV-D1 motorcycle producer dependency. |
+| [v0.6](SPARK-272-Architecture-Decisions-v0.6.md) | AV-E1a headroom development and gate review. |
+| [v0.7](SPARK-272-Architecture-Decisions-v0.7.md) | AV-21 refinement and consolidated prior history, also preserved verbatim in later annexes. |
+| [v0.8](SPARK-272-Architecture-Decisions-v0.8.md) | AV-22–31 ownership, private read, local uncertainty and operational direction. |
+| [v0.9](SPARK-272-Architecture-Decisions-v0.9.md) | L01–L04 policy and limits, bounded reader and develop milestone. |
+| [v0.10](SPARK-272-Architecture-Decisions-v0.10.md) | Public exact/minimum direction, AV-30.1 and handoff sequencing. |
+| [v0.11](SPARK-272-Architecture-Decisions-v0.11.md) | D18–D20, observation-first private read, final Operations qualification ledger and preserved annex. |

@@ -119,6 +119,95 @@ public sealed class CertifiedAvailabilityProofTests
         Assert.Equal(AvailabilityMeasure.Known(0), Read(Interval(), [bay], [disputed, named], coverage: coverage).B);
     }
 
+
+    [Fact]
+    public void AvE2dBoundsAcrossLegalCompletions()
+    {
+        var stock = Enumerable.Range(0, 5).Select(_ => Bay()).ToArray();
+        var target = Current with { Purpose = AvailabilityEvaluationPurpose.FuturePoint, TargetAt = At(9),
+            OccupancyValidity = TimeSpan.FromHours(2) };
+        var bay = stock[0];
+        var unlocated = Visit();
+        var located = Visit(bay.SlotId);
+        var claim = new CapacityDemand(Guid.NewGuid(), bay.SlotId, At(10), At(11));
+        foreach (var duration in new TimeSpan?[] { null, TimeSpan.FromMinutes(-1) })
+        {
+            var uncertain = target with { OccupancyValidity = duration };
+            Assert.Equal(AvailabilityMeasure.Known(5), Read(uncertain, stock).W);
+            var candidate = Read(uncertain, stock, visits: [unlocated]);
+            Assert.Equal(AvailabilityMeasure.Known(5), candidate.G);
+            Minimum(candidate.W, 4, 4, 5);
+            foreach (var hours in new[] { 0, 2 })
+            {
+                var known = Read(target with { OccupancyValidity = TimeSpan.FromHours(hours) }, stock, visits: [unlocated]);
+                Assert.Equal(AvailabilityMeasure.Known(hours == 0 ? 5 : 4), known.W);
+            }
+            var entitled = claim with { AcceptedProtection = TimeSpan.FromHours(2) };
+            Assert.Equal(AvailabilityMeasure.Known(4), Read(uncertain, stock, [entitled], [Visit(owner: entitled.Id)]).W);
+        }
+        Minimum(Read(target, stock, [claim], [located]).W, 3, 3, 4);
+        foreach (var protect in new[] { false, true })
+            Assert.Equal(protect ? 3 : 4, Read(target, stock, [claim with {
+                AcceptedProtection = TimeSpan.FromHours(protect ? 2 : 0) }], [located]).W.Exact);
+        foreach (var admissions in new[] { 0, 1 })
+        {
+            var visits = admissions == 0 ? Array.Empty<CapacityVisit>() : new[] { unlocated };
+            Minimum(Read(target, [bay with { EligibleAtPoint = null }], visits: visits).W,
+                -admissions, -admissions, 1 - admissions);
+            foreach (var eligible in new[] { false, true })
+                Assert.Equal((eligible ? 1 : 0) - admissions,
+                    Read(target, [bay with { EligibleAtPoint = eligible }], visits: visits).W.Exact);
+        }
+        Minimum(Read(target, stock, visits: [unlocated], coverage: AvailabilityCoverage.Complete & ~AvailabilityCoverage.PointStock).W,
+            4, 4, 5);
+        var activeClaim = claim with { Start = At(8) };
+        foreach (var family in new[] { AvailabilityCoverage.Visits, AvailabilityCoverage.Admissions,
+            AvailabilityCoverage.Reservations, AvailabilityCoverage.Allocations })
+        {
+            var partial = Read(target, stock, [activeClaim], [located], coverage: AvailabilityCoverage.Complete & ~family);
+            Assert.Equal(AvailabilityMeasure.Unknown, partial.W);
+            if (family == AvailabilityCoverage.Visits) Assert.True(partial.Resources[0].CommercialCommitment);
+            if (family == AvailabilityCoverage.Reservations) Assert.True(partial.Resources[0].ActuallyOccupied);
+        }
+        Assert.Equal(AvailabilityMeasure.Unknown, Read(target, stock, visits: [unlocated, unlocated]).W);
+    }
+
+    [Fact]
+    public void AvE2dProjectionBoundaryAndRollingEvaluation()
+    {
+        var stock = Enumerable.Range(0, 5).Select(_ => Bay()).ToArray();
+        var orphan = Visit(owner: Guid.NewGuid());
+        var target = Current with { Purpose = AvailabilityEvaluationPurpose.FuturePoint, TargetAt = At(9),
+            OccupancyValidity = TimeSpan.FromHours(1) };
+        var before = target with { TargetAt = target.TargetAt.AddTicks(-1) };
+        Assert.Equal(AvailabilityMeasure.Unknown, Read(before, stock, visits: [orphan]).W);
+        Assert.Equal(5, Read(target, stock, visits: [orphan]).W.Exact);
+        Assert.Equal(AvailabilityMeasure.Unknown, Read(target with { EvaluatedAt = At(8, 1) }, stock, visits: [orphan]).W);
+        var parked = Visit(stock[0].SlotId);
+        Assert.Equal(5, Read(target, stock, visits: [parked]).W.Exact);
+        var rolled = Read(target with { EvaluatedAt = At(8, 1) }, stock, visits: [parked]);
+        Assert.Equal(4, rolled.W.Exact);
+        Assert.True(rolled.Resources[0].ActuallyOccupied);
+        var missingAdmissions = AvailabilityCoverage.Complete & ~AvailabilityCoverage.Admissions;
+        Assert.Equal(5, Read(target, stock, visits: [orphan], coverage: missingAdmissions).W.Exact);
+        Assert.Equal(AvailabilityMeasure.Unknown, Read(before, stock, visits: [orphan], coverage: missingAdmissions).W);
+        var pin = new CapacityAllocation(stock[0].SlotId, At(8), At(10), ReservationId: orphan.ReservationId);
+        Assert.Null(Read(target, stock, visits: [orphan], pins: [pin]).W.Exact);
+        Assert.Equal(AvailabilityMeasure.Unknown, Read(target with { TargetAt = At(7) }, stock).W);
+
+        // The reader consumes this very predicate when binding its array of admission-owner sites.
+        Assert.True(ReservationAvailability.ProjectsOrdinaryCarDemand(before));
+        Assert.False(ReservationAvailability.ProjectsOrdinaryCarDemand(target));
+        Assert.True(ReservationAvailability.ProjectsOrdinaryCarDemand(Current));
+        Assert.False(ReservationAvailability.ProjectsOrdinaryCarDemand(Interval()));
+        Assert.Null(ReservationAvailability.ProjectsOrdinaryCarDemand(target with { OccupancyValidity = null }));
+        Assert.Null(ReservationAvailability.ProjectsOrdinaryCarDemand(target with { OccupancyValidity = TimeSpan.FromTicks(-1) }));
+        Assert.False(ReservationAvailability.ProjectsOrdinaryCarDemand(before with { VehicleType = "MOTORCYCLE" }));
+        var saturated = target with { EvaluatedAt = DateTimeOffset.MaxValue.AddMinutes(-1), TargetAt = DateTimeOffset.MaxValue };
+        Assert.False(ReservationAvailability.ProjectsOrdinaryCarDemand(saturated));
+        Assert.True(ReservationAvailability.ProjectsOrdinaryCarDemand(saturated with { TargetAt = saturated.TargetAt.AddTicks(-1) }));
+    }
+
     [Fact]
     public void PurposeSurvivesEqualityAndElapsedSelection()
     {
@@ -132,7 +221,7 @@ public sealed class CertifiedAvailabilityProofTests
         Assert.Equal(1, point.G.Exact);
         Assert.True(point.Resources.Single().ActuallyOccupied);
         Assert.False(point.Resources.Single().OccupiedAtTarget);
-        Assert.Equal(AvailabilityMeasure.Unknown, point.W);
+        Assert.Equal(AvailabilityMeasure.Known(1), point.W);
         Assert.Equal(AvailabilityMeasure.Inapplicable, point.B);
         var elapsed = Read(future with { TargetAt = At(7) }, [bay]);
         Assert.Equal(AvailabilityMeasure.Unknown, elapsed.G);

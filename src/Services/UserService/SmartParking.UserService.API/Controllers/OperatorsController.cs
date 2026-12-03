@@ -34,13 +34,12 @@ public sealed class OperatorsController(IMediator sender) : ControllerBase
     public async Task<IActionResult> SlotScope(Guid siteId,CancellationToken ct)
     {
         if(!Guid.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value,out var actor))return Unauthorized();
-        return Ok(await sender.Send(new OperatorSlotScopeQuery(actor,siteId),ct));
+        return Ok(await sender.Send(new GetOperatorScopeQuery(siteId),ct));
     }
     [HttpGet("site-scope"),Authorize(Roles="operator")]
     public async Task<IActionResult> SiteScope(Guid siteId,CancellationToken ct)
     {
         if(!Guid.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value,out var actor))return Unauthorized();
-        var assignment=(await sender.Send(new OperatorAssignmentsQuery(actor),ct)).SingleOrDefault(a=>a.SiteId==siteId);
-        return assignment is null?Forbid():Ok(new{userId=actor,tenantIds=new[]{assignment.TenantId}});
+        return Ok(await sender.Send(new GetOperatorScopeQuery(siteId),ct));
     }
 }

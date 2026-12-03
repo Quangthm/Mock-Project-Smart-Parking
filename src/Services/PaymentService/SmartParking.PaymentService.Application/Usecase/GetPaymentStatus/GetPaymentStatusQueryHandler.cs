@@ -136,7 +136,7 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
                                 SiteId = order.SiteId,
                                 ReferenceType = order.ReferenceType.ToString(),
                                 ReferenceId = order.ReferenceId,
-                                PlateNumber = invoice?.PricingSnapshot.PlateNumber,
+                                PlateNumber = invoice?.PricingSnapshot.PlateNumber ?? order.PlateNumber,
                                 AccountId = order.AccountId,
                                 Amount = order.FinalAmount,
                                 ParkingFee = invoice?.BaseParkingFee ?? order.FinalAmount,

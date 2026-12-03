@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SmartParking.OperationService.Domain.Reservations;
 
 namespace SmartParking.UserService.Tests;
 
@@ -84,6 +85,58 @@ public sealed class ParkingSearchEnhancementTests
         host.CapacitySource!.CountOverride = 0;
         var availability = (await host.Data(Search + "&sort=availability")).GetProperty("items");
         Assert.Equal(ParkingSearchHttpTests.Far, availability[0].GetProperty("siteId").GetGuid());
+    }
+
+    [Fact]
+    public async Task MixedQualitiesRankByConfirmedCapacityAndBindEveryMatch()
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "batches");
+        var source = host.CapacitySource!;
+        Guid Site(int id) => Guid.Parse($"00000000-0000-0000-0000-{id:D12}");
+        source.MeasureOverride = AvailabilityMeasure.Unknown;
+        source.Measures[Site(1)] = AvailabilityMeasure.AtLeast(48);
+        source.Measures[Site(2)] = AvailabilityMeasure.Known(49);
+        source.Measures[Site(3)] = AvailabilityMeasure.AtLeast(55);
+        source.Measures[Site(4)] = AvailabilityMeasure.AtLeast(0);
+        source.Measures[Site(5)] = AvailabilityMeasure.Known(0);
+        var path = Search + "&sort=availability";
+        var items = (await host.Data(path + "&limit=6")).GetProperty("items");
+        Assert.Equal(new[] { Site(3), Site(2), Site(1), Site(4), Site(5), Site(6) },
+            items.EnumerateArray().Select(i => i.GetProperty("siteId").GetGuid()));
+        var filtered = (await host.Data(path + "&availableOnly=true")).GetProperty("items");
+        Assert.Equal(3, filtered.GetArrayLength());
+        var paging = path + "&availableOnly=true&limit=1";
+        var cursor = (await host.Data(paging)).GetProperty("nextCursor").GetString()!;
+        Assert.Equal(55L, host.ReadCursor(cursor).Primary);
+        var next = paging + "&cursor=" + Uri.EscapeDataString(cursor);
+        host.Clock.Now = host.Clock.Now.AddSeconds(10);
+        host.Owners.FarPrice = 100;
+        Assert.Equal(Site(2), (await host.Data(next)).GetProperty("items")[0].GetProperty("siteId").GetGuid());
+        source.Measures[Site(2)] = AvailabilityMeasure.AtLeast(49);
+        await host.Error(next, 409, "SEARCH_CHANGED");
+        source.Measures[Site(2)] = AvailabilityMeasure.Known(49);
+        source.Measures[Site(1)] = AvailabilityMeasure.Unknown;
+        await host.Error(next, 409, "SEARCH_CHANGED");
+    }
+
+    [Fact]
+    public async Task PriceDigestTracksFilteredMembershipAndDistanceUsesLiveKeyset()
+    {
+        await using var host = await SearchTestHost.Start(capacityMode: "known");
+        host.Owners.CloseNear = false;
+        var source = host.CapacitySource!;
+        source.MeasureOverride = AvailabilityMeasure.Known(2);
+        var path = Search + "&availableOnly=true&limit=1";
+        var price = path + "&sort=price";
+        var priceCursor = (await host.Data(price)).GetProperty("nextCursor").GetString()!;
+        var distanceCursor = (await host.Data(path)).GetProperty("nextCursor").GetString()!;
+        var nextPrice = price + "&cursor=" + Uri.EscapeDataString(priceCursor);
+        var nextDistance = path + "&cursor=" + Uri.EscapeDataString(distanceCursor);
+        source.Measures[ParkingSearchHttpTests.Far] = AvailabilityMeasure.AtLeast(2);
+        Assert.Single((await host.Data(nextPrice)).GetProperty("items").EnumerateArray());
+        source.Measures[ParkingSearchHttpTests.Far] = AvailabilityMeasure.AtLeast(0);
+        await host.Error(nextPrice, 409, "SEARCH_CHANGED");
+        Assert.Empty((await host.Data(nextDistance)).GetProperty("items").EnumerateArray());
     }
 
     [Fact]

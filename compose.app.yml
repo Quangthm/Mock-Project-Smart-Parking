@@ -107,8 +107,10 @@ services:
       SMARTPARK_RABBITMQ_PORT: "5672"
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
       ConnectionStrings__Parking: "Host=facility-db;Port=5432;Database=smartpark_facility;Username=smartpark_facility;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
+      Messaging__LayoutOutboxEnabled: ${SMARTPARK_FACILITY_LAYOUT_OUTBOX_ENABLED:-false}
+      Messaging__OutboxDeliveryEnabled: ${SMARTPARK_FACILITY_OUTBOX_DELIVERY_ENABLED:-true}
       # SPARK-244 realtime: enables OccupancyProjectionWorker (unset -> consumer stays off).
-      RabbitMq__ConnectionString: "amqp://${SMARTPARK_RABBITMQ_USER:-smartpark}:${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}@rabbitmq:5672/${SMARTPARK_RABBITMQ_VHOST:-smartpark}"
+      RabbitMq__ConnectionString: "amqp://${SMARTPARK_RABBITMQ_USER:-smartpark}:${SMARTPARK_RABBITMQ_PASSWORD_URI_ENCODED:-${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}}@rabbitmq:5672/${SMARTPARK_RABBITMQ_VHOST:-smartpark}"
     ports:
       - "127.0.0.1:5045:8080"
     networks:
@@ -135,7 +137,7 @@ services:
       ReservationIntegration__OperationsPrivateKeyPem: ${SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PEM:-}
       Cors__AllowedOrigins: ${SMARTPARK_OPERATION_CORS_ORIGINS:-}
       Messaging__AuditEnabled: ${SMARTPARK_OPERATION_AUDIT_ENABLED:-false}
-      JwtValidation__AllowInsecureTransport: ${SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS:-false}
+      JwtValidation__AllowInsecureTransport: ${SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS:-true}
       ReservationAdmission__Enabled: ${SMARTPARK_RESERVATION_ADMISSION_ENABLED:-false}
       ReservationAdmission__OverallTimeoutSeconds: ${SMARTPARK_RESERVATION_ADMISSION_TIMEOUT_SECONDS:-}
       ReservationAdmission__SagaConsumersEnabled: ${SMARTPARK_RESERVATION_SAGA_ENABLED:-false}
@@ -143,6 +145,8 @@ services:
       ReservationAdmission__BrokerPassword: ${SMARTPARK_RESERVATION_OPERATION_BROKER_PASSWORD:-}
       Messaging__OutboxDeliveryEnabled: "${Messaging__OutboxDeliveryEnabled:-false}"
       Messaging__Enabled: ${SMARTPARK_MESSAGING_ENABLED:-true}
+      Messaging__LayoutRelayEnabled: ${SMARTPARK_OPERATION_LAYOUT_RELAY_ENABLED:-false}
+      Realtime__SharedMultiSiteHubEnabled: ${SMARTPARK_REALTIME_SHARED_HUB_ENABLED:-false}
       SMARTPARK_RABBITMQ_HOST: rabbitmq
       SMARTPARK_RABBITMQ_PORT: "5672"
       SMARTPARK_RABBITMQ_USER: ${SMARTPARK_RABBITMQ_USER:-smartpark}
@@ -150,7 +154,7 @@ services:
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
       ConnectionStrings__Reservation: "Host=operations-db;Port=5432;Database=smartpark_operations;Username=smartpark_operations;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
       # SPARK-244 realtime: outbox publisher + layout broadcaster (unset -> publisher disabled).
-      RabbitMq__ConnectionString: "amqp://${SMARTPARK_RABBITMQ_USER:-smartpark}:${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}@rabbitmq:5672/${SMARTPARK_RABBITMQ_VHOST:-smartpark}"
+      RabbitMq__ConnectionString: "amqp://${SMARTPARK_RABBITMQ_USER:-smartpark}:${SMARTPARK_RABBITMQ_PASSWORD_URI_ENCODED:-${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}}@rabbitmq:5672/${SMARTPARK_RABBITMQ_VHOST:-smartpark}"
       # SPARK-244 realtime: SignalR backplane; empty keeps the in-memory hub (single instance).
       Redis__ConnectionString: ${SMARTPARK_REDIS_CONNECTION:-}
     ports:
@@ -171,6 +175,7 @@ services:
     image: smartpark/payment-service:local
     environment:
       <<: [*backend-env, *jwt-validation]
+      DataProtection__KeysDirectory: /app/.keys/payment
       JwtValidation__AllowInsecureTransport: ${SMARTPARK_RESERVATION_ALLOW_HTTP_JWKS:-false}
       ConnectionStrings__Payment: "Host=payment-db;Port=5432;Database=smartpark_payment;Username=smartpark_payment;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
       Services__OperationService__BaseUrl: http://operation-service:8080/
@@ -189,6 +194,8 @@ services:
       PayOs__ChecksumKey: ${SMARTPARK_PAYOS_CHECKSUM_KEY:-}
       PayOs__BaseUrl: ${SMARTPARK_PAYOS_BASE_URL:-https://api-merchant.payos.vn}
       PayOs__EnableDemoBypass: ${SMARTPARK_PAYOS_ENABLE_DEMO_BYPASS:-}
+    volumes:
+      - payment-data-protection-keys:/app/.keys/payment
     ports:
       - "127.0.0.1:5065:8080"
     networks:
@@ -255,3 +262,4 @@ networks:
 volumes:
   workflow-keys:
   fe-node-modules:
+  payment-data-protection-keys:

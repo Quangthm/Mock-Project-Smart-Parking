@@ -6,10 +6,34 @@ namespace SmartParking.PaymentService.Persistence.Adapters;
 
 public static class TariffSnapshotParser
 {
-    public static PricingPolicySnapshot Parse(Tariff tariff, int policyVersion = 1)
+    public static PricingPolicySnapshot Parse(Tariff tariff, PolicyRevision? effectiveRevision)
     {
         ArgumentNullException.ThrowIfNull(tariff, nameof(tariff));
 
+        if (effectiveRevision is null)
+        {
+            return Parse(tariff, policyVersion: 1);
+        }
+
+        var rulesJson = !string.IsNullOrWhiteSpace(effectiveRevision.PolicyValuesJson) &&
+                        effectiveRevision.PolicyValuesJson.Trim() != "{}"
+            ? effectiveRevision.PolicyValuesJson
+            : tariff.TariffRulesJson;
+
+        return ParseInternal(
+            tariff,
+            rulesJson,
+            effectiveRevision.RevisionNumber);
+    }
+
+    public static PricingPolicySnapshot Parse(Tariff tariff, int policyVersion = 1)
+    {
+        ArgumentNullException.ThrowIfNull(tariff, nameof(tariff));
+        return ParseInternal(tariff, tariff.TariffRulesJson, policyVersion);
+    }
+
+    private static PricingPolicySnapshot ParseInternal(Tariff tariff, string rulesJson, int policyVersion)
+    {
         var vehicleType = Enum.TryParse<PricingVehicleType>(tariff.VehicleType, true, out var vt)
             ? vt
             : PricingVehicleType.CAR;
@@ -17,13 +41,22 @@ public static class TariffSnapshotParser
         var timeBlocks = new List<TimeBlockRule>();
         string timeZoneId = "Asia/Ho_Chi_Minh";
         var roundingMode = MonetaryRoundingMode.HALF_UP_THOUSAND;
+        int freeParkingGraceMinutes = tariff.FreeParkingGraceMinutes;
 
-        if (!string.IsNullOrWhiteSpace(tariff.TariffRulesJson) && tariff.TariffRulesJson.Trim() != "{}")
+        if (!string.IsNullOrWhiteSpace(rulesJson) && rulesJson.Trim() != "{}")
         {
             try
             {
-                using var doc = JsonDocument.Parse(tariff.TariffRulesJson);
+                using var doc = JsonDocument.Parse(rulesJson);
                 var root = doc.RootElement;
+
+                if (root.TryGetProperty("freeParkingGraceMinutes", out var gmProp) || root.TryGetProperty("free_parking_grace_minutes", out gmProp))
+                {
+                    if (gmProp.TryGetInt32(out var gm) && gm >= 0)
+                    {
+                        freeParkingGraceMinutes = gm;
+                    }
+                }
 
                 if (root.TryGetProperty("timeZoneId", out var tzProp) || root.TryGetProperty("time_zone_id", out tzProp))
                 {
@@ -93,7 +126,7 @@ public static class TariffSnapshotParser
             TariffName: tariff.Name,
             PolicyVersion: policyVersion,
             VehicleType: vehicleType,
-            FreeParkingGraceMinutes: tariff.FreeParkingGraceMinutes,
+            FreeParkingGraceMinutes: freeParkingGraceMinutes,
             TimeBlocks: timeBlocks,
             TimeZoneId: timeZoneId,
             RoundingMode: roundingMode

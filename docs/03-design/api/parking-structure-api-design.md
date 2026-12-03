@@ -44,7 +44,7 @@ flowchart TD
     D --> O[Operationally open]
 ```
 
-Before opening, Facility checks approved/provisioned configuration, supported category/layout/capacity and service/open-state configuration; Operations validates accepted occupancy/claims, readiness for admission and safe capacity; Payment provides valid financial terms where sales require them. The current Owner Account and actual ownership of the lot govern access. Unmet/unknown readiness blocks opening. Approval or an `isActive` value cannot stand in for all those checks (V11-DES-04).
+Before opening, Facility checks approved/provisioned configuration, supported category/layout/capacity and service/open-state configuration; Operations validates accepted occupancy/claims, readiness for admission and safe capacity; Payment provides valid financial terms where sales require them. Current Owner/lot permissions apply. Unmet/unknown readiness blocks opening. Approval or an `isActive` value cannot stand in for all those checks (V11-DES-04).
 
 ## Existing structure route references
 
@@ -60,11 +60,11 @@ Retain these integration paths with canonical service ownership; they do not pro
 | `PATCH /api/parking-lots/{id}/structure` | Existing action discriminator: profile, active, renameUnit, capacity, removeUnit, removeSlot, moveSlot, configureSlot, removePath, backup, markBackup. Action-specific authorization and dependency checks. |
 | `POST /api/parking-lots/{id}/operations` | Existing `idempotencyKey`, `edit`, optional authorized `tenantId`; operation ID/status/reason/impact. Completed, pending and failed are distinct outcomes. |
 | `GET /api/parking-lots/{id}/operations/{operationId}` | Authorized operation scope; read success does not mean operation completed. |
-| `GET /api/parking-lots/{id}/operational-layout` | Target: assigned Operator for the requested site. Return scoped operational projection. Owner layout CRUD has separate authority. Read path owned by SPARK-228. |
+| `GET /api/parking-lots/{id}/operational-layout` | Assigned Operator at that lot (UserService `api/operators/slot-scope?siteId=`, `SlotOperatorClient`). Returns the operational projection, not Owner layout CRUD authority. Read path owned by SPARK-228. |
 | `GET /api/parking-lots/{id}/operator-layout` | **A different route with different authority.** Assigned-lot Operator (UserService `api/operators/site-scope?siteId=`, `OperatorSiteClient`) reading the structural aggregate through `OperatorLayoutService`; it never takes an edit hold. It is not anonymous and not a Driver route. |
-| `POST /api/parking-lots/{id}/slots/{slotId}/backup` | Assigned Operator for operational backup marking; eligible unoccupied/unprotected slot, reason, audit and projection. An Owner uses only the separately documented Owner marking operation within an owned lot. |
+| `POST /api/parking-lots/{id}/slots/{slotId}/backup` | Assigned Operator at the current lot (site scope, no permission array), `reason`; eligible unoccupied/unprotected operational slot, audit and projection. Owner marking uses its own action authority, not an Operator assignment. |
 
-**Historical route-reconciliation note (F10).** The reviewed `Program.cs` then wired the two Operator read routes differently: `/operational-layout` by lot-scoped `SLOT_OVERRIDE`, `/operator-layout` by assigned-lot operator scope. `3d-digital-twin-api-design.md`, `3d-digital-twin-spark-228-api-design.md` and `3d-digital-twin-spark-244-api-design.md` assert that the legacy route is `/operator-layout` at `Program.cs:142` and the canonical one is `/operational-layout` at `Program.cs:165`; the source has these line references **swapped** (`:142` is `/operational-layout`, `:165` is `/operator-layout`). That inversion is a SPARK-228/SPARK-244 documentation defect and is not corrected here. No route is added, renamed or removed by SPARK-238, and the Driver-facing discovery read remains unapproved (V11-DES-08).
+**Route-reconciliation note (F10).** Both Operator read routes exist in `Program.cs` today and are authorized differently: `/operational-layout` by lot-scoped Operator assignment, `/operator-layout` by assigned-lot operator scope. `3d-digital-twin-api-design.md`, `3d-digital-twin-spark-228-api-design.md` and `3d-digital-twin-spark-244-api-design.md` assert that the legacy route is `/operator-layout` at `Program.cs:142` and the canonical one is `/operational-layout` at `Program.cs:165`; the source has these line references **swapped** (`:142` is `/operational-layout`, `:165` is `/operator-layout`). That inversion is a SPARK-228/SPARK-244 documentation defect and is not corrected here. No route is added, renamed or removed by SPARK-238, and the Driver-facing discovery read remains unapproved (V11-DES-08).
 
 Retain applicable profile bounds: code 1–50, name 1–255, address 1–2000; paired latitude/longitude within [-90,90]/[-180,180]. Unit names 1–100, layout capacity nonnegative with existing `0` unbounded-layout semantics; never interpret that as unlimited bookable capacity. Slot codes 1–50. Existing coordinate/features/map JSON serialization and 65,536-character bound are compatibility details, not permission to upload new 3D assets. The conflicting historic spatial enum sets (`FLOOR/ZONE/BLOCK` versus a longer hierarchy) and legacy OVERSIZED/EV enum values require Facility wire compatibility review under V11-DES-04; they do not approve extra vehicle products or EV charging. Fixed deployment models remain unchanged.
 
@@ -113,7 +113,7 @@ Tags: **CURRENT** = implemented behaviour at `e3a47fe1`; **PROPOSED** = wire cha
 | Rule | Contract |
 |---|---|
 | Authentication | Owner bearer session on every `GET/POST/PATCH/DELETE /api/parking-lots…` route. Missing/invalid → `401 UNAUTHENTICATED`. |
-| Role and resource scope | Owner of the relevant facility for documented configuration and Owner backup operations. Operator-only routes require an assigned Operator at the site. Preserve operation-specific safety checks. |
+| Authorization | Fixed `BUSINESS_OWNER` role + owned tenant via `GET /api/auth/owner-scope` (no `?permission=` query parameter or stored permission array) for all structure operations, backup policy configuration and Owner structural `markBackup` (**Hướng 1A**). Operational slot backup routes (`POST/DELETE /api/parking-lots/{id}/slots/{slotId}/backup`) require an active assigned `SITE_OPERATOR` via `api/operators/site-scope?siteId=` (Owner is forbidden; `SLOT_OVERRIDE` and `BACKUP_*` permission arrays are retired). |
 | Tenant selection (**CURRENT**) | Optional `tenantId` (body or query). The value **selects** an authorized tenant and never grants one. Absent + exactly one authorized tenant → that tenant. Absent + several → `403 FORBIDDEN`. Value outside the caller's scope → `403 FORBIDDEN`. |
 | Site resolution (**CURRENT**) | The site must be live (`deleted_at IS NULL`) **and** owned by the selected tenant, otherwise `404 SITE_NOT_FOUND`. A foreign site id is indistinguishable from a missing one — no existence leak (A3). |
 | Child resolution (**CURRENT**) | Every `unitId` / `slotId` / `pathId` is resolved inside the already-loaded site. Ids from another site or tenant → `404 UNIT_NOT_FOUND` / `SLOT_NOT_FOUND` / `PATH_NOT_FOUND`. |
@@ -141,7 +141,7 @@ Tags: **CURRENT** = implemented behaviour at `e3a47fe1`; **PROPOSED** = wire cha
 | Row | Value |
 |---|---|
 | Availability | CURRENT |
-| Authentication / scope | Owner bearer and owned facility |
+| Authentication / permission | Owner bearer; `PARKING_MANAGE` |
 | Resource scope | Site of the selected tenant; `parentId` must be in the same site |
 | Request | `{ "type": "FLOOR\|ZONE\|BLOCK", "name": "string", "parentId": "uuid\|null", "capacity": 0, "tenantId": "uuid\|null" }` |
 | Response 200 | `{ "success": true, "data": "<unitId>" }` — the created or resurrected unit id |
@@ -162,7 +162,7 @@ Tags: **CURRENT** = implemented behaviour at `e3a47fe1`; **PROPOSED** = wire cha
 | Row | Value |
 |---|---|
 | Availability | CURRENT (single value) / **PROPOSED** (`vehicleTypes`) |
-| Authentication / scope | Owner bearer and owned facility |
+| Authentication / permission | Owner bearer; `PARKING_MANAGE` |
 | Resource scope | `unitId` must be a live unit of this site |
 | Headers | `Content-Type: application/json` |
 | Request | `{ "unitId": "uuid", "code": "A-01", "vehicleTypes": ["CAR","MOTORCYCLE"], "vehicleType": "CAR", "type": "STANDARD", "tenantId": "uuid\|null" }` |
@@ -235,7 +235,7 @@ Discriminated by `action`. Only the actions that SPARK-238 changes are listed; t
 | Action | Request fields used | Change |
 |---|---|---|
 | `profile` | `code`, `name`, `address`, `latitude`, `longitude` | unchanged (1–50 / 1–255 / 1–2000; paired coordinates in range) |
-| `active` | `active`, and now `windowId` | **PROPOSED** — see [Deactivation](#deactivation-and-maintenance-windows-q3-a4-a10-a11) |
+| `active` | `active`, and now `windowId` | **PROPOSED** — see [Deactivation](#deactivation-and-maintenance-windows) |
 | `renameUnit` | `resourceId`, `name` | unchanged |
 | `capacity` | `resourceId`, `capacity` | unchanged (`0` = no layout limit) |
 | `removeUnit` | `resourceId` | unchanged; `409 UNIT_NOT_EMPTY` when it has children, slots or paths |
@@ -246,7 +246,7 @@ Discriminated by `action`. Only the actions that SPARK-238 changes are listed; t
 | `restoreUnit` | `resourceId` | **PROPOSED** (F06) — explicit restoration of a released unit; rejected `409 UNIT_NOT_EMPTY`-style if the parent or the lot is inactive, and refused when a live sibling now holds the same name (`409 DUPLICATE_IDENTIFIER`) |
 | `restorePath` | `resourceId` | **PROPOSED** (F06) — explicit restoration of a released path; both endpoints must be live |
 | `removePath` | `resourceId` | unchanged |
-| `backup` / `markBackup` | see Operator/backup rows above | unchanged; explicit permissions |
+| `backup` / `markBackup` | see Operator/backup rows above | unchanged; current Owner action scope or assigned Operator site scope |
 
 `configureSlot` — Owner input restriction (A9, corrected per F13):
 
@@ -351,6 +351,8 @@ Reading a structure whose capacity arithmetic is inconsistent must return `avail
 
 ### Deactivation and maintenance windows (Q3, A4, A10, A11)
 
+**Current approved target · 2 December 2026.** Under the approved target, Facility validates authorization, versions and explicit descendants, then commits the authorized same-site change and required durable fact atomically. Downstream unavailability delays Operations reconciliation without vetoing the local commit. Preserve actual occupation, safe physical clearance, accepted rights and Payment-owned financial disposition. This supersedes the historical F04/DE-13 enforcement acknowledgement design below, including its pending-state examples and review checklist. These examples retain their original design context. Complete producer and reconciliation integration remains gated. Use genuine maintenance events under D20. See [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) §17.
+
 Two distinct concepts that must not be conflated (F03). **Lifecycle status** is what the Owner decided about the lot (`ACTIVE` / `INACTIVE`). **Scheduled service availability** is when the lot is closed for use, expressed as windows. A future window never changes `status`, and deactivating the lot is not a way to schedule maintenance.
 
 | Flow | Request | Behaviour |
@@ -426,23 +428,21 @@ The DDL lives in `scripts/database/overlay/parking-structure-maintenance.sql` (i
 
 A table rather than two columns on `parking_sites` because several windows must coexist, scope can narrow to a unit or slot, and the history must survive.
 
-**Enforcement protocol (F04).** The exclusion constraint protects Facility against itself; it cannot serialize a booking accepted in Reservation. Therefore:
+**Enforcement protocol (F04 — Facility producer ready; Operations consumer owned by SPARK-273).** The exclusion constraint protects Facility against itself; it cannot serialize or reconcile reservations accepted in Reservation. Therefore:
 
-1. A window row is created as `enforcement_state = 'pending'` and is **not** claimed to be in force.
-2. Facility asks the authoritative service (Reservation/Operations) to apply the closure and waits for an explicit acknowledgement naming the window and the scope it applied. The acknowledgement is stored in `enforcement_ref` + `acknowledged_at`, and only then does the row become `acknowledged`.
-3. If the call fails, times out, or returns an unrecognized answer, the row stays `pending` (or becomes `failed`) and the API reports it as such — **never as effective**. Reading such a site yields `serviceState: "MAINTENANCE_UNCERTAIN"`, which is deliberately not the same as `MAINTENANCE`.
-4. Facility never holds a database transaction open across that remote call: local insert and remote acknowledgement are separate steps coordinated by the window's own state, exactly like the structure-edit hold/release pattern.
-5. A booking and an activation can therefore both be in flight; the rule is that whichever reaches the authoritative service first wins, and the loser receives a conflict rather than a silently inconsistent state. Proving that requires the other service's acknowledgement — not an overlap count read by Facility.
-6. The same acknowledgement is what lets a reopened lot be checked against *other* still-active closures (see state semantics).
+1. Facility commits the window locally (`enforcement_state = 'acknowledged'` with a monotonic `revision`) and resolves the exact affected unit/slot scope inside the same transaction.
+2. Within that single `FacilityOutboxTransaction`, Facility stages both `LayoutInvalidatedV1` and `FacilityMaintenanceChangedV1` (`ChangeType = "UPSERTED" | "CLEARED"`, `Revision`, `ScopedUnitIds`, `SlotIds`, `StartAtUtc`, `EndAtUtc`), so Facility never blocks on Operations HTTP availability and never holds a DB transaction open across a remote call.
+3. Downstream consumption (`smartpark.facility.maintenance-changed.v1` / `smartpark.facility.capacity-restricted.v1`), Operations-local closure fencing, and reservation/Payment reconciliation are owned by `SPARK-273` (`OperationService`) and are intentionally left out of `feat/SPARK-244-realtime-monitoring`.
+4. `MaintenanceBoundaryTickerWorker` marks `start_notified_at`/`end_notified_at` watermarks at window boundaries and emits layout invalidations so Operator 3D/2D views update automatically without polling.
 
-Which service owns the acknowledgement endpoint, and the wire shape of the closure notice, is **DE-13** — approved in principle, not yet specified. Until it exists, windows are created `pending` and `serviceState` reports `MAINTENANCE_UNCERTAIN`, not `MAINTENANCE`.
+Which service owns the closure mirror and event propagation is **DE-13**. **Facility producer implemented on `feat/SPARK-244-realtime-monitoring`; Operations consumer owned by `SPARK-273`:** `FacilityService` is the authoritative owner of `structure_maintenance_windows` — it commits every schedule/extension/cancellation immediately with `enforcement_state = 'acknowledged'` and a monotonic `revision`, and atomically stages `FacilityMaintenanceChangedV1` (`smartpark.facility.maintenance-changed.v1`) via its MassTransit transactional outbox. Consumer subscription, local closure projection, admission fencing, and reservation/Payment reconciliation in `OperationService` belong to `SPARK-273` per the handoff ownership boundary.
 
 | Operation | Contract |
 |---|---|
 | `GET /api/parking-lots/{id}/maintenance-windows` | List non-cancelled windows of the site, ordered by `lower(window)`, each with `enforcementState`. **APPROVED 2026-10-29** |
-| `POST /api/parking-lots/{id}/maintenance-windows` | Create a window: `{ "start", "end", "unitId"?, "slotId"?, "reason" }` → `201` with the window and `enforcementState: "pending"`. Runs the overlap rule, then the enforcement protocol. **APPROVED 2026-10-29** |
-| `PATCH /api/parking-lots/{id}/maintenance-windows/{windowId}` | **Extend only** while `now < upper(window)`: `{ "end" }` with a later `end`, re-running the overlap rule and re-requesting acknowledgement for the added interval. Never shortens — shortening is a cancellation of the remaining interval plus a new window. **APPROVED 2026-10-29** |
-| `DELETE /api/parking-lots/{id}/maintenance-windows/{windowId}` | Cancel. Allowed before `start`, or after `start` to reopen early **only if** the cancellation does not expose the site to another live window: the response is `409 STRUCTURE_IN_USE` when another active closure still covers `now`, so reopening can never bypass a second closure. **APPROVED 2026-10-29** |
+| `POST /api/parking-lots/{id}/maintenance-windows` | Create a window: `{ "start", "end", "unitId"?, "slotId"?, "reason" }` → `201` with the window (`enforcementState: "acknowledged"`, `revision: 1`) and atomic outbox emission of `FacilityMaintenanceChangedV1` (`UPSERTED`). Runs the overlap rule first. **APPROVED 2026-10-29** |
+| `PATCH /api/parking-lots/{id}/maintenance-windows/{windowId}` | **Extend only** while `now < upper(window)`: `{ "end" }` with a later `end`, re-running the overlap rule, bumping `revision`, and atomically emitting `FacilityMaintenanceChangedV1` (`UPSERTED`). Never shortens — shortening is a cancellation of the remaining interval plus a new window. **APPROVED 2026-10-29** |
+| `DELETE /api/parking-lots/{id}/maintenance-windows/{windowId}` | Cancel, bumping `revision` and atomically emitting `FacilityMaintenanceChangedV1` (`CLEARED`). Allowed before `start`, or after `start` to reopen early **only if** the cancellation does not expose the site to another live window covering that window's scope (`409 STRUCTURE_IN_USE` otherwise). **APPROVED 2026-10-29** |
 
 State semantics (F03):
 
@@ -451,12 +451,14 @@ State semantics (F03):
   - `INACTIVE` — lifecycle `status` is `INACTIVE`/`SUSPENDED` (a permanent Owner decision);
   - `SCHEDULED` — lifecycle `ACTIVE` and a non-cancelled window starts in the future;
   - `MAINTENANCE` — *now* is inside a non-cancelled window **and** enforcement is `acknowledged`;
-  - `MAINTENANCE_UNCERTAIN` — *now* is inside a window whose enforcement is `pending`/`failed`; the Owner must not be told the lot is closed, because admission may still accept bookings;
+  - `MAINTENANCE_UNCERTAIN` — legacy *now* is inside a window whose enforcement is `pending`/`failed`; retained for backward compatibility with rows written before Option B;
   - `ACTIVE` — no window and lifecycle `ACTIVE`.
-- After `end` the structure serves again **automatically** — expiry is not an extension and requires no job. Extension is always an explicit request. Reopening early is an explicit cancellation and is guarded by the other-window check above.
+- After `end` the structure serves again **automatically** — expiry is not an extension and requires no job (`MaintenanceBoundaryTickerWorker` marks `start_notified_at`/`end_notified_at` watermarks and stages layout invalidation). Extension is always an explicit request. Reopening early is an explicit cancellation and is guarded by the other-window check above.
 - Activation is not a lifecycle transition: a window becoming current must never be reported as `status: "MAINTENANCE"` in the listing while `isActive` stays `true`, and `status` in the `parking_sites` lifecycle column is never written by the window lifecycle.
-- Unit-scoped and slot-scoped windows are accepted by the schema and the contract, but **enforcement is DEFERRED** (DE-3): the first implementation validates and stores site-scoped windows only and rejects a scoped request with `400 INVALID_STRUCTURE` rather than storing something it cannot enforce.
-- Propagating the window to admission is the DE-13 acknowledgement; without it the window is authoritative for Facility and advisory for admission, and the read state is `MAINTENANCE_UNCERTAIN` rather than `MAINTENANCE`.
+- Unit-scoped and slot-scoped windows are accepted by the schema and the contract and **enforced** (DE-3). The boundary constraint `ck_window_scope` rejects a slot without its unit, and cross-scope exclusion/overlap checks stop a narrower window from contradicting a wider live closure.
+- Propagating the window to admission uses the asynchronous `DE-13` / `SPARK-273` event flow: Facility commits locally (`acknowledged`, monotonic `revision`) and publishes `FacilityMaintenanceChangedV1` via `FacilityOutboxTransaction` without holding any synchronous HTTP call to Operations; the Operations consumer & reservation reconciliation are owned by `SPARK-273`.
+
+> **Deferred follow-up (`SPARK-273` / Slice 3B).** `OperationService` consumer/reconciliation and any multi-slot replacement catalogue for `FacilityEmergencySlotCandidateProvider` belong to `SPARK-273` and future Slice 3B follow-up PRs rather than `feat/SPARK-244-realtime-monitoring`.
 
 ### Deletion and resurrection
 
@@ -488,7 +490,7 @@ Current status mapping is produced by the API middleware; the target column is w
 | 400 → 404 | `PATH_NOT_FOUND` | `resourceId` is not a live path of this site | Re-read the structure |
 | 400 → 409 | `UNIT_NOT_EMPTY` | `removeUnit` on a unit with children, slots or paths | Remove the children explicitly |
 | 401 | `UNAUTHENTICATED` | Missing, invalid or revoked session | Sign in again |
-| 403 | `FORBIDDEN` | Caller lacks the documented fixed role or the required owned or assigned facility scope | Verify role and resource scope |
+| 403 | `FORBIDDEN` | Tenant outside the caller's scope; the caller is not the site's assigned Operator | Select an authorized tenant / use an assigned lot |
 | 404 | `SITE_NOT_FOUND` | Site missing, soft-deleted or owned by another tenant | Do not retry; re-list own lots |
 | 404 | `UNIT_NOT_FOUND` / `SLOT_NOT_FOUND` | Child id not in this site | Re-read the structure |
 | 409 | `DUPLICATE_IDENTIFIER` | Live slot code, unit name, path code or site code already exists; idempotency key reused with a different request; restoring an identifier that a live sibling now holds | Use a distinct identifier; reuse the key only with the identical body |
@@ -525,8 +527,8 @@ Current status mapping is produced by the API middleware; the target column is w
 |---|---|---|---|---|---|
 | DE-1 | `ROW` unit type absent from the wire and schema | Deferred to V11-DES-04/F14; Sprint 2 ships FLOOR→ZONE→BLOCK and rejects `type: "ROW"` explicitly | `POST /units` | Facility + architecture review | Approved 2026-10-29 (deferral) |
 | DE-2 | A4 says a deactivated lot "disappears from the Owner's list", but the list has no status filter and an Owner needs the row to reactivate it | **Q4 resolved (F12)**: the management list includes inactive/maintenance lots with `status`/`serviceState` and an optional filter. "Disappears" applies to Driver discovery, never to the Owner's management surface | `GET /api/parking-lots` | PM | Approved 2026-10-29 |
-| DE-3 | Unit/slot-scoped maintenance windows | Schema and contract accept the scope; enforcement deferred. Unenforceable scopes are **rejected at the boundary** rather than stored | windows | PM | Approved 2026-10-29 (deferral) |
-| DE-4 | Reservation impact projection has no commitment end time | Blocks A10's `(id, type, start, end)` list; requires an additive Reservation change (`expectedEnd`, `type`) | windows, deactivation | Reservation owner | Approved 2026-10-29 (additive change); **implementation not started** — window creation currently validates only against other windows (`ex_maintenance_windows_site_overlap`), never against live commitments, so the `commitments[]` error extension is not emitted yet |
+| DE-3 | Unit/slot-scoped maintenance windows | **Implemented (`feat/SPARK-244`)**: optional `unitId`/`slotId` scope is stored and enforced (`ck_window_scope`), with cross-scope exclusion/overlap checks; `OperationalMaintenanceOverlay` projects the closure into `GET /operational-layout` and the Operator `LotStatus` Maintenance tab. Replaces the earlier boundary-reject deferral | windows | PM | Approved 2026-10-29 (deferral); **scope enforcement implemented** |
+| DE-4 | Reservation impact projection has no commitment end time | **Facility producer ready (`feat/SPARK-244`); Operations consumer owned by `SPARK-273`:** `FacilityService` publishes `FacilityMaintenanceChangedV1` with nullable `EndAtUtc` and monotonic `Revision`; `OperationService` consumer/reconciliation against live reservations is owned by the `SPARK-273` lane | windows, deactivation | Reservation owner | Approved 2026-10-29 (additive change); **producer ready, consumer in `SPARK-273`** |
 | DE-5 | No maintenance-window table exists | DDL above; approved as part of the SPARK-238 scope | windows | PM + DBA | Approved 2026-10-29 |
 | DE-6 | Legacy slots with `supported_vehicle_type = NULL` | Read must not fail on `Enum.Parse`; report `unclassified`, exclude from pools, block edits until classified; backfill from `slot_compatibilities` | `GET /structure`, all mutations | Facility | Approved 2026-10-29 |
 | DE-7 | Doc/schema drift on slot-code uniqueness | **Resolved (F09)**: both a non-partial site-wide CI index and a partial per-unit CI index exist; the contract specifies site-wide CI with `trim+upper` normalization | `POST /slots` | Facility + DBA | Approved 2026-10-29 |
@@ -535,7 +537,7 @@ Current status mapping is produced by the API middleware; the target column is w
 | DE-10 | Window is not propagated to admission | Superseded by DE-13 | windows | Operations/Reservation | Approved 2026-10-29 (superseded) |
 | DE-11 | 3D binding (`archetype`/`modelFileName`) per lot | Not in this contract; owned by SPARK-228 | — | SPARK-228 | Out of scope |
 | DE-12 | **Reassigned.** The former tombstone item is closed: `structure_removed_resources` was dropped and resurrection is no longer blocked by it | — | — | Facility | Closed 2026-10-29 |
-| DE-13 | Maintenance windows are recorded in Facility but admission is enforced by another service | **F04**: requires an acknowledgement contract (window id + applied scope + version) from Reservation/Operations, plus the additive `expectedEnd`/`type` projection (DE-4). Until it exists a window stays `pending` and reads as `MAINTENANCE_UNCERTAIN`; Facility never claims effectiveness it cannot prove | windows, deactivation | Reservation/Operations owner | Approved in principle 2026-10-29; **wire contract OPEN**; `pending` is the only `enforcement_state` the service writes today — no acknowledgement route exists, and extending a window resets it to `pending` |
+| DE-13 | Maintenance windows are recorded in Facility but admission is enforced by another service | **Facility producer implemented (`feat/SPARK-244`); Operations consumer owned by `SPARK-273`:** Facility commits `acknowledged` with monotonic `revision` and atomically stages `FacilityMaintenanceChangedV1` (`smartpark.facility.maintenance-changed.v1`) via `FacilityOutboxTransaction`, while `MaintenanceBoundaryTickerWorker` invalidates boundaries; `OperationService` subscription, local closure projection and admission fencing are owned by `SPARK-273` | windows, deactivation | Reservation/Operations owner | Approved 2026-10-29; **Facility producer implemented, consumer owned by `SPARK-273`** |
 | DE-14 | The gate claim query is the only consumer of the projection column and ignores `slot_compatibilities` | **F05**: claim must become table-aware with a projection fallback, otherwise a dual-compatible slot is unclaimable in its secondary category. P2 work, not a doc fix | internal gate claim | Facility | Approved 2026-10-29 (implementation required) |
 | DE-15 | Automatic resurrection on create allowed a delayed retry to undo a deliberate delete | **F06 resolved**: registration never restores; `IDENTIFIER_RELEASED` plus explicit `restoreSlot`/`restoreUnit`/`restorePath` | `POST /slots`, `POST /units`, `POST /paths`, PATCH | Facility | Approved 2026-10-29 |
 | DE-16 | Capacity is exposed by serializing a domain aggregate with throwing computed properties | **F07 resolved**: typed read DTO; three separate numbers (registered count, configured limit, operational availability); no fabricated or merged value | `GET /structure`, `GET /operational-layout` | Facility + SPARK-228 (shared read path) | Approved 2026-10-29; shared-file ownership to confirm with SPARK-228 |
@@ -568,7 +570,7 @@ If **any** item fails, mutate **none**; return **per-item validation errors** wi
 | Row | Value |
 |---|---|
 | Method / URL | `POST /api/parking-lots/{id}/structure/batch` — **PROPOSED**, owner of the wire detail is SPARK-238 (replaces the old V11-DES-09 deferral) |
-| Authentication / scope | Owner bearer and owned facility |
+| Authentication / permission | Owner bearer; `PARKING_MANAGE` |
 | Resource scope | Every item must resolve inside `{id}`; one lot per request. An item outside the site is reported **per item** as `NOT_FOUND` and the whole batch is rejected with `409 STRUCTURE_CONFLICT`, nothing applied — the same outcome as the Failure row below. There is no separate `400` cross-lot path: reporting which ids exist elsewhere would leak foreign-lot existence, so scope failure and missing-resource failure are deliberately indistinguishable |
 | Headers | `Content-Type: application/json`; `Idempotency-Key` required |
 | Request | `{ "idempotencyKey": "uuid", "items": [ { "action": "active", "resourceId": "uuid", "expectedUpdatedAt": "…" }, … ] }` — 1–50 items, `action` restricted to the deactivation family (`active`, `removeUnit`, `removeSlot`, `removePath`, `markBackup`) |
@@ -596,7 +598,7 @@ Facility owns structural/service configuration; Operations owns accepted occupan
 
 Keep physical state/occupancy separate from RESERVED/PROTECTED/BACKUP; an operational marking never changes physical reality. Category/scope capacity accounts for occupied, protected, pending-payment, effective backup and unavailable coverage without double subtraction. Configured backup and eligible marked backup overlap count once; child availability with unsplit inherited backup remains unknown/null, never fabricated. Available-only pass coverage grants no capacity guarantee.
 
-Destructive changes and reductions preserve occupied vehicles, historical associations and accepted commitments. Use Operations impact/reallocation priority and Payment exception/refund contracts; missing dependencies remain pending/failed. Same idempotency identity binds actor/lot/exact request. Durable physical commit and projection acknowledgement remain distinct: after a lost acknowledgement, reconcile/publish the same result, do not reapply an edit or release an unknown commit blindly. Emergency actual physical closure and recovery remain governed by canonical state transitions, without pretending an emergency frees occupied capacity.
+Destructive changes and reductions preserve occupied vehicles, historical associations and accepted commitments. Operations handles impact and reallocation after the Facility-local commit. Payment handles financial exceptions and refunds. Missing downstream dependencies delay reconciliation. Same idempotency identity binds actor/lot/exact request. Durable physical commit and projection acknowledgement remain distinct: after a lost acknowledgement, reconcile/publish the same result, do not reapply an edit or release an unknown commit blindly. Emergency actual physical closure and recovery remain governed by canonical state transitions, without pretending an emergency frees occupied capacity.
 
 Retain safe validation/authentication/scope/not-found, duplicate identifier, structure busy/in-use/conflict and unavailable-dependency outcomes. Existing middleware disagrees on some HTTP mappings (`PATH_NOT_FOUND`, `UNIT_NOT_EMPTY`, capacity errors); final mapping and new per-item batch payload are V11-DES-03/V11-DES-09, not a claimed uniform RFC problem-details contract.
 
@@ -605,7 +607,7 @@ Retain safe validation/authentication/scope/not-found, duplicate identifier, str
 | DEC-LOT-01 | Outdoor floorless root-zone support retained. |
 | DEC-LOT-02 | Backup overlap counted once; canonical capacity rules govern. |
 | DEC-LOT-03 | Pending payment consumes claim availability but is not confirmed reservation. |
-| DEC-LOT-04 | Scoped Operator override; Owner backup marking only with explicit grant. |
+| DEC-LOT-04 | Scoped Operator assignment; Owner backup marking by its own action authority. The former delegable `SLOT_OVERRIDE`/`BACKUP_*` permission codes are retired by SPARK-237. |
 | DEC-LOT-05 | No cross-service database writes; Facility/Operations/User/Payment/IoT authority replaces legacy Parking ownership. |
 | DEC-LOT-06 | Model/layout metadata is not operational authority; fixed assets unchanged. |
 

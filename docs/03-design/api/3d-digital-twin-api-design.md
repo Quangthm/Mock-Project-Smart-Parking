@@ -16,6 +16,8 @@
 
 ## Document Set
 
+> **Historical allocation and reconciliation notice · 2 December 2026.** The five-minute reconciliation-worker cadence and T−5 milestone in this document record earlier design directions. Current reservation and allocation timing follows the [approved SPARK-273 architecture](../../05-project-management/decision-log/SPARK-273-Architecture-Decisions-v0.8.md) and [later amendment](../../05-project-management/decision-log/2026-11-18-SPARK-273-reservation-contract-amendment.md). Current availability, actual occupation and refresh semantics follow the [canonical SPARK-272 architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md). No new polling worker or scheduler is authorized. Implementation and activation require separate evidence. Ten distinct historical source-link targets remain unresolved across eleven references. The independent SPARK-228 layout contract retains its scope.
+
 This document is the **hub** for the 3D Digital Twin contract. It stays normative for the definitions the individual task scopes share:
 
 | Document | Scope | Status |
@@ -161,7 +163,7 @@ Một trường hợp phức tạp xảy ra khi: Xe A đang đỗ tại Slot X (
       * **Hạn chót $T_{\text{start}} - 5\text{m}$**: vẫn chưa có hold $\implies$ phân bổ vào slot dự phòng (`BACKUP`) của lot và thông báo Driver B; **không còn slot `BACKUP` khả dụng** $\implies$ reservation bị **huỷ**, kích hoạt luồng hoàn trả theo chính sách hoàn tiền hiện hành (không tự đặt mức hoàn mới), và thông báo cho Driver B. Reservation không được treo vô hạn.
     * **Vòng đời một dòng `slot_allocations` (đúng 3 giá trị chuẩn, không thêm giá trị thứ tư)**:
       * `RESERVED` — slot đã được khoá cho khung giờ của Xe B nhưng xe chưa vào. Đây chính là "ứng viên" mà giai đoạn 2 dùng.
-      * `OCCUPIED` — xe đã vào đúng slot đó (check-in), chuyển từ `RESERVED`.
+      * `OCCUPIED` — Operations đã ghi nhận xe đỗ tại ô đó, tách biệt với check-in và chuyển từ `RESERVED`.
       * `RELEASED` — xe đã rời slot (checkout) hoặc hold được trả lại; dòng này không còn tham gia ràng buộc chồng lấn.
       * Ràng buộc `EXCLUDE USING gist (slot_id WITH =, tstzrange(allocated_start_time, allocated_end_time) WITH &&) WHERE (allocation_status IN ('RESERVED','OCCUPIED'))` bảo đảm một slot không thể bị hai reservation khoá trùng khung giờ; dòng `RELEASED` được miễn trừ nên lịch sử vẫn giữ được.
 3. **Quy Tắc Xử Lý Khi Có Xung Đột (No Displacement & Automated Re-allocation)**:
@@ -487,7 +489,7 @@ To fulfill the Sprint 3 vertical slice requirements for Operator lot monitoring 
     * **Strict UI Constraint**: The 3D Three.js renderer highlights the aggregate `Zone_A` perimeter boundary / badge and **MUST NEVER invent or randomly place a 3D proxy vehicle or slot-level glowing halo on an unallocated stall mesh**.
 
 #### 4.6.3. Operations Lifecycle Authority & State Deduplication (SPARK-244 AC-4, AC-5, AC-6, AC-9)
-1. **Accepted Check-In (`POST /internal/gate/check-in`)**: Transitions projection to `physicalState = "OCCUPIED"` solely from authoritative gate/sensor confirmation. The 3D UI has zero authority to create occupancy.
+1. **Accepted Check-In and recorded placement**: Admission can establish an unlocated visit. Only authoritative Operations-recorded placement establishes actual occupation for a specific SlotId. Facility composes authorized views using genuine IDs and compatible mapping revisions. The separate SPARK-228 layout wire retains its versioned scope. See [canonical availability architecture](../../02-architecture/architecture-decisions/SPARK-272-Availability-Architecture-and-Integration.md) §§13–15 and the [private resource availability specification](SPARK-272-resource-availability.md).
 2. **Accepted Checkout / Payment (`POST /api/payments`)**: Payment settlement alone updates financial ledgers (`payment_status = "PAID"`). It **DOES NOT** release the 3D projected occupancy; the slot remains `physicalState = "OCCUPIED"` until actual physical departure.
 3. **Actual Departure (`POST /internal/gate/check-out`)**: Vehicle passing the exit gate barrier triggers `SlotStateChanged(physicalState = "AVAILABLE")` exactly once.
 4. **Duplicate / Replayed Event Deduplication**: All event handlers on the 3D client key updates by immutable primary key `slotId`. Replayed or duplicated network messages overwrite the same slot node idempotently with zero duplicate visual side-effects.
@@ -954,7 +956,7 @@ The following requirements are explicitly classified under **Sprint 3 (SPARK-244
 * **TC-244-02 (Requested vs Allocated Position Distinction — SPARK-244 AC-2)**:
   * Calling `/operational-layout` with an Operator Bearer token for an assigned lot where an approaching reservation was reallocated returns `operatorContext.approachingReservation` containing distinct `requestedSlotCode` and `allocatedSlotCode`, with `isReallocated: true`.
 * **TC-244-03 (Check-in to Occupied Live Transition — SPARK-244 AC-4 / FR-GATE-04)**:
-  * An entry gate check-in barrier event for an active reservation triggers a SignalR push update transitioning the assigned slot to `physicalState: "OCCUPIED"` and `reservationState: "UNRESERVED"` without requiring full polling refresh.
+  * Verify admission alone leaves the actual bay unproven. Once Operations records genuine placement, verify the authorized read and supported scoped refresh reflect the correct resource. Keep reservation/protection and actual occupation independently visible.
 * **TC-244-04 (Departure Release-Once Event Semantics — SPARK-244 AC-6 / FR-GATE-04)**:
   * When a parked vehicle departs through the exit barrier, an authoritative departure event transitions `physicalState: "AVAILABLE"` and resets session tracking. Re-firing duplicate departure triggers executes as a no-op (releases exactly once).
 * **TC-244-05 (Payment Checkout Occupancy Persistence — SPARK-244 AC-5)**:

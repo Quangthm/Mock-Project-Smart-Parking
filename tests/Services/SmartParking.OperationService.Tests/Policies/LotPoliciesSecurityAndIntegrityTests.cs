@@ -16,7 +16,7 @@ public class LotPoliciesSecurityAndIntegrityTests
 {
     private sealed class StubOwnerIdentityClient(Guid userId, params Guid[] tenantIds) : IOwnerIdentityClient
     {
-        public Task<OwnerIdentityScope> GetOwnerScopeAsync(string permission = "PARKING_MANAGE", CancellationToken ct = default)
+        public Task<OwnerIdentityScope> GetOwnerScopeAsync(CancellationToken ct = default)
         {
             return Task.FromResult(new OwnerIdentityScope(userId, tenantIds));
         }
@@ -47,7 +47,8 @@ public class LotPoliciesSecurityAndIntegrityTests
             AllocationLeadTimeMinutes = 60,
             OccupancyValidityTimespanHours = 4,
             MaxAdvanceBookingDays = 7,
-            InterBookingBufferMinutes = 0
+            InterBookingBufferMinutes = 0,
+            OverrideBounds = "{\"PAYMENT_HOLD_DURATION\":{\"Minimum\":5,\"Maximum\":30},\"RESERVATION_MIN_DURATION\":{\"Minimum\":15,\"Maximum\":60}}"
         });
         db.SaveChanges();
 

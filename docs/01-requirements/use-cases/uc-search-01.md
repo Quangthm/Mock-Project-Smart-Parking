@@ -22,6 +22,8 @@ Location selected or permission requested.
 5. Select lot details and use an explicit button to open that lot's internal 2D/3D page with category/interval context; revalidate backend booking capacity/terms.
 6. Optionally open external-map directions. Embedded routing/turn-by-turn is excluded; show travel estimate only with an actual source, otherwise omit/defer it. Haversine is not road distance or ETA.
 
+Public search supports current or a paired interval. Explicit future-point selection remains an approved separate review. The six-field feature contract filters and ranks by confirmed count. A positive exact value or certified minimum can qualify; zero minimum, exact zero and unknown are distinct. Stale evidence can withdraw both counts. A successful filtered-empty result is distinct from dependency failure. Preserve keyword and authorized last-booked origin where applicable. Search remains advisory and booking requires its independent guard and quote. See the [public parking-search specification](../../03-design/api/SPARK-272-parking-search.md).
+
 ## Alternatives and failures
 
 Denied GPS, empty results, provider failure and stale/disconnected availability are distinct. Neither cached markers nor internal model selection reserves/guarantees capacity; backend reconfirms.

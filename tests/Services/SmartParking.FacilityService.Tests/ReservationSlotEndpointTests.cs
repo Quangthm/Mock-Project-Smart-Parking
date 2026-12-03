@@ -33,8 +33,6 @@ public sealed class ReservationSlotEndpointTests
             builder.Host.ConfigureContainer<IServiceCollection>((_, services) =>
             {
                 services.AddSingleton<IReservationSlotReader>(new EmptyReservationDependencies { Slot = slot });
-                var worker = services.FirstOrDefault(d => d.ImplementationType == typeof(StructureSynchronizationWorker));
-                if (worker is not null) services.Remove(worker);
             });
         });
         await host.StartAsync();
