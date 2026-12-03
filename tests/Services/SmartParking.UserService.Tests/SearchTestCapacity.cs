@@ -22,10 +22,12 @@ internal sealed class SearchTestCapacity(SearchTestClock clock, string mode) : I
     public Dictionary<Guid, AvailabilityMeasure> Measures { get; } = [];
     public TimeSpan EvaluationAge;
     public List<int> BatchSizes { get; } = [];
+    public IReadOnlyList<DiscoveryCapacityScope> LastScopes { get; private set; } = [];
     public async Task<IReadOnlyList<DiscoveryCapacityResult>> ReadAsync(IReadOnlyList<DiscoveryCapacityScope> sites,
         string category, DateTimeOffset? targetAt, ReservationInterval? stay, CancellationToken ct)
     {
         BatchSizes.Add(sites.Count);
+        LastScopes = sites;
         ct.ThrowIfCancellationRequested();
         if (mode == "stall")
         {

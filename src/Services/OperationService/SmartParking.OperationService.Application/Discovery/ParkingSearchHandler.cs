@@ -186,7 +186,8 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
         {
             var evidence = await owners.Candidates(requested, filter, at, ct);
             var scopes = new List<DiscoveryCapacityScope>(requested.Length);
-            var kind = filter.StartAt is null ? "current" : "interval";
+            var interval = filter.StartAt.HasValue;
+            var kind = interval ? "interval" : "current";
             var slotsInBatch = 0;
             if (evidence.AsOf == default || evidence.At != at || evidence.StartAt != filter.StartAt ||
                 evidence.EndAt != filter.EndAt || evidence.Items?.Length != requested.Length)
@@ -198,7 +199,8 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                     item.Slots is null) throw DiscoveryFailure.Unavailable();
                 if (Fresh(evidence.AsOf, clock.GetUtcNow())) tenants.Add(site.SiteId, item.TenantId);
                 foreach (var slot in item.Slots)
-                    if (slot is null || slot.SlotId == Guid.Empty || !registeredSlots.Add(slot.SlotId) || ++slotsInBatch > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch)
+                    if (slot is null || slot.SlotId == Guid.Empty || !registeredSlots.Add(slot.SlotId) ||
+                        ++slotsInBatch > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch)
                         throw DiscoveryFailure.Unavailable();
                 facilityTimes.Add(site.SiteId, evidence.AsOf);
                 var fresh = Fresh(evidence.AsOf, clock.GetUtcNow());
@@ -207,10 +209,13 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                     counts.Add(site.SiteId, Availability.Unknown(kind, null, fresh ? "unknown" : "stale"));
                     continue;
                 }
+                // Facility supplies evidence for the selected point or original stay only.
                 scopes.Add(new(item.TenantId, site.SiteId, version, evidence.AsOf,
-                    item.Slots.Select(slot => new NamedCapacityResource(slot.SlotId, ["CAR"],
-                        slot.Eligible, filter.StartAt.HasValue ? slot.Eligible : null, slot.FixedBackup)).ToArray(),
-                    PointStockComplete: filter.StartAt is null, StayStockComplete: filter.StartAt.HasValue));
+                    item.Slots.Select(s => new NamedCapacityResource(s.SlotId, ["CAR"],
+                        EligibleAtPoint: interval ? null : s.Eligible,
+                        EligibleThroughoutRequestedStay: interval ? s.Eligible : null,
+                        FixedBackup: s.FixedBackup)).ToArray(),
+                    PointStockComplete: !interval, StayStockComplete: interval));
             }
             if (scopes.Count == 0) return counts;
             var stay = filter.StartAt is { } start ? new ReservationInterval(start, filter.EndAt!.Value) : null;
