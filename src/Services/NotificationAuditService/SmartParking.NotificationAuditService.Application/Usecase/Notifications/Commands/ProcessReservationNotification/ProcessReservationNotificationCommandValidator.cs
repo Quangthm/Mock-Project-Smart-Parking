@@ -12,10 +12,9 @@ public class ProcessReservationNotificationCommandValidator : AbstractValidator<
         RuleFor(x => x.ReservationId)
             .NotEmpty().WithMessage("ReservationId is required.");
 
-        RuleFor(x => x.DriverId)
-            .NotEmpty().WithMessage("DriverId is required.");
-
-        RuleFor(x => x.SlotCode)
-            .NotEmpty().WithMessage("SlotCode is required.");
+        RuleFor(x => x)
+            .Must(x => (x.UserId.HasValue && x.UserId.Value != Guid.Empty) ||
+                       (x.AccountId.HasValue && x.AccountId.Value != Guid.Empty))
+            .WithMessage("UserId or AccountId is required.");
     }
 }

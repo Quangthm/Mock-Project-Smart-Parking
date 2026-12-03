@@ -7,7 +7,7 @@ import { BrandLogo, BrandWordmark } from "../../../components/brand/BrandLogo"
 import { PageHeader } from "../../../components/ui/PageHeader"
 import { PasswordVisibilityButton, PasswordVisibilityIcon } from "../../../components/forms/PasswordVisibilityIcon"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
-import { authApi, AuthApiError, type MfaLoginChallenge } from "../../../lib/authApi"
+import { authApi, AuthApiError, getSessionGeneration, type MfaLoginChallenge } from "../../../lib/authApi"
 import { TurnstileWidget, type TurnstileWidgetRef } from "../../../components/common/TurnstileWidget"
 import { resumePendingSignIn } from "../pendingRegistrationSignIn"
 import { pendingDriverKey } from "../Sign Up/DriverOtpForm"
@@ -108,12 +108,11 @@ export function SignIn({ flow = "password" }: { flow?: "password" | "email-otp" 
         details: `User signed in as ${user.role}`,
       })
 
-      store.notifyUser(
-        user.id,
-        "LOGIN_SUCCESS",
-        "Successful login",
-        "You have successfully logged in.",
-      )
+      if (user.role !== "driver") {
+        store.notifyUser(user.id, "LOGIN_SUCCESS", "Successful login", "You have successfully logged in.")
+      } else {
+        showUiToast("Signed in successfully", `Welcome back, ${user.name}.`, "success", getSessionGeneration())
+      }
 
       sessionStorage.removeItem(pendingDriverKey)
       sessionStorage.removeItem("sp_pending_owner_registration")
@@ -123,7 +122,7 @@ export function SignIn({ flow = "password" }: { flow?: "password" | "email-otp" 
       setUser(signedInUser)
       setView(user.role)
       navigate(getUserHomePath(user), { replace: true })
-      showUiToast("Signed in", `Welcome back, ${user.name}.`)
+      if (user.role !== "driver") showUiToast("Signed in", `Welcome back, ${user.name}.`)
 
     } catch (error) {
       const isRateLimited = error instanceof AuthApiError && error.status === 429

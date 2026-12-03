@@ -1,5 +1,5 @@
-import { Children, isValidElement, useEffect, useId, useRef, useState } from "react"
-import type { CSSProperties, ReactElement, ReactNode, SelectHTMLAttributes } from "react"
+import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import type { CSSProperties, ReactNode, SelectHTMLAttributes } from "react"
 import { createPortal } from "react-dom"
 
 type SelectOption = { value: string; label: string; disabled: boolean }
@@ -13,20 +13,31 @@ function optionText(content: ReactNode): string {
   return Children.toArray(content).map((child) => isValidElement<{ children?: ReactNode }>(child) ? optionText(child.props.children) : optionText(child)).join("")
 }
 
+function readOptions(children: ReactNode, groupDisabled = false): SelectOption[] {
+  return Children.toArray(children).flatMap((child) => {
+    if (!isValidElement<{ value?: string | number; disabled?: boolean; children?: ReactNode }>(child) || child.type !== "option") return []
+    const label = optionText(child.props.children)
+    return [{ value: String(child.props.value ?? label), label, disabled: groupDisabled || Boolean(child.props.disabled) }]
+  })
+}
+
 export function RoundedSelect({ children, className = "", style, value, disabled, required, id, title, onChange, ...nativeProps }: RoundedSelectProps) {
-  const options = Children.toArray(children)
-    .filter((child): child is ReactElement<{ value?: string | number; disabled?: boolean; children?: ReactNode }> => isValidElement(child) && child.type === "option")
-    .map((option): SelectOption => ({
-      value: String(option.props.value ?? optionText(option.props.children)),
-      label: optionText(option.props.children),
-      disabled: Boolean(option.props.disabled),
-    }))
+  const sections = Children.toArray(children).flatMap((child) => {
+    if (isValidElement<{ label: string; disabled?: boolean; children?: ReactNode }>(child) && child.type === "optgroup") {
+      const options = readOptions(child.props.children, child.props.disabled)
+      return options.length ? [{ label: child.props.label, options }] : []
+    }
+    return readOptions(child).map((option) => ({ label: "", options: [option] }))
+  })
+  const options = sections.flatMap((section) => section.options)
+  const groupCount = sections.filter((section) => section.label).length
   const selectedValue = String(value ?? "")
   const selected = options.find((option) => option.value === selectedValue)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<number | undefined>(undefined)
   const openFrame = useRef<number | undefined>(undefined)
+  const initialFocus = useRef<"first" | "last">("first")
   const menuRequested = useRef(false)
   const [present, setPresent] = useState(false)
   const [open, setOpen] = useState(false)
@@ -60,6 +71,7 @@ export function RoundedSelect({ children, className = "", style, value, disabled
     const trigger = triggerRef.current
     if (!trigger) return
     menuRequested.current = true
+    initialFocus.current = focusIndex
     const rect = trigger.getBoundingClientRect()
     const width = Math.min(Math.max(rect.width, 188), window.innerWidth - 24)
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))
@@ -68,7 +80,7 @@ export function RoundedSelect({ children, className = "", style, value, disabled
     const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight)
     const belowSpace = viewportBottom - rect.bottom - 16
     const aboveSpace = rect.top - viewportTop - 16
-    const expectedHeight = Math.min(options.length * 44 + 16, 320)
+    const expectedHeight = Math.min(options.length * 44 + groupCount * 32 + 16, 320)
     const above = belowSpace < expectedHeight && aboveSpace > belowSpace
     const maxHeight = Math.min(320, Math.max(44, (above ? aboveSpace : belowSpace) - 8))
     const height = Math.min(expectedHeight, maxHeight)
@@ -77,14 +89,20 @@ export function RoundedSelect({ children, className = "", style, value, disabled
     setPlacement(above ? "above" : "below")
     setMenuStyle({ ...colors, position: "fixed", top: above ? rect.top - height - 8 : rect.bottom + 8, left, width, maxHeight } as CSSProperties)
     setPresent(true)
-    openFrame.current = window.requestAnimationFrame(() => {
-      setOpen(true)
-      openFrame.current = window.requestAnimationFrame(() => {
-        const choices = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)')
-        if (choices?.length) choices[focusIndex === "first" ? 0 : choices.length - 1]?.focus({ preventScroll: true })
-      })
-    })
+    openFrame.current = window.requestAnimationFrame(() => setOpen(true))
   }
+
+  useLayoutEffect(() => {
+    if (!open || !menuRef.current) return
+    const menu = menuRef.current
+    const choices = menu.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)')
+    const choice = choices[initialFocus.current === "first" ? 0 : choices.length - 1]
+    if (!choice) return
+    choice.focus({ preventScroll: true })
+    if (groupCount) {
+      menu.scrollTop = initialFocus.current === "first" ? 0 : choice.offsetTop + choice.offsetHeight - menu.clientHeight
+    }
+  }, [open, groupCount])
 
   useEffect(() => {
     if (!present) return
@@ -111,6 +129,14 @@ export function RoundedSelect({ children, className = "", style, value, disabled
     window.clearTimeout(closeTimer.current)
     window.cancelAnimationFrame(openFrame.current ?? 0)
   }, [])
+
+  function renderOption(option: SelectOption, index: number) {
+    return (
+      <button key={`${option.value}-${index}`} type="button" role="option" aria-selected={option.value === selectedValue} disabled={option.disabled} onClick={() => { onChange?.({ target: { value: option.value } }); closeMenu(true) }}>
+        <span>{option.label}</span><span className="sp-rounded-select-check" aria-hidden="true">{option.value === selectedValue ? "✓" : ""}</span>
+      </button>
+    )
+  }
 
   return (
     <span className={`sp-rounded-select ${className}`} style={style} onKeyDown={(event) => {
@@ -144,11 +170,18 @@ export function RoundedSelect({ children, className = "", style, value, disabled
           const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length
           choices[next]?.focus()
         }}>
-          {options.map((option, index) => (
-            <button key={`${option.value}-${index}`} type="button" role="option" aria-selected={option.value === selectedValue} disabled={option.disabled} onClick={() => { onChange?.({ target: { value: option.value } }); closeMenu(true) }}>
-              <span>{option.label}</span><span className="sp-rounded-select-check" aria-hidden="true">{option.value === selectedValue ? "✓" : ""}</span>
-            </button>
-          ))}
+          {sections.map((section, index) => {
+            if (!section.label) {
+              const [option] = section.options
+              return groupCount && option.value === "" && option.disabled ? null : renderOption(option, index)
+            }
+            return (
+              <div className="sp-rounded-select-group" key={index} role="group" aria-labelledby={`${menuId}-group-${index}`}>
+                <div className="sp-rounded-select-group-label" id={`${menuId}-group-${index}`}>{section.label}</div>
+                {section.options.map(renderOption)}
+              </div>
+            )
+          })}
         </div>, document.body,
       )}
     </span>

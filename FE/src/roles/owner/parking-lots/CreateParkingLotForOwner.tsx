@@ -813,8 +813,10 @@ export function OnboardingWizard({
                     {CITIES.map(city => <option key={city.code} value={city.code}>{city.code === "HCM" ? "TP.HCM" : city.name}</option>)}
                   </RoundedSelect>
                 </div>
-                <div>
-                  <label className="label" htmlFor="owner-setup-district">Former district / area (optional)</label>
+                <div className="min-w-0">
+                  <label className="label" htmlFor="owner-setup-district">
+                    Former district / area <span className="ml-1 text-xs font-normal text-[var(--muted)]">(optional)</span>
+                  </label>
                   <RoundedSelect id="owner-setup-district" className="input" value={otherDistrict ? "__other__" : district} onChange={event => {
                     const custom = event.target.value === "__other__"
                     setOtherDistrict(custom)
@@ -826,7 +828,19 @@ export function OnboardingWizard({
                     {(DISTRICTS_BY_PROVINCE[provinceCode] ?? []).map(name => <option key={name} value={name}>{name}</option>)}
                     <option value="__other__">Other district / area</option>
                   </RoundedSelect>
-                  {otherDistrict && <input className="input mt-2" aria-label="Other district or area" value={district} onChange={event => { setDistrict(event.target.value); setSelectedLocation(null); setLocationPickerOpen(false) }} placeholder="Enter former district or area" maxLength={120} />}
+                  {otherDistrict && (
+                    <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3">
+                      <label className="label" htmlFor="owner-setup-district-other">Enter area name</label>
+                      <input
+                        id="owner-setup-district-other"
+                        className="input"
+                        placeholder="e.g. Tam Hiep"
+                        value={district}
+                        onChange={event => { setDistrict(event.target.value); setSelectedLocation(null); setLocationPickerOpen(false) }}
+                        maxLength={120}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
               <WardField key={provinceCode} id="owner-setup-ward" provinceCode={provinceCode} value={ward} required

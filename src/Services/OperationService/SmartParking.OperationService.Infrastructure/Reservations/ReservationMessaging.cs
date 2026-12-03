@@ -36,6 +36,8 @@ public static class ReservationMessaging
             services.AddReservationScheduler(configuration);
             services.AddScoped<AdmissionMessages>();
             services.AddScoped<IAdmissionMessages>(provider => provider.GetRequiredService<AdmissionMessages>());
+            services.AddScoped<CancellationMessages>();
+            services.AddScoped<ICancellationMessages>(provider => provider.GetRequiredService<CancellationMessages>());
         }
         if (sagaEnabled)
         {
@@ -45,9 +47,13 @@ public static class ReservationMessaging
                 throw new InvalidOperationException("Saga endpoints require restricted credentials and durable outbox delivery.");
             if (configuration.GetValue<bool>("ReservationIntegration:Enabled") &&
                 configuration.GetValue<bool>("ReservationIntegration:ReviewedSettlementEnabled"))
+            {
                 services.TryAddScoped<IQuoteAdmissionStarter>(provider => provider.GetRequiredService<AdmissionMessages>());
+                services.TryAddScoped<ICancellationSagaStarter>(provider => provider.GetRequiredService<CancellationMessages>());
+            }
         }
         services.TryAddScoped<IQuoteAdmissionStarter, UnavailableQuoteAdmissionStarter>();
+        services.TryAddScoped<ICancellationSagaStarter, UnavailableCancellationSagaStarter>();
         var auditEnabled = configuration.GetValue<bool>("Messaging:AuditEnabled");
         var gateCheckoutEnabled = configuration.GetValue<bool>("Messaging:Enabled");
         var layoutRelayEnabled = configuration.GetValue<bool>("Messaging:LayoutRelayEnabled");
@@ -88,7 +94,15 @@ public static class ReservationMessaging
                 registration.AddConsumer<QuoteEvaluationConsumer>();
                 registration.AddConsumer<PlateDecisionConsumer>();
                 registration.AddConsumer<SlotDecisionConsumer>();
+                registration.AddConsumer<CancellationFinalizationConsumer>();
                 registration.AddSagaStateMachine<ReservationAdmissionMachine, Persistence.Entities.ReservationAdmissionState>()
+                    .EntityFrameworkRepository(repository =>
+                    {
+                        repository.ConcurrencyMode = ConcurrencyMode.Pessimistic;
+                        repository.ExistingDbContext<ReservationDbContext>();
+                        repository.UsePostgres();
+                    });
+                registration.AddSagaStateMachine<ReservationCancellationMachine, Persistence.Entities.ReservationCancellationState>()
                     .EntityFrameworkRepository(repository =>
                     {
                         repository.ConcurrencyMode = ConcurrencyMode.Pessimistic;
@@ -109,6 +123,7 @@ public static class ReservationMessaging
             if (gateCheckoutEnabled)
             {
                 registration.AddConsumer<PaymentSucceededConsumer>();
+                registration.AddConsumer<Infrastructure.Messaging.AppealRefundStatusSyncedConsumer>();
             }
             if (layoutRelayEnabled)
             {
@@ -140,6 +155,10 @@ public static class ReservationMessaging
                         });
                 }
                 bus.Message<PaymentSucceededV1>(message => message.SetEntityName("smartpark.payment.payment-succeeded.v1"));
+                bus.Message<Application.Contracts.Appeals.AppealStatusChangedV1>(message =>
+                    message.SetEntityName(Application.Contracts.Appeals.AppealNotificationEndpoints.AppealStatusChangedExchange));
+                bus.Message<Infrastructure.Messaging.RefundStatusChangedV1>(message =>
+                    message.SetEntityName(Application.Contracts.Appeals.AppealNotificationEndpoints.RefundStatusChangedExchange));
                 bus.Message<FacilityLayoutInvalidatedMessage>(message => message.SetEntityName(FacilityLayoutInvalidationTopology.ExchangeName));
                 if (gateCheckoutEnabled)
                 {
@@ -148,6 +167,12 @@ public static class ReservationMessaging
                         endpoint.UseMessageRetry(retry => retry.Intervals(
                             TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
                         endpoint.ConfigureConsumer<PaymentSucceededConsumer>(context);
+                    });
+                    bus.ReceiveEndpoint(Application.Contracts.Appeals.AppealNotificationEndpoints.OperationsRefundSyncQueue, endpoint =>
+                    {
+                        endpoint.UseMessageRetry(retry => retry.Intervals(
+                            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
+                        endpoint.ConfigureConsumer<Infrastructure.Messaging.AppealRefundStatusSyncedConsumer>(context);
                     });
                 }
                 if (layoutRelayEnabled)
@@ -257,6 +282,19 @@ public static class ReservationMessaging
                         endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromMilliseconds(250)));
                         endpoint.UseEntityFrameworkOutbox<ReservationDbContext>(context);
                         endpoint.ConfigureSaga<Persistence.Entities.ReservationAdmissionState>(context);
+                    });
+                    bus.ReceiveEndpoint(CancellationMessages.FinalizationQueue, endpoint =>
+                    {
+                        endpoint.ConfigureConsumeTopology = false;
+                        endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(1)));
+                        endpoint.ConfigureConsumer<CancellationFinalizationConsumer>(context);
+                    });
+                    bus.ReceiveEndpoint(CancellationMessages.SagaQueue, endpoint =>
+                    {
+                        endpoint.ConfigureConsumeTopology = false;
+                        endpoint.UseMessageRetry(r => r.Interval(3, TimeSpan.FromMilliseconds(250)));
+                        endpoint.UseEntityFrameworkOutbox<ReservationDbContext>(context);
+                        endpoint.ConfigureSaga<Persistence.Entities.ReservationCancellationState>(context);
                     });
                 }
                 if (sagaEnabled) bus.ReceiveEndpoint(AccountAccessEndpoints.Decisions, endpoint =>

@@ -9,6 +9,7 @@ using SmartParking.PaymentService.Domain.Events;
 using SmartParking.PaymentService.Domain.Exceptions;
 using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.Reservations;
+using SmartParking.PaymentService.Application.Usecase.PassPlans;
 
 namespace SmartParking.PaymentService.Application.Usecase.GetPaymentStatus;
 
@@ -22,6 +23,7 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
     private readonly IPaymentGatewayPort _gatewayPort;
     private readonly ILogger<GetPaymentStatusQueryHandler> _logger;
     private readonly ReviewedPayOsSettlement _reviewedSettlement;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public GetPaymentStatusQueryHandler(
         IPaymentTransactionRepository transactionRepository,
@@ -31,7 +33,8 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
         IUnitOfWork unitOfWork,
         IPaymentGatewayPort gatewayPort,
         ILogger<GetPaymentStatusQueryHandler> logger,
-        ReviewedPayOsSettlement reviewedSettlement)
+        ReviewedPayOsSettlement reviewedSettlement,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _transactionRepository = transactionRepository;
         _orderRepository = orderRepository;
@@ -41,6 +44,7 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
         _gatewayPort = gatewayPort;
         _logger = logger;
         _reviewedSettlement = reviewedSettlement;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<PaymentTransactionStatusDto> Handle(GetPaymentStatusQuery request, CancellationToken cancellationToken)
@@ -108,12 +112,28 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
                         var alreadyPaid = order.Status == PaymentOrderStatus.PAID;
                         if (!alreadyPaid)
                         {
+                            var isMonthlyPass = MonthlyPassInvoice.AppliesTo(order);
+                            var canIssueMonthlyPassInvoice = MonthlyPassInvoice.CanIssue(order, reconcile.AmountVnd, paidAt, DateTimeOffset.UtcNow);
                             order.MarkPaid(paidAt);
                             _orderRepository.Update(order);
 
+                            var userIdentity = order.AccountId.HasValue && _userIdentityPort is not null
+                                ? await _userIdentityPort.GetByAccountIdAsync(order.AccountId.Value, cancellationToken)
+                                : null;
+
                             var invoice = await _invoiceRepository.GetByPaymentOrderIdAsync(order.Id, cancellationToken);
-                            if (invoice != null)
+                            if (invoice is null && canIssueMonthlyPassInvoice)
                             {
+                                invoice = MonthlyPassInvoice.FromSettlement(order, tx, paidAt, userIdentity?.FullName);
+                                await _invoiceRepository.AddAsync(invoice, cancellationToken);
+                            }
+                            else if (invoice != null)
+                            {
+                                if (string.IsNullOrWhiteSpace(invoice.PricingSnapshot.DisplayName) &&
+                                    !string.IsNullOrWhiteSpace(userIdentity?.FullName))
+                                {
+                                    invoice.PricingSnapshot.DisplayName = userIdentity.FullName;
+                                }
                                 invoice.PricingSnapshot.Status = "PAID";
                                 invoice.PricingSnapshot.IsSettled = true;
                                 invoice.PricingSnapshot.PaidAt = paidAt;
@@ -138,8 +158,9 @@ public class GetPaymentStatusQueryHandler : IRequestHandler<GetPaymentStatusQuer
                                 ReferenceId = order.ReferenceId,
                                 PlateNumber = invoice?.PricingSnapshot.PlateNumber ?? order.PlateNumber,
                                 AccountId = order.AccountId,
+                                UserId = userIdentity?.UserId,
                                 Amount = order.FinalAmount,
-                                ParkingFee = invoice?.BaseParkingFee ?? order.FinalAmount,
+                                ParkingFee = isMonthlyPass ? order.FinalAmount : invoice?.BaseParkingFee ?? order.FinalAmount,
                                 PenaltyFee = invoice?.OverstayPenaltyFee,
                                 PenaltyReason = invoice?.PricingSnapshot.LineItems.FirstOrDefault(l => l.ItemType == "PENALTY_OVERSTAY")?.Description,
                                 Currency = invoice?.PricingSnapshot.Currency ?? "VND"

@@ -21,4 +21,5 @@ public sealed record PaymentSucceededMessage(
     decimal? PenaltyFee,
     string? PenaltyReason,
     string Currency,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    Guid? UserId = null);

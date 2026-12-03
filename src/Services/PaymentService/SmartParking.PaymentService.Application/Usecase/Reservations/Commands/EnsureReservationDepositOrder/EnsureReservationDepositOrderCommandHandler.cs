@@ -2,6 +2,8 @@ using SmartParking.Contracts.ReservationPayments;
 using MediatR;
 using SmartParking.PaymentService.Application.Reservations;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
+using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
+using SmartParking.PaymentService.Application.Usecase.GetInvoice;
 using SmartParking.PaymentService.Domain.Entities;
 using SmartParking.PaymentService.Domain.Enums;
 using SmartParking.PaymentService.Domain.Exceptions;
@@ -9,7 +11,8 @@ using SmartParking.PaymentService.Domain.Exceptions;
 namespace SmartParking.PaymentService.Application.Usecase.Reservations.Commands.EnsureReservationDepositOrder;
 
 public sealed class EnsureReservationDepositOrderCommandHandler(IPaymentOrderRepository orders,
-    IReservationQuoteRepository quotes, IUnitOfWork work, IReservationFinancialNotifications notifications)
+    IReservationQuoteRepository quotes, IUnitOfWork work, IReservationFinancialNotifications notifications,
+    IUserIdentityLookupPort? userIdentityPort = null)
     : IRequestHandler<EnsureReservationDepositOrderCommand>
 {
     public Task Handle(EnsureReservationDepositOrderCommand command, CancellationToken ct)
@@ -70,20 +73,27 @@ public sealed class EnsureReservationDepositOrderCommandHandler(IPaymentOrderRep
             };
             if (zero)
             {
+                var displayName = await InvoiceCustomerDisplayResolver.ResolveDisplayNameForAccountAsync(
+                    order.AccountId, userIdentityPort, ct);
                 order.MarkPaid(now);
                 order.Invoice = new Invoice
                 {
                     Id = Guid.NewGuid(), PaymentOrderId = order.Id, ReferenceId = order.ReferenceId,
                     ReferenceType = ReferenceType.RESERVATION, SiteId = order.SiteId, TenantId = order.TenantId,
                     InvoiceNumber = $"INV-R-{order.Id:N}", BaseParkingFee = proof.BookedAmount,
+                    FinalAmount = proof.DepositAmount, CreatedAt = now,
                     PricingSnapshot = new InvoicePricingSnapshot
                     {
                         AccountId = order.AccountId, OrderCode = order.OrderCode, CustomerType = "REGISTERED_DRIVER",
+                        DisplayName = displayName,
                         PlateNumber = binding.CanonicalPlate, EntryTime = binding.Start, PricingCutoffAt = binding.End,
+                        TotalDurationMinutes = Math.Max(0, (int)Math.Round((binding.End - binding.Start).TotalMinutes)),
+                        BillableDurationMinutes = Math.Max(0, (int)Math.Round((binding.End - binding.Start).TotalMinutes)),
                         TariffId = proof.Breakdown.AppliedTariffId, TariffVersion = proof.Breakdown.AppliedPolicyVersion,
                         PolicyName = proof.Breakdown.AppliedTariffName, Currency = proof.Currency,
                         SubtotalParkingFee = proof.BookedAmount, DiscountAmount = proof.CoveredAmount,
-                        Status = "PAID", IsSettled = true
+                        DepositAmount = proof.DepositAmount, FinalTotalAmount = proof.DepositAmount,
+                        Status = "PAID", IsSettled = true, PaidAt = now, PaymentMethod = binding.PaymentMethod
                     }
                 };
             }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
+import { localDate, ParkingDateField } from "../../../components/forms/ParkingDateField"
 import { Badge } from "../../../components/ui/Badge"
 import { Button } from "../../../components/ui/Button"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
@@ -40,6 +41,14 @@ const STATUS_TONE: Record<PolicyRevisionStatus, "warning" | "primary" | "success
   SCHEDULED: "primary",
   CURRENT: "success",
   SUPERSEDED: "muted",
+}
+
+const STATUS_LABEL: Record<PolicyRevisionStatus | "ALL", string> = {
+  ALL: "All statuses",
+  DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
+  CURRENT: "In effect",
+  SUPERSEDED: "Superseded",
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -83,7 +92,7 @@ function Skeleton({ className = "" }: { className?: string }) {
 }
 
 function RevisionStatusBadge({ status }: { status: PolicyRevisionStatus }) {
-  return <Badge tone={STATUS_TONE[status]}>{status}</Badge>
+  return <Badge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>
 }
 
 function NoticeBanner({
@@ -357,15 +366,14 @@ export function AdminPolicyConsole() {
           </Button>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-end gap-3">
-          <div>
+        <div className="mt-4 grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" role="group" aria-label="Revision filters">
+          <div className="min-w-0">
             <label className="label" htmlFor="policy-status-filter">
               Status
             </label>
             <select
               id="policy-status-filter"
-              className="input"
-              style={{ minWidth: 150 }}
+              className="input w-full min-w-0"
               value={statusFilter}
               onChange={(event) => {
                 setStatusFilter(event.target.value as PolicyRevisionStatus | "ALL")
@@ -374,19 +382,18 @@ export function AdminPolicyConsole() {
             >
               {STATUS_OPTIONS.map((status) => (
                 <option key={status} value={status}>
-                  {status}
+                  {STATUS_LABEL[status]}
                 </option>
               ))}
             </select>
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="label" htmlFor="policy-scope-filter">
               Scope
             </label>
             <select
               id="policy-scope-filter"
-              className="input"
-              style={{ minWidth: 150 }}
+              className="input w-full min-w-0"
               value={scopeFilter}
               onChange={(event) => {
                 setScopeFilter(event.target.value as (typeof SCOPE_OPTIONS)[number])
@@ -395,35 +402,29 @@ export function AdminPolicyConsole() {
             >
               {SCOPE_OPTIONS.map((scope) => (
                 <option key={scope} value={scope}>
-                  {scope}
+                  {scope === "ALL" ? "All scopes" : "Platform"}
                 </option>
               ))}
             </select>
           </div>
-          <div className="min-w-0 flex-1" style={{ minWidth: 220 }}>
-            <label className="label" htmlFor="policy-activation-time">
-              Activate from (optional)
-            </label>
-            <input
-              id="policy-activation-time"
-              className="input"
-              type="datetime-local"
-              value={activationTime}
-              onChange={(event) => setActivationTime(event.target.value)}
-            />
-            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-              Leave blank to activate immediately. Times are local to this device.
-            </p>
-          </div>
           <Button
-            variant="ghost"
-            className="text-sm"
-            leadingIcon={<UntitledIcon name="activity" size={16} />}
+            variant="outline"
+            className="col-span-2 justify-self-start text-sm sm:col-span-1"
+            type="button"
             disabled={revisionsLoading}
             onClick={() => void loadRevisions()}
           >
             Reload
           </Button>
+        </div>
+
+        <div className="mt-4 grid items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
+          <div className="min-w-0">
+            <p className="m-0 text-sm font-semibold">Activation schedule</p>
+            <p className="mt-1 mb-0 text-sm text-[var(--muted)]">Leave the date blank to activate immediately. Scheduled times use this device’s time zone.</p>
+          </div>
+          <ParkingDateField label="Activate from (optional)" value={activationTime} onChange={setActivationTime}
+            min={localDate(new Date())} withTime layout="booking" disabled={activatingId !== null} />
         </div>
 
         {actionError && (

@@ -38,6 +38,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<INotificationTemplateRepository, NotificationTemplateRepository>();
         services.AddScoped<ICentralAuditProjectionRepository, CentralAuditProjectionRepository>();
+        services.AddScoped<ISupportTicketRepository, SupportTicketRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         return services;

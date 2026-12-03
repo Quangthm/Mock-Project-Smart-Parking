@@ -24,6 +24,27 @@ public class PaymentProcessingAdversarialTests
             _uow,
             NullLogger<ProcessPaymentNotificationCommandHandler>.Instance);
 
+    [Fact]
+    public async Task MonthlyPassPayment_UsesEnglishMessageWithoutExitGrace()
+    {
+        var command = new ProcessPaymentNotificationCommand
+        {
+            EventId = Guid.NewGuid(), PaymentOrderId = Guid.NewGuid(), PaymentTransactionId = Guid.NewGuid(),
+            ReferenceType = "MONTHLY_PASS", AccountId = Guid.NewGuid(), UserId = Guid.NewGuid(),
+            Amount = 2000m, Currency = "VND", PaymentMethod = "PAYOS", PlateNumber = "51F86688",
+            OccurredAt = DateTimeOffset.UtcNow
+        };
+
+        await CreateHandler().Handle(command, CancellationToken.None);
+
+        var notification = Assert.Single(_notificationRepo.Notifications);
+        Assert.Equal("Monthly parking pass payment received", notification.Title);
+        Assert.Contains("2,000 VND via payOS", notification.Message);
+        Assert.Contains("My Passes", notification.Message);
+        using var payload = JsonDocument.Parse(notification.Payload);
+        Assert.Equal(JsonValueKind.Null, payload.RootElement.GetProperty("exitGraceCutoffAt").ValueKind);
+    }
+
     #region 1. Guest Payment Processing Probes
 
     [Fact]

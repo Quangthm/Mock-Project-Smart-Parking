@@ -9,6 +9,15 @@ namespace SmartParking.OperationService.Persistence.Repositories;
 public sealed class ParkingSessionRepository(ReservationDbContext db)
     : GenericRepository<ParkingSessionRow>(db), IParkingSessionRepository
 {
+    public Task<ParkingSessionRow?> FindByIdAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        db.ParkingSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
+
+    public async Task<IReadOnlyList<ParkingSessionRow>> ListByAccountAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        await db.ParkingSessions.AsNoTracking()
+            .Where(s => s.AccountId == accountId)
+            .OrderByDescending(s => s.EntryTime)
+            .ToListAsync(cancellationToken);
+
     public async Task<ParkingSessionRow?> FindForUpdateAsync(
         Guid tenantId, Guid siteId, Guid sessionId, CancellationToken cancellationToken)
     {

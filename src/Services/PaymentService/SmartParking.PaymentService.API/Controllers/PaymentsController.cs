@@ -47,6 +47,12 @@ public class PaymentsController : ControllerBase
     public async Task<IActionResult> ReservationCheckout(Guid reservationId, CancellationToken ct) =>
         Ok(new { success = true, data = await _mediator.Send(new ReadReservationCheckout(AuthenticatedAccountId(), reservationId, null), ct) });
 
+    [HttpGet("reservations/{reservationId:guid}/refund-status")]
+    [Authorize(Roles = "DRIVER,driver")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ReservationRefundStatus(Guid reservationId, CancellationToken ct) =>
+        Ok(new { success = true, data = await _mediator.Send(new ReadReservationRefundStatusQuery(AuthenticatedAccountId(), reservationId), ct) });
+
     [HttpGet("orders/{orderId:guid}/reservation")]
     [Authorize(Roles = "DRIVER,driver")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -128,7 +134,9 @@ public class PaymentsController : ControllerBase
             PenaltyReason: request.PenaltyReason,
             IdempotencyKey: request.IdempotencyKey,
             DepositAmount: request.DepositAmount,
-            DevelopmentTestAmount: request.DevelopmentTestAmount
+            DevelopmentTestAmount: request.DevelopmentTestAmount,
+            BaseFeeCovered: request.BaseFeeCovered,
+            FineAttributionJson: request.FineAttributionJson
         );
 
         var result = await _mediator.Send(command, cancellationToken);

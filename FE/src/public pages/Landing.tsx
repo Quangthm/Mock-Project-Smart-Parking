@@ -1,4 +1,5 @@
 import { lazy, Suspense, useLayoutEffect, useRef } from "react"
+import { useNavigate } from "react-router-dom"
 import { motion, useReducedMotion } from "motion/react"
 import { Button } from "../components/ui/Button"
 import { UntitledIcon } from "../components/icon/UntitledIcon"
@@ -38,6 +39,7 @@ const PAYMENT_METHODS = [
 ]
 
 export function Landing() {
+  const navigate = useNavigate()
   const { setView, view } = useApp()
   const landingRef = useRef<HTMLDivElement>(null)
   const reducedMotion = useReducedMotion()
@@ -75,7 +77,7 @@ export function Landing() {
           <h1><span>Find your space</span><em>Book with ease</em><span>Park with Comfort</span></h1>
           <p>Find a space, book it, and arrive with confidence. SmartParking brings drivers and parking teams together in one clear flow.</p>
           <div className="hero-actions">
-            <Button variant="primary" trailingIcon={<UntitledIcon name="arrow-right" size={18} />} onClick={() => setView("sign-in")}>Find parking</Button>
+            <Button variant="primary" trailingIcon={<UntitledIcon name="arrow-right" size={18} />} onClick={() => navigate("/parking-map")}>Find parking</Button>
             <Button variant="outline" onClick={() => setView("business")}>For parking partners</Button>
             <a className="btn-outline" href="/demo">View 3D Demo</a>
           </div>

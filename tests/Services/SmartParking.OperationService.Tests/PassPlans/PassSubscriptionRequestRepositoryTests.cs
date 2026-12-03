@@ -70,7 +70,8 @@ public sealed class PassSubscriptionRequestRepositoryTests
         Assert.Equal("MONTHLY", pass.ProductType);
         Assert.Equal("51A12345", pass.LicensePlate);
         Assert.Equal(ownPass.Amount, pass.Amount);
-        Assert.Equal(ownPass.Id, pass.RequestId);
+        Assert.NotNull(pass.PaymentOrderId);
+        Assert.Equal(ownPass.PaymentOrderId, pass.PaymentOrderId);
     }
 
     [Fact]

@@ -17,12 +17,22 @@ public sealed class DiscoveryPriceSource(PaymentDbContext db) : IDiscoveryPriceS
                           from revision in versions.DefaultIfEmpty()
                           where query.SiteIds.Contains(tariff.SiteId) || revision != null &&
                               (revision.ScopeType == "GLOBAL" || revision.ScopeType == "TENANT" && tenants.Contains(tariff.TenantId))
-                          select new DiscoveryRevision(tariff.SiteId, tariff.TenantId, tariff.Id,
-                              revision == null ? 0 : revision.RevisionNumber, revision == null ? "" : revision.ScopeType,
-                              revision == null ? null : revision.ScopeId, revision == null ? tariff.CreatedAt : revision.EffectiveFrom,
-                              revision == null ? null : revision.EffectiveTo, revision == null ? "" : revision.PolicyValuesJson))
+                          select new
+                          {
+                              tariff.SiteId,
+                              tariff.TenantId,
+                              TariffId = tariff.Id,
+                              Revision = revision == null ? 0 : revision.RevisionNumber,
+                              Scope = revision == null ? "" : revision.ScopeType,
+                              ScopeId = revision == null ? null : revision.ScopeId,
+                              From = revision == null ? tariff.CreatedAt : revision.EffectiveFrom,
+                              To = revision == null ? null : revision.EffectiveTo,
+                              PolicyJson = revision == null ? null : revision.PolicyValuesJson
+                          })
             .Take(4097).ToArrayAsync(ct);
         if (rows.Length > 4096) throw DiscoveryPriceFailure.InvalidPolicy();
-        return rows;
+        // Keep the missing-revision marker in memory so PostgreSQL never coerces an empty string to JSONB.
+        return rows.Select(row => new DiscoveryRevision(row.SiteId, row.TenantId, row.TariffId,
+            row.Revision, row.Scope, row.ScopeId, row.From, row.To, row.PolicyJson ?? "")).ToArray();
     }
 }

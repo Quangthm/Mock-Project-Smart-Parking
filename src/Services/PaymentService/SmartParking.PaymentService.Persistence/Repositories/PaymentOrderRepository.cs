@@ -55,6 +55,18 @@ public class PaymentOrderRepository : IPaymentOrderRepository
     public Task<bool> HasReviewedReservationAsync(Guid reservationId, CancellationToken ct) =>
         _dbContext.PaymentOrders.AnyAsync(o => o.ReferenceId == reservationId && o.ReviewedMethod != null, ct);
 
+    public async Task<IReadOnlyList<PaymentOrder>> ListSettledParkingOrdersByAccountAsync(Guid accountId, CancellationToken ct = default) =>
+        await _dbContext.PaymentOrders
+            .AsNoTracking()
+            .Include(x => x.Transactions)
+            .Include(x => x.Invoice)
+            .Where(o => o.AccountId == accountId
+                && !o.IsProvisioningFence
+                && o.ReferenceType == Domain.Enums.ReferenceType.PARKING_SESSION
+                && o.Status == Domain.Enums.PaymentOrderStatus.PAID)
+            .OrderByDescending(o => o.CreatedAt)
+            .ToListAsync(ct);
+
     public void Update(PaymentOrder order)
     {
         _dbContext.PaymentOrders.Update(order);

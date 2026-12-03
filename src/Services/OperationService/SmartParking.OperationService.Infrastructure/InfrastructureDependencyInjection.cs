@@ -112,6 +112,14 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<ICheckoutPaymentClient>(provider =>
             provider.GetRequiredService<CheckoutPaymentClient>());
 
+        services.AddHttpClient<FacilitySlotStatusReader>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Facility"] ?? configuration["Services:Parking"] ?? "http://localhost:5045/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<ISiteSlotStatusReader>(provider =>
+            provider.GetRequiredService<FacilitySlotStatusReader>());
+
         services.AddScoped<Application.Policies.Ports.ISiteOwnershipValidator, Policies.SiteOwnershipValidator>();
 
         services.Configure<PassPlanDefaultsOptions>(configuration.GetSection(PassPlanDefaultsOptions.SectionName));
@@ -130,6 +138,24 @@ public static class InfrastructureDependencyInjection
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddScoped<IPaymentPassTermsPort>(provider =>
             provider.GetRequiredService<PaymentPassTermsHttpAdapter>());
+
+        services.AddHttpClient<AppealPaymentHttpAdapter>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Payment"] ?? "http://localhost:5065/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<IAppealPaymentClient>(provider =>
+            provider.GetRequiredService<AppealPaymentHttpAdapter>());
+
+        services.AddHttpClient<SiteAppealAuthorizer>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:User"] ?? "http://localhost:5035/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+        services.AddScoped<ISiteAppealAuthorizer>(provider =>
+            provider.GetRequiredService<SiteAppealAuthorizer>());
+
+        services.AddScoped<IAppealNotificationPublisher, Messaging.AppealNotificationPublisher>();
 
         AddOutboxPublisher(services, configuration);
 
