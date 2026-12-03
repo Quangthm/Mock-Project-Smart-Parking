@@ -131,24 +131,17 @@ The UserService token is signed with RS256 and a private RSA key of at least 204
 | Lifetime | 1 minute (issuer); 5-second validation clock skew |
 | Algorithm | `RS256` |
 
-Both services require `ParkingHistoryIntegration:Enabled=true`. UserService requires either `ParkingHistoryIntegration:UserServicePrivateKeyPem` or `ParkingHistoryIntegration:UserServicePrivateKeyPath`, and uses `Services:Reservation` as the OperationService base URL. OperationService requires either `ParkingHistoryIntegration:UserServicePublicKeyPem` or `ParkingHistoryIntegration:UserServicePublicKeyPath`. The normal service-key configuration remains required by the hosts for other internal operations, but the history endpoint does not accept that key as authorization.
+There is no `ParkingHistoryIntegration:Enabled` switch. UserService requires its independent history signing key through `ParkingHistoryIntegration:UserServicePrivateKeyPath` or `ParkingHistoryIntegration:UserServicePrivateKeyPem`; OperationService requires the matching public trust through `ParkingHistoryIntegration:UserServicePublicKeyPath` or `ParkingHistoryIntegration:UserServicePublicKeyPem`. `Services:Reservation` remains the OperationService base URL. Root `.env` paths resolve relative to the repository root; the host runner maps the private setting only to UserService and public setting only to OperationService.
 
-Environment variable examples (use mounted key files or secret stores; placeholders below are not credentials):
-
-```text
-ParkingHistoryIntegration__Enabled=true
-ParkingHistoryIntegration__UserServicePrivateKeyPath=<mounted-user-service-private-key>
-Services__Reservation=http://operation-service:8080/
-Services__Key=<existing-shared-service-key>
+```dotenv
+# Independent history-key entries can reuse the existing Driver RSA pair locally.
+SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH=.cache/path-to-existing-user-private.pem
+SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH=.cache/path-to-matching-user-public.pem
 ```
 
-```text
-ParkingHistoryIntegration__Enabled=true
-ParkingHistoryIntegration__UserServicePublicKeyPath=<mounted-user-service-public-key>
-Services__Key=<existing-shared-service-key>
-```
+For separate signing identities, point those two settings to a different RSA pair without changing `SMARTPARK_JWT_PRIVATE_KEY_FILE`, `SMARTPARK_JWT_PRIVATE_KEY_PEM[_BASE64]` or `SMARTPARK_JWT_KEY_ID`. The app runner automatically mounts only the relevant file read-only: private material to UserService and public verification material to OperationService. Setup syncs the same ownership boundary to user-secrets. Do not distribute the private key to OperationService.
 
-Do not put deployment private keys or actual service credentials in source control.
+The normal shared service key remains required for unrelated internal endpoints, but cannot authorize the history endpoint. The service JWT is signed, not encrypted: retain the deployment's existing HTTPS/trusted-network transport protections. Missing or invalid history key material fails closed with an explicit dependency/authentication error; unrelated routes remain available. No database recreation is needed for these settings.
 
 ## Limits and verification status
 

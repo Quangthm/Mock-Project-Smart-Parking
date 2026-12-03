@@ -330,6 +330,7 @@ public sealed class BotProtectionFlowTests
         builder.Services.AddApiErrorResponses();
         builder.Services.AddApiCurrentActor();
         builder.Services.AddApplicationServices(new AuthenticationPolicy());
+        FailFastOperationsParkingHistoryClient.Register(builder.Services);
         builder.Services.AddSingleton<IVehicleRepository, UnsupportedVehicleRepository>();
         builder.Services.AddSingleton<IRegistrationClaimRepository, UnsupportedVehicleRepository>();
         builder.Services.AddSingleton<IIdentityAccessRepository, UnusedIdentityRepository>();
@@ -388,6 +389,7 @@ public sealed class BotProtectionFlowTests
         builder.Services.AddApiErrorResponses();
         builder.Services.AddApiCurrentActor();
         builder.Services.AddApplicationServices(new AuthenticationPolicy());
+        FailFastOperationsParkingHistoryClient.Register(builder.Services);
         builder.Services.AddSingleton<IVehicleRepository, UnsupportedVehicleRepository>();
         builder.Services.AddSingleton<IRegistrationClaimRepository, UnsupportedVehicleRepository>();
         builder.Services.AddSingleton<IIdentityAccessRepository, UnusedIdentityRepository>();
@@ -447,6 +449,7 @@ public sealed class BotProtectionFlowTests
         builder.Services.AddApiErrorResponses();
         builder.Services.AddApiCurrentActor();
         builder.Services.AddApplicationServices(new AuthenticationPolicy());
+        FailFastOperationsParkingHistoryClient.Register(builder.Services);
         var fixture = new AuthTestFixture();
         builder.Services.AddSingleton<IVehicleRepository, UnsupportedVehicleRepository>();
         builder.Services.AddSingleton<IRegistrationClaimRepository, UnsupportedVehicleRepository>();

@@ -31,6 +31,7 @@ public sealed class OwnProfileTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddApplicationServices(new global::UserService.Application.Common.Models.JwT.AuthenticationPolicy());
+        FailFastOperationsParkingHistoryClient.Register(services);
         using var provider = services.BuildServiceProvider();
         var mapper = provider.GetRequiredService<AutoMapper.IMapper>();
         mapper.ConfigurationProvider.AssertConfigurationIsValid();
@@ -231,6 +232,7 @@ public sealed class OwnProfileTests
             builder.Services.AddControllers().AddApplicationPart(typeof(ProfileController).Assembly);
             builder.Services.AddApiErrorResponses();
             builder.Services.AddApplicationServices(new global::UserService.Application.Common.Models.JwT.AuthenticationPolicy());
+            FailFastOperationsParkingHistoryClient.Register(builder.Services);
             builder.Services.AddApiCurrentActor();
             builder.Services.AddSingleton<IVehicleRepository, UnsupportedVehicleRepository>();
         builder.Services.AddSingleton<IRegistrationClaimRepository, UnsupportedVehicleRepository>();

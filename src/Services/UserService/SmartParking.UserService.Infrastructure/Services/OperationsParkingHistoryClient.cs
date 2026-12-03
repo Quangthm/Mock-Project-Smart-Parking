@@ -19,17 +19,11 @@ public sealed class OperationsParkingHistoryClient(
         OperationsParkingHistoryRequest request,
         CancellationToken ct)
     {
-        if (!configuration.GetValue<bool>("ParkingHistoryIntegration:Enabled"))
-            throw new AuthException("PARKING_HISTORY_UNAVAILABLE",
-                "Parking history is temporarily unavailable.", 503);
-
-        client.DefaultRequestHeaders.Authorization = CreateServiceToken(configuration);
-
         try
         {
-            using var response = await client.PostAsJsonAsync(
-                "internal/parking-sessions/history:read",
-                new
+            using var message = new HttpRequestMessage(HttpMethod.Post, "internal/parking-sessions/history:read")
+            {
+                Content = JsonContent.Create(new
                 {
                     accountId = request.AccountId,
                     status = request.Status,
@@ -41,8 +35,10 @@ public sealed class OperationsParkingHistoryClient(
                         registeredAt = v.RegisteredAt,
                         removedAt = v.RemovedAt
                     })
-                },
-                ct);
+                })
+            };
+            message.Headers.Authorization = CreateServiceToken(configuration);
+            using var response = await client.SendAsync(message, ct);
 
             if (!response.IsSuccessStatusCode)
                 throw new AuthException("PARKING_HISTORY_DEPENDENCY_FAILED",
@@ -72,35 +68,55 @@ public sealed class OperationsParkingHistoryClient(
     private static AuthenticationHeaderValue CreateServiceToken(IConfiguration configuration)
     {
         var pem = configuration["ParkingHistoryIntegration:UserServicePrivateKeyPem"];
-        if (configuration["ParkingHistoryIntegration:UserServicePrivateKeyPath"] is { Length: > 0 } path)
-            pem = File.ReadAllText(path);
-        if (string.IsNullOrWhiteSpace(pem))
-            throw new AuthException("PARKING_HISTORY_UNAVAILABLE",
-                "Parking history signing is not configured.", 503);
-
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(pem);
-        if (rsa.KeySize < 2048)
-            throw new AuthException("PARKING_HISTORY_UNAVAILABLE",
-                "Parking history signing is not configured.", 503);
-
-        var key = new RsaSecurityKey(rsa)
+        var path = configuration["ParkingHistoryIntegration:UserServicePrivateKeyPath"];
+        try
         {
-            CryptoProviderFactory = new() { CacheSignatureProviders = false }
-        };
-        var now = DateTime.UtcNow;
-        var token = new JwtSecurityToken(
-            "SmartParking.UserService",
-            "SmartParking.OperationService",
-            [
-                new Claim("sub", "SmartParking.UserService"),
-                new Claim("sender", "SmartParking.UserService"),
-                new Claim("permission", "parking-sessions:history:read"),
-                new Claim("jti", Guid.NewGuid().ToString("N"))
-            ],
-            now,
-            now.AddMinutes(1),
-            new SigningCredentials(key, SecurityAlgorithms.RsaSha256));
-        return new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
+            if (!string.IsNullOrWhiteSpace(path))
+                pem = File.ReadAllText(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw SigningConfigurationUnavailable();
+        }
+        if (string.IsNullOrWhiteSpace(pem))
+            throw SigningConfigurationUnavailable();
+
+        try
+        {
+            using var rsa = RSA.Create();
+            rsa.ImportFromPem(pem);
+            if (rsa.KeySize < 2048)
+                throw SigningConfigurationUnavailable();
+
+            var key = new RsaSecurityKey(rsa)
+            {
+                CryptoProviderFactory = new() { CacheSignatureProviders = false }
+            };
+            var now = DateTime.UtcNow;
+            var token = new JwtSecurityToken(
+                "SmartParking.UserService",
+                "SmartParking.OperationService",
+                [
+                    new Claim("sub", "SmartParking.UserService"),
+                    new Claim("sender", "SmartParking.UserService"),
+                    new Claim("permission", "parking-sessions:history:read"),
+                    new Claim("jti", Guid.NewGuid().ToString("N"))
+                ],
+                now,
+                now.AddMinutes(1),
+                new SigningCredentials(key, SecurityAlgorithms.RsaSha256));
+            return new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
+        }
+        catch (AuthException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is ArgumentException or CryptographicException or FormatException)
+        {
+            throw SigningConfigurationUnavailable();
+        }
     }
+
+    private static AuthException SigningConfigurationUnavailable() =>
+        new("PARKING_HISTORY_UNAVAILABLE", "Parking history signing is not configured.", 503);
 }

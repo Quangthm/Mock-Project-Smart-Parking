@@ -6,6 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'jwt-environment.ps1')
 if (!$EnvPath) { $EnvPath = Join-Path $root '.env' }
 if (!(Test-Path -LiteralPath $EnvPath -PathType Leaf)) {
     throw 'Copy .env.example to .env and configure the approved Assistant inputs before using -WithAssistant.'
@@ -351,7 +352,9 @@ function Invoke-AssistantDocker([string[]]$Arguments, [string]$Failure, [string]
 }
 
 $previous = @{}
+$previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
 try {
+    Clear-ParkingHistoryEnvironment
     if ($assistantProject -eq 'smartpark-app') {
         $legacy = @(& docker ps --quiet --filter 'label=com.docker.compose.project=smartpark-assistant' --filter 'label=com.docker.compose.service=assistant')
         if ($LASTEXITCODE -ne 0) { throw 'Could not check for the previous Assistant container.' }
@@ -375,6 +378,7 @@ try {
         'Assistant did not become healthy. Check its Docker logs and the configured public key/certificate.'
 } finally {
     foreach ($name in $previous.Keys) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
+    Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
 }
 
 $url = "http://localhost:$port"

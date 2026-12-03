@@ -1,7 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Reflection;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.Tokens;
 using SmartParking.UserService.Domain.Entities;
 using UserService.Application.Authorization;
 using UserService.Application.Common.Interfaces.Persistence;
@@ -126,7 +130,6 @@ public sealed class SearchOwnParkingHistoryTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ParkingHistoryIntegration:Enabled"] = "true",
                 ["ParkingHistoryIntegration:UserServicePrivateKeyPem"] = rsa.ExportRSAPrivateKeyPem()
             })
             .Build();
@@ -143,6 +146,162 @@ public sealed class SearchOwnParkingHistoryTests
 
         Assert.Equal("PARKING_HISTORY_DEPENDENCY_FAILED", error.Code);
         Assert.Equal(503, error.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OperationsClientSignsWithIndependentHistoryKey(bool reuseDriverKey)
+    {
+        using var driverKey = RSA.Create(2048);
+        using var independentHistoryKey = RSA.Create(2048);
+        var historyKey = reuseDriverKey ? driverKey : independentHistoryKey;
+        var handler = new CapturingResponseHandler(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(Array.Empty<OperationsParkingSession>())
+            });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://operation-service.test/") };
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:PrivateKeyPem"] = driverKey.ExportRSAPrivateKeyPem(),
+                ["ParkingHistoryIntegration:UserServicePrivateKeyPem"] = historyKey.ExportRSAPrivateKeyPem()
+            })
+            .Build();
+
+        await new OperationsParkingHistoryClient(client, configuration).ReadAsync(
+            new OperationsParkingHistoryRequest(AccountId, "ALL", []),
+            CancellationToken.None);
+
+        var token = Assert.IsType<string>(handler.BearerToken);
+        var validation = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new RsaSecurityKey(historyKey.ExportParameters(false)),
+            ValidateIssuer = true,
+            ValidIssuer = "SmartParking.UserService",
+            ValidateAudience = true,
+            ValidAudience = "SmartParking.OperationService",
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            RequireSignedTokens = true,
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            ClockSkew = TimeSpan.FromSeconds(5)
+        };
+        var tokenHandler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+        var principal = tokenHandler.ValidateToken(token, validation, out var validated);
+        Assert.IsType<JwtSecurityToken>(validated);
+        Assert.Equal("SmartParking.UserService", principal.FindFirst("sub")?.Value);
+        Assert.Equal("SmartParking.UserService", principal.FindFirst("sender")?.Value);
+        Assert.Equal("parking-sessions:history:read", principal.FindFirst("permission")?.Value);
+
+        if (!reuseDriverKey)
+        {
+            validation.IssuerSigningKey = new RsaSecurityKey(driverKey.ExportParameters(false));
+            Assert.ThrowsAny<SecurityTokenException>(() =>
+                tokenHandler.ValidateToken(token, validation, out _));
+        }
+    }
+
+    [Fact]
+    public async Task OperationsClientSignsWithConfiguredPrivateKeyFile()
+    {
+        using var key = RSA.Create(2048);
+        var path = Path.Combine(Path.GetTempPath(), $"smartpark-history-private-{Guid.NewGuid():N}.pem");
+        await File.WriteAllTextAsync(path, key.ExportRSAPrivateKeyPem());
+        try
+        {
+            var handler = new CapturingResponseHandler(
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(Array.Empty<OperationsParkingSession>())
+                });
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("http://operation-service.test/") };
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ParkingHistoryIntegration:UserServicePrivateKeyPath"] = path
+                })
+                .Build();
+
+            await new OperationsParkingHistoryClient(client, configuration).ReadAsync(
+                new OperationsParkingHistoryRequest(AccountId, "ALL", []),
+                CancellationToken.None);
+
+            var bearerToken = Assert.IsType<string>(handler.BearerToken);
+            var tokenHandler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+            var principal = tokenHandler.ValidateToken(bearerToken, new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = new RsaSecurityKey(key.ExportParameters(false)),
+                ValidateIssuer = true,
+                ValidIssuer = "SmartParking.UserService",
+                ValidateAudience = true,
+                ValidAudience = "SmartParking.OperationService",
+                ValidateLifetime = true,
+                RequireExpirationTime = true,
+                RequireSignedTokens = true,
+                ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+                ClockSkew = TimeSpan.FromSeconds(5)
+            }, out _);
+            Assert.Equal("SmartParking.UserService", principal.FindFirst("sub")?.Value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task OperationsClientDoesNotFallBackToDriverSigningKey()
+    {
+        using var driverKey = RSA.Create(2048);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:PrivateKeyPem"] = driverKey.ExportRSAPrivateKeyPem()
+            })
+            .Build();
+        using var client = new HttpClient(new FixedResponseHandler(
+            new HttpResponseMessage(HttpStatusCode.OK)))
+        {
+            BaseAddress = new Uri("http://operation-service.test/")
+        };
+        var operations = new OperationsParkingHistoryClient(client, configuration);
+
+        var error = await Assert.ThrowsAsync<AuthException>(() => operations.ReadAsync(
+            new OperationsParkingHistoryRequest(AccountId, "ALL", []),
+            CancellationToken.None));
+
+        Assert.Equal("PARKING_HISTORY_UNAVAILABLE", error.Code);
+        Assert.Equal(503, error.StatusCode);
+    }
+
+    [Fact]
+    public async Task MissingHistoryKeyFileFailsExplicitly()
+    {
+        var missingPath = Path.Combine(Path.GetTempPath(), $"smartpark-history-private-{Guid.NewGuid():N}.pem");
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ParkingHistoryIntegration:UserServicePrivateKeyPath"] = missingPath
+            })
+            .Build();
+        using var client = new HttpClient(new FixedResponseHandler(
+            new HttpResponseMessage(HttpStatusCode.OK)))
+        {
+            BaseAddress = new Uri("http://operation-service.test/")
+        };
+        var operations = new OperationsParkingHistoryClient(client, configuration);
+
+        var error = await Assert.ThrowsAsync<AuthException>(() => operations.ReadAsync(
+            new OperationsParkingHistoryRequest(AccountId, "ALL", []),
+            CancellationToken.None));
+
+        Assert.Equal("PARKING_HISTORY_UNAVAILABLE", error.Code);
+        Assert.Equal(503, error.StatusCode);
+        Assert.DoesNotContain(missingPath, error.Message, StringComparison.Ordinal);
     }
 
     private static HistoryFixture CreateHandler(
@@ -237,5 +396,18 @@ public sealed class SearchOwnParkingHistoryTests
             HttpRequestMessage request,
             CancellationToken cancellationToken) =>
             Task.FromResult(response);
+    }
+
+    private sealed class CapturingResponseHandler(HttpResponseMessage response) : HttpMessageHandler
+    {
+        public string? BearerToken { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            BearerToken = request.Headers.Authorization?.Parameter;
+            return Task.FromResult(response);
+        }
     }
 }

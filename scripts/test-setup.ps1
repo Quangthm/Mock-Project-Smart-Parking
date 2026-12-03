@@ -25,7 +25,7 @@ function dotnet {
         $global:runnerEnvironment = @{}
         foreach ($entry in [Environment]::GetEnvironmentVariables('Process').GetEnumerator()) { $global:runnerEnvironment[$entry.Key] = $entry.Value }
         if (($args -join ' ') -notmatch 'UserService.API') {
-            $childScript = '@([Environment]::GetEnvironmentVariables().Keys | Where-Object { $_ -match "(?i)JWT.*(PRIVATE|SIGNING|SECRET)" }).Count'
+            $childScript = '@([Environment]::GetEnvironmentVariables().Keys | Where-Object { $_ -match "(?i)(JWT.*(PRIVATE|SIGNING|SECRET)|USER.?OPERATIONS.*PRIVATE|PARKING.?HISTORY.*PRIVATE)" }).Count'
             $childCount = & (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childScript)))
             Assert-Setup ($childCount -eq 0) 'A real consumer child inherited signing variables.'
         }
@@ -219,6 +219,7 @@ Assert-Setup (($global:setupTestAssistantSteps -join '|') -ceq ($expectedSteps -
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/run-app-service.ps1') -Destination $runner
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/discovery-docker.ps1') -Destination (Join-Path $assistantFixture 'scripts/discovery-docker.ps1')
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/reservation-key-mounts.ps1') -Destination (Join-Path $assistantFixture 'scripts/reservation-key-mounts.ps1')
+    Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts/parking-history-key-mounts.ps1') -Destination (Join-Path $assistantFixture 'scripts/parking-history-key-mounts.ps1')
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'compose.app.yml') -Destination $assistantFixture
     $global:setupTestAssistantSteps = @()
     $global:setupTestFrontendUrl = ''
@@ -276,9 +277,19 @@ $jwtFixture = New-Fixture 'jwt'
 Invoke-Fixture $jwtFixture
 Assert-Setup (!$global:setupTestSecretMaps['User'].ContainsKey('Jwt:PrivateKeyPemBase64')) 'Placeholder synchronized as a private key.'
 $jwtEnv = Join-Path $jwtFixture '.env'
-[IO.File]::AppendAllText($jwtEnv, "`nSMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64=synthetic-signing-sentinel`nSMARTPARK_SERVICE_USER_URL=http://localhost:6035/`n")
+[IO.File]::AppendAllText($jwtEnv, "`nSMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64=synthetic-signing-sentinel`nSMARTPARK_SERVICE_USER_URL=http://localhost:6035/`nSMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH=.cache/fixture-user-operations-private.pem`nSMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH=.cache/fixture-user-operations-public.pem`nParkingHistoryIntegration__Enabled=true`n")
+$global:setupTestSecretMaps['User']['ParkingHistoryIntegration:Enabled'] = 'true'
+$global:setupTestSecretMaps['User']['ParkingHistoryIntegration:UserServicePrivateKeyPem'] = 'stale-history-private-sentinel'
+$global:setupTestSecretMaps['Reservation']['ParkingHistoryIntegration:Enabled'] = 'true'
+$global:setupTestSecretMaps['Reservation']['ParkingHistoryIntegration:UserServicePrivateKeyPem'] = 'stale-history-private-sentinel'
 Invoke-Fixture $jwtFixture
 Assert-Setup ($global:setupTestSecretMaps['User']['Jwt:PrivateKeyPemBase64'] -eq 'synthetic-signing-sentinel') 'Issuer secret mapping missing.'
+Assert-Setup ($global:setupTestSecretMaps['User']['ParkingHistoryIntegration:UserServicePrivateKeyPath'] -eq (Join-Path $jwtFixture '.cache/fixture-user-operations-private.pem')) 'UserService history private-key path mapping missing.'
+Assert-Setup ($global:setupTestSecretMaps['Reservation']['ParkingHistoryIntegration:UserServicePublicKeyPath'] -eq (Join-Path $jwtFixture '.cache/fixture-user-operations-public.pem')) 'OperationService history public-key path mapping missing.'
+Assert-Setup (!$global:setupTestSecretMaps['User'].ContainsKey('ParkingHistoryIntegration:Enabled') -and !$global:setupTestSecretMaps['Reservation'].ContainsKey('ParkingHistoryIntegration:Enabled')) 'Retired history enable flag remained in user-secrets.'
+Assert-Setup ($global:setupTestSecretMaps['User']['ParkingHistoryIntegration:UserServicePrivateKeyPem'] -eq 'stale-history-private-sentinel') 'UserService inline history signing configuration was not preserved.'
+Assert-Setup (!$global:setupTestSecretMaps['Reservation'].ContainsKey('ParkingHistoryIntegration:UserServicePrivateKeyPem')) 'History private key remained in OperationService user-secrets.'
+Assert-Setup (!$global:setupTestSecretMaps['Reservation'].ContainsKey('ParkingHistoryIntegration:UserServicePrivateKeyPath')) 'History private-key path leaked to OperationService.'
 foreach ($consumer in @('Parking','Reservation','Payment')) {
     Assert-Setup (@($global:setupTestSecretMaps[$consumer].Keys | Where-Object { Test-JwtSigningSecretName $_ }).Count -eq 0) 'Consumer user-secrets contain signing material.'
     Assert-Setup ($global:setupTestSecretMaps[$consumer]['JwtValidation:JwksUri'] -eq 'http://localhost:6035/.well-known/jwks.json') 'Consumer trust URL incorrect.'
@@ -287,18 +298,39 @@ foreach ($service in @('Facility','Parking','Operation','Reservation','Payment',
     $env:ASPNETCORE_Jwt__PrivateKeyPem = 'inherited-sentinel'
     $env:DOTNET_Jwt__PrivateKeyPemBase64 = 'inherited-sentinel'
     $env:Jwt__PrivateKeyPem = 'inherited-sentinel'
+    $env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM = 'history-private-sentinel'
+    $env:ASPNETCORE_ParkingHistoryIntegration__UserServicePublicKeyPem = 'history-public-sentinel'
     & (Join-Path $jwtFixture 'scripts/run-schema-service.ps1') -Service $service
     if ($service -eq 'User') {
         Assert-Setup ($global:runnerEnvironment['Jwt__PrivateKeyPemBase64'] -eq 'synthetic-signing-sentinel') 'User runner signing mapping missing.'
+        Assert-Setup ($global:runnerEnvironment['ParkingHistoryIntegration__UserServicePrivateKeyPath'] -eq (Join-Path $jwtFixture '.cache/fixture-user-operations-private.pem')) 'User runner history signing path missing.'
     } else {
         Assert-Setup (@($global:runnerEnvironment.Keys | Where-Object { Test-JwtSigningSecretName $_ }).Count -eq 0) 'Consumer inherited signing material.'
         Assert-Setup ($global:runnerEnvironment['JwtValidation__JwksUri'] -eq 'http://localhost:6035/.well-known/jwks.json') 'Host trust URL incorrect.'
+        Assert-Setup (!$global:runnerEnvironment.ContainsKey('ParkingHistoryIntegration__UserServicePrivateKeyPath')) 'History signing path reached a consumer host.'
     }
+    if ($service -in @('Operation','Reservation')) {
+        Assert-Setup ($global:runnerEnvironment['ParkingHistoryIntegration__UserServicePublicKeyPath'] -eq (Join-Path $jwtFixture '.cache/fixture-user-operations-public.pem')) 'Operation runner history verification path missing.'
+    } elseif ($service -ne 'User') {
+        Assert-Setup (!$global:runnerEnvironment.ContainsKey('ParkingHistoryIntegration__UserServicePublicKeyPath')) 'History verification path reached an unrelated host.'
+    }
+    Assert-Setup (!$global:runnerEnvironment.ContainsKey('SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM') -and !$global:runnerEnvironment.ContainsKey('ASPNETCORE_ParkingHistoryIntegration__UserServicePublicKeyPem')) 'Inherited history key material reached a host process.'
+    Assert-Setup ($env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM -ceq 'history-private-sentinel' -and $env:ASPNETCORE_ParkingHistoryIntegration__UserServicePublicKeyPem -ceq 'history-public-sentinel') 'Host runner did not restore inherited history environment.'
     Clear-JwtSigningEnvironment
 }
 $env:Jwt__PrivateKeyPem = 'inherited-sentinel'
+$env:ParkingHistoryIntegration__UserServicePrivateKeyPem = 'history-private-sentinel'
+$env:ASPNETCORE_ParkingHistoryIntegration__UserServicePrivateKeyPath = 'history-path-sentinel'
+$env:ParkingHistoryIntegration__UserServicePublicKeyPath = 'history-public-path-sentinel'
+$env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH = 'history-raw-path-sentinel'
+$env:ParkingHistoryIntegration__Enabled = 'true'
 $null = & (Join-Path $jwtFixture 'scripts/load-env.ps1') -EnvPath $jwtEnv
-Assert-Setup ((Get-JwtSigningEnvironment).Count -eq 0) 'Default loader retained private settings.'
+Assert-Setup ((Get-JwtSigningEnvironment).Count -eq 0) 'Default loader retained private signing settings.'
+Assert-Setup (!$env:ParkingHistoryIntegration__Enabled) 'Default loader retained the retired history flag.'
+Assert-Setup (!$env:ParkingHistoryIntegration__UserServicePrivateKeyPem) 'Default loader retained an inherited history private PEM.'
+Assert-Setup (!$env:ASPNETCORE_ParkingHistoryIntegration__UserServicePrivateKeyPath) 'Default loader retained an inherited history private path.'
+Assert-Setup (!$env:ParkingHistoryIntegration__UserServicePublicKeyPath) 'Default loader retained an inherited history public path.'
+Assert-Setup (!$env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH) 'Default loader retained a raw history private path.'
 # Exercise the interactive branch in a scratch copy even when CI stdin is redirected.
 $fixtureSetup = Join-Path $jwtFixture 'setup.ps1'
 $fixtureSource = [IO.File]::ReadAllText($fixtureSetup).Replace('-and -not [Console]::IsInputRedirected', '')
@@ -378,3 +410,70 @@ Write-Output 'PASS: optional media imports, rotation, removal, idempotence, host
 Write-Output 'PASS: opt-in Assistant preflight order, default schema flow, final dispatch, env preservation and incompatible-option guards.'
 Write-Output "Scratch evidence retained at $testRoot"
 Write-Output ('PowerShell version: ' + $PSVersionTable.PSVersion.ToString())
+
+$appRunner = Join-Path $jwtFixture 'scripts/run-app-service.ps1'
+foreach ($file in @(
+    'scripts/run-app-service.ps1',
+    'scripts/reservation-key-mounts.ps1',
+    'scripts/parking-history-key-mounts.ps1',
+    'scripts/discovery-docker.ps1',
+    'compose.app.yml',
+    'compose.reservation-private-key.yml',
+    'compose.reservation-public-key.yml',
+    'compose.parking-history-private-key.yml',
+    'compose.parking-history-public-key.yml'
+)) {
+    Copy-Item -LiteralPath (Join-Path $sourceRoot $file) -Destination (Join-Path $jwtFixture $file) -Force
+}
+$keyDirectory = Join-Path $jwtFixture '.cache'
+[IO.Directory]::CreateDirectory($keyDirectory) | Out-Null
+$privateFixturePath = Join-Path $keyDirectory 'fixture-user-operations-private.pem'
+$publicFixturePath = Join-Path $keyDirectory 'fixture-user-operations-public.pem'
+[IO.File]::WriteAllText($privateFixturePath, 'synthetic-private-key-fixture')
+[IO.File]::WriteAllText($publicFixturePath, 'synthetic-public-key-fixture')
+[IO.File]::AppendAllText((Join-Path $jwtFixture '.env'), "`nSMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH=.cache/fixture-user-operations-private.pem`nSMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH=.cache/fixture-user-operations-public.pem`n")
+$global:setupTestDockerCalls = @()
+$global:setupTestDockerEnvironment = @{}
+function docker {
+    $global:setupTestDockerCalls += ,@($args)
+    $global:setupTestDockerEnvironment = @{
+        PrivatePath = [Environment]::GetEnvironmentVariable('SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH', 'Process')
+        PublicPath = [Environment]::GetEnvironmentVariable('SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH', 'Process')
+        PrivatePem = [Environment]::GetEnvironmentVariable('ParkingHistoryIntegration__UserServicePrivateKeyPem', 'Process')
+        RawPrivatePem = [Environment]::GetEnvironmentVariable('SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM', 'Process')
+    }
+    $global:LASTEXITCODE = 0
+    if ($args[0] -eq 'compose' -and $args -contains 'ps') {
+        return '{"State":"running","Health":"healthy"}'
+    }
+}
+$previousHistoryPrivatePem = $env:ParkingHistoryIntegration__UserServicePrivateKeyPem
+$previousHistoryRawPrivatePem = $env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM
+try {
+    $env:ParkingHistoryIntegration__UserServicePrivateKeyPem = 'synthetic-inherited-history-private'
+    $env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM = 'synthetic-inherited-history-private'
+    & $appRunner -Service User -NoBuild -NoLogWindow
+    Assert-Setup (!$global:setupTestDockerEnvironment.PrivatePem -and !$global:setupTestDockerEnvironment.RawPrivatePem) 'User Docker runner inherited inline history private-key material.'
+    Assert-Setup ($env:ParkingHistoryIntegration__UserServicePrivateKeyPem -ceq 'synthetic-inherited-history-private' -and $env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM -ceq 'synthetic-inherited-history-private') 'User Docker runner did not restore caller history environment.'
+$userUp = @($global:setupTestDockerCalls | Where-Object { $_ -contains 'up' })[0]
+$userComposeArgs = $userUp -join '|'
+Assert-Setup ($userComposeArgs.Contains('compose.parking-history-private-key.yml')) 'User Docker runner omitted the private key mount override.'
+Assert-Setup (!$userComposeArgs.Contains('compose.parking-history-public-key.yml')) 'User Docker runner mounted the public key for another service.'
+Assert-Setup ($global:setupTestDockerEnvironment.PrivatePath -ceq $privateFixturePath) 'User Docker runner did not resolve the host private-key path.'
+Assert-Setup (!$global:setupTestDockerEnvironment.PublicPath) 'User Docker runner received the public verification path.'
+$global:setupTestDockerCalls = @()
+& $appRunner -Service Operation -NoBuild -NoLogWindow
+$operationUp = @($global:setupTestDockerCalls | Where-Object { $_ -contains 'up' })[0]
+$operationComposeArgs = $operationUp -join '|'
+Assert-Setup ($operationComposeArgs.Contains('compose.parking-history-public-key.yml')) 'Operation Docker runner omitted the public key mount override.'
+Assert-Setup (!$operationComposeArgs.Contains('compose.parking-history-private-key.yml')) 'Operation Docker runner mounted UserService private signing material.'
+Assert-Setup (!$global:setupTestDockerEnvironment.PrivatePath) 'Operation Docker runner received the private signing path.'
+Assert-Setup ($global:setupTestDockerEnvironment.PublicPath -ceq $publicFixturePath) 'Operation Docker runner did not resolve the host public-key path.'
+Assert-Setup (!$global:setupTestDockerEnvironment.PrivatePem -and !$global:setupTestDockerEnvironment.RawPrivatePem) 'Operation Docker runner inherited history private-key material.'
+} finally {
+    if ($null -eq $previousHistoryPrivatePem) { Remove-Item Env:ParkingHistoryIntegration__UserServicePrivateKeyPem -ErrorAction SilentlyContinue }
+    else { $env:ParkingHistoryIntegration__UserServicePrivateKeyPem = $previousHistoryPrivatePem }
+    if ($null -eq $previousHistoryRawPrivatePem) { Remove-Item Env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM -ErrorAction SilentlyContinue }
+    else { $env:SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PEM = $previousHistoryRawPrivatePem }
+}
+Write-Output 'PASS: Docker runner selects recipient-specific read-only parking-history key mounts and resolves host paths.'

@@ -16,7 +16,14 @@ if ($AssistantCheck) {
         throw '-AssistantCheck cannot be combined with provisioning options.'
     }
     if (!$AssistantEnvPath) { $AssistantEnvPath = Join-Path $PSScriptRoot '.env' }
-    & (Join-Path $PSScriptRoot 'scripts/check-assistant-setup.ps1') -EnvPath $AssistantEnvPath
+    . (Join-Path $PSScriptRoot 'scripts/jwt-environment.ps1')
+    $previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
+    try {
+        Clear-ParkingHistoryEnvironment
+        & (Join-Path $PSScriptRoot 'scripts/check-assistant-setup.ps1') -EnvPath $AssistantEnvPath
+    } finally {
+        Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
+    }
     return
 }
 if ($AssistantEnvPath) { throw '-AssistantEnvPath requires -AssistantCheck.' }
@@ -28,7 +35,14 @@ if (!$WithAssistant -and !$SkipDatabase -and !$RecreateDb -and (Test-Path -Liter
 }
 if ($WithAssistant) {
     if ($SkipDatabase -or $RecreateDb) { throw '-WithAssistant cannot be combined with -SkipDatabase or -RecreateDb.' }
-    & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -ValidateOnly
+    . (Join-Path $PSScriptRoot 'scripts/jwt-environment.ps1')
+    $previousParkingHistoryEnvironment = Get-ParkingHistoryEnvironment
+    try {
+        Clear-ParkingHistoryEnvironment
+        & (Join-Path $PSScriptRoot 'scripts/setup-assistant-docker.ps1') -EnvPath $envFile -ValidateOnly
+    } finally {
+        Restore-ParkingHistoryEnvironment $previousParkingHistoryEnvironment
+    }
 }
 # SonarQube credentials are always prepared (like the database passwords); the
 # stack starts on a full run. -SkipSonarQube disables both; -SkipDatabase still
@@ -748,6 +762,11 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         if ($settings['SMARTPARK_JWT_PRIVATE_KEY_FILE']) {
             $desired['Jwt:PrivateKeyPem'] = Read-JwtPrivateKeyFile $settings['SMARTPARK_JWT_PRIVATE_KEY_FILE'] $taskRoot
         }
+        $historyPrivateKeyPath = Resolve-LocalKeyFilePath `
+            $settings['SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH'
+        if ($historyPrivateKeyPath) {
+            $desired['ParkingHistoryIntegration:UserServicePrivateKeyPath'] = $historyPrivateKeyPath
+        }
         $desired['DevelopmentAdmin:Email'] = $settings['SMARTPARK_ADMIN_EMAIL']
         $desired['DevelopmentAdmin:Password'] = $settings['SMARTPARK_ADMIN_PASSWORD']
         $desired['DevelopmentOwner:Email'] = $settings['SMARTPARK_OWNER_EMAIL']
@@ -774,6 +793,13 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         $desired['JwtValidation:Issuer'] = $jwtIssuer
         $desired['JwtValidation:Audience'] = $jwtAudience
         $desired['JwtValidation:JwksUri'] = ([Uri]::new([Uri]$desired['Services:User'], $jwtPath)).AbsoluteUri
+    }
+    if ($service -eq 'Reservation') {
+        $historyPublicKeyPath = Resolve-LocalKeyFilePath `
+            $settings['SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'] $taskRoot 'SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH'
+        if ($historyPublicKeyPath) {
+            $desired['ParkingHistoryIntegration:UserServicePublicKeyPath'] = $historyPublicKeyPath
+        }
     }
     if ($service -eq 'Payment') {
         # PaymentService resolves the reservation API through Services:ReservationService:BaseUrl.
@@ -819,6 +845,13 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
     # Optional keys (JWT PEM, SMTP fields) that are no longer configured in .env are removed.
     $removable = @()
     $optionalNames = @('Jwt:PrivateKeyPem','Jwt:PrivateKeyPemBase64','Jwt:KeyId','Otp:Smtp:Host','Otp:Smtp:Port','Otp:Smtp:Username','Otp:Smtp:Password','Otp:Smtp:From')
+    $optionalNames += @('ParkingHistoryIntegration:Enabled')
+    if ($service -eq 'User') {
+        $optionalNames += @('ParkingHistoryIntegration:UserServicePrivateKeyPath')
+    }
+    if ($service -eq 'Reservation') {
+        $optionalNames += @('ParkingHistoryIntegration:UserServicePublicKeyPath')
+    }
     $optionalNames += @('MediaStorage:Cloudinary:CloudName','MediaStorage:Cloudinary:ApiKey','MediaStorage:Cloudinary:ApiSecret','MediaStorage:Enabled')
     # Remove any old private-signing aliases accidentally stored by other services.
     if ($service -ne 'User') { $optionalNames += @($existingByService[$service].Keys | Where-Object { Test-JwtSigningSecretName $_ }) }

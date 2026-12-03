@@ -643,6 +643,112 @@ For durable hold/availability/Facility-applied events, configure the existing Op
 
 See the [event/SignalR and deployment handoff](https://github.com/Quangthm/Mock-Project-Smart-Parking/blob/6b98692b29edc421a7b282823e347fb3fa79b975/docs/05-project-management/handoffs/2026-11-10-reservation-events-and-facility-integration.md). See the [current reservation owner handoff](<docs/05-project-management/handoffs/SPARK-273 — Reservation/2026-11-18-SPARK-273-reservation-owner-handoffs.md>) for reviewed admission, recovery and release gates.
 
+## 5.8 UserService-to-OperationService parking-history JWT (SPARK-241)
+
+The Driver parking-session history flow uses a dedicated service JWT from UserService to OperationService. It is not a feature flag and does not change the public Driver endpoint or the internal history endpoint:
+
+- Public: `POST /api/me/parking-sessions/search` (Driver JWT).
+- Internal: `POST /internal/parking-sessions/history:read` (dedicated service JWT only).
+- Token: RS256; issuer, subject and sender `SmartParking.UserService`; audience `SmartParking.OperationService`; permission `parking-sessions:history:read`; 60-second lifetime; existing five-second validation clock skew.
+
+The obsolete `ParkingHistoryIntegration:Enabled` / `ParkingHistoryIntegration__Enabled` setting must be removed from existing `.env`, user-secrets and launch configuration. Do not replace it with another toggle. Keep the existing Driver JWT private-key source and key ID unchanged. History uses separate configuration entries, while local development may intentionally point those entries at the same physical RSA key pair:
+
+| Root `.env` entry | ASP.NET configuration | Recipient |
+|---|---|---|
+| `SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH` | `ParkingHistoryIntegration:UserServicePrivateKeyPath` | UserService only |
+| `SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH` | `ParkingHistoryIntegration:UserServicePublicKeyPath` | OperationService only |
+
+Both settings are independent of `SMARTPARK_JWT_PRIVATE_KEY_FILE`, `SMARTPARK_JWT_PRIVATE_KEY_PEM`, `SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64` and `SMARTPARK_JWT_KEY_ID`. There is no private-key fallback. `Services:Reservation` remains the existing OperationService URL; no new base-URL setting is required. The shared `Services:Key` remains for unrelated internal APIs and is not accepted by the parking-history authentication policy.
+
+The existing ASP.NET settings `ParkingHistoryIntegration:UserServicePrivateKeyPem` and `ParkingHistoryIntegration:UserServicePublicKeyPem` remain supported for service-owned user-secrets/manual configuration; setup preserves these inline values. Keep the private PEM only in UserService secrets and the public PEM only in OperationService secrets. Normal Docker development uses the file paths and read-only mounts below; do not put multiline PEM text in the root `.env`.
+
+### Arrangement A — reuse the existing local RSA pair
+
+Preserve the current Driver JWT settings. Add the history-specific paths using the same actual existing private/public files. The paths below are format examples only; replace them with files already present in your checkout or protected local key directory.
+
+```dotenv
+# Existing Driver JWT setting — leave the value and key ID unchanged.
+SMARTPARK_JWT_PRIVATE_KEY_FILE=.cache/assistant-docker/user-private.pem
+
+# Independent parking-history configuration reusing the same physical pair.
+SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH=.cache/assistant-docker/user-private.pem
+SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH=.cache/assistant-docker/user-public.pem
+```
+
+If your Driver JWT uses Base64 PEM instead of `SMARTPARK_JWT_PRIVATE_KEY_FILE`, retain the Base64 setting and key ID. Do not generate another pair. If you already have the corresponding private/public files, use their paths directly. If only the private file exists, derive a new public PEM without touching the private key:
+
+```powershell
+$privatePath = 'C:\path\to\existing-user-private.pem'
+$publicPath = 'C:\path\to\new-user-public.pem'
+if (!(Test-Path -LiteralPath $privatePath -PathType Leaf)) { throw 'Existing private key file not found.' }
+if (Test-Path -LiteralPath $publicPath) { throw 'Public output already exists; choose a new path rather than overwrite it.' }
+$openssl = 'C:\Program Files\Git\mingw64\bin\openssl.exe'
+if (!(Test-Path -LiteralPath $openssl)) { $openssl = (Get-Command openssl.exe -ErrorAction Stop).Source }
+& $openssl pkey -in $privatePath -pubout -out $publicPath
+if ($LASTEXITCODE -ne 0) { throw 'Could not derive the matching public key.' }
+```
+
+If the existing source is only `SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64`, a one-time protected local file copy is needed for the file-based history setting. This decodes the existing key; it does not generate or rotate credentials. Do not overwrite either output:
+
+```powershell
+$root = (Get-Location).Path
+$settings = & (Join-Path $root 'scripts/load-env.ps1') -EnvPath (Join-Path $root '.env') -NoExport
+$base64 = [string]$settings['SMARTPARK_JWT_PRIVATE_KEY_PEM_BASE64']
+if ([string]::IsNullOrWhiteSpace($base64) -or $base64 -like 'replace-with-*') { throw 'No configured Base64 private key was found.' }
+$keyDirectory = Join-Path $env:LOCALAPPDATA 'SmartPark/parking-history-keys'
+$privatePath = Join-Path $keyDirectory 'user-service-private.pem'
+$publicPath = Join-Path $keyDirectory 'user-service-public.pem'
+if ((Test-Path -LiteralPath $privatePath) -or (Test-Path -LiteralPath $publicPath)) { throw 'An output file already exists; reuse it or choose new paths.' }
+New-Item -ItemType Directory -Path $keyDirectory -Force | Out-Null
+$pem = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($base64))
+[IO.File]::WriteAllText($privatePath, $pem, [Text.UTF8Encoding]::new($false))
+$openssl = 'C:\Program Files\Git\mingw64\bin\openssl.exe'
+if (!(Test-Path -LiteralPath $openssl)) { $openssl = (Get-Command openssl.exe -ErrorAction Stop).Source }
+& $openssl pkey -in $privatePath -pubout -out $publicPath
+if ($LASTEXITCODE -ne 0) { throw 'Could not derive the matching public key.' }
+```
+
+Restrict the private file to your developer account and local administrators; never print it, commit it, or send it to OperationService. If OpenSSL is not on `PATH`, use the repository's Git-for-Windows OpenSSL installation or an approved local OpenSSL distribution. Set both new `.env` paths to these files; the Driver Base64 configuration and key ID remain unchanged.
+
+### Arrangement B — separate history service-signing keys
+
+For environments that require a distinct signing identity, provision a separate RSA pair through the approved local secret process and configure only the history entries:
+
+```dotenv
+# Leave the existing SMARTPARK_JWT_* values and key ID untouched.
+SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH=C:/protected/smartpark/user-operations-private.pem
+SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH=C:/protected/smartpark/user-operations-public.pem
+```
+
+UserService signs with the private file; OperationService validates only the matching public file. Never mount, copy or sync the private key to OperationService. A service JWT is signed, not encrypted; use the existing HTTPS/trusted-network transport protections in deployed environments. The local Compose network uses the repository's existing service transport configuration.
+
+### Applying configuration and migrating an existing `.env`
+
+Existing `.env` files are not merged from `.env.example`. Remove obsolete `ParkingHistoryIntegration__Enabled` or `ParkingHistoryIntegration:Enabled` entries and stale history private-key aliases stored under non-UserService user-secrets. Retain the Driver JWT settings/key ID and existing `Services:Reservation`; add or replace only the two history path entries. Relative paths resolve from the repository root for host and Docker launchers.
+
+`.\setup.ps1 -SkipDatabase -SkipRestore` synchronizes Visual Studio/direct `dotnet run` user-secrets: the private path goes only to UserService, and the public path only to OperationService. Host runners resolve the same paths from `.env` and clear stale inherited history signing aliases:
+
+```powershell
+.\scripts\run-schema-service.ps1 -Service User
+.\scripts\run-schema-service.ps1 -Service Operation
+```
+
+Docker app runners automatically validate and mount only the selected file, read-only at `/run/keys/user-operations-private.pem` or `/run/keys/user-operations-public.pem`:
+
+```powershell
+.\scripts\run-app-service.ps1 -Service User
+.\scripts\run-app-service.ps1 -Service Operation
+```
+
+Use `-NoBuild` only when the images already contain the current source. To check Compose configuration without starting containers or printing rendered values:
+
+```powershell
+docker compose --project-name smartpark-app --env-file .env -f compose.app.yml -f compose.parking-history-private-key.yml config --quiet
+docker compose --project-name smartpark-app --env-file .env -f compose.parking-history-public-key.yml config --quiet
+```
+
+Missing or malformed signing/trust material fails closed with an explicit history dependency/authentication error; it does not authorize an unverifiable request, return an empty success, or prevent unrelated routes from functioning. Restart/recreate only the affected services after configuration changes. These JWT and key-mount changes do not require database recreation.
+
 ## 6. Troubleshooting
 
 ### 6.1 Lỗi thường gặp — Triệu chứng → Nguyên nhân → Cách xử lý

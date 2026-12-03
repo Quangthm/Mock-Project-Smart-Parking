@@ -36,6 +36,7 @@ foreach ($envRawLine in Get-Content -LiteralPath $EnvPath -Encoding UTF8) {
 
     $envKey = $envLine.Substring(0, $envSeparator).Trim()
     if (!$envKey -or $envKey -match '\s') { continue }
+    if (Test-RetiredParkingHistorySetting $envKey) { continue }
 
     $envValue = $envLine.Substring($envSeparator + 1).Trim()
     # Strip a matching pair of outer quotes ("value" or 'value').
@@ -51,6 +52,7 @@ foreach ($envRawLine in Get-Content -LiteralPath $EnvPath -Encoding UTF8) {
 
     $envPairs[$envKey] = $envValue
     if (!$NoExport) {
+        if (Test-ParkingHistoryConfigurationName $envKey) { continue }
         if (Test-JwtSigningSecretName $envKey) {
             if (!$IncludeUserServiceSigningSecrets) { continue }
             if (!(Test-JwtConfiguredValue $envValue)) { $envValue = $null }
