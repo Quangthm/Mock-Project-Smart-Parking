@@ -1,4 +1,5 @@
 using MediatR;
+using SmartParking.OperationService.Application.Usecase.Appeals;
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
 using SmartParking.OperationService.Application.Common.Interfaces.Services;
 
@@ -82,45 +83,19 @@ public sealed class SimulatePaidGateDepartureCommandHandler(
                     a.SiteId == request.SiteId && a.SessionId == observed.Id && a.DriverAccountId == settledAccountId)
                 .DistinctBy(a => a.Id)
                 .ToArray();
-            if (pendingPostCutoffAppeals.Length > 0)
+            var refunds = new SettledFineAppealRefund(appealPaymentClient, appeals, guards, work);
+            SettledOrderForAppeal? collection = null;
+            foreach (var appeal in pendingPostCutoffAppeals)
             {
-                var settledOrders = await appealPaymentClient.ListEligibleSettledOrdersAsync(settledAccountId.Value, ct);
-                var matched = settledOrders.SingleOrDefault(o => o.OrderId == request.PaymentOrderId &&
-                    o.TenantId == request.TenantId && o.SiteId == request.SiteId && o.SessionId == observed.Id &&
-                    o.CollectionId != Guid.Empty);
-                if (matched is null)
-                    throw new InvalidOperationException("Payment has not supplied the settled collection for this appeal refund.");
-
-                foreach (var appeal in pendingPostCutoffAppeals)
+                var current = appeal;
+                if (!appeal.PaymentCollectionId.HasValue)
                 {
-                    var refund = await appealPaymentClient.RequestAppealRefundAsync(
-                        new AppealRefundCreationRequest(
-                            appeal.Id,
-                            appeal.TenantId,
-                            appeal.SiteId,
-                            appeal.DriverAccountId,
-                            matched.OrderId,
-                            matched.CollectionId,
-                            appeal.OutstandingAdjustmentAmount,
-                            Domain.Entities.FinancialAppeal.TargetPaidCheckoutFine,
-                            appeal.DecisionNote ?? "Post-cutoff appeal adjustment refund",
-                            appeal.EvidenceUrl,
-                            $"appeal-refund:{appeal.Id:N}"),
-                        ct);
-                    if (refund.PaymentOrderId != request.PaymentOrderId || refund.Amount != appeal.OutstandingAdjustmentAmount)
-                        throw new InvalidOperationException("Payment returned conflicting appeal refund evidence.");
-
-                    await using var refundUpdate = await work.BeginTransactionAsync(ct);
-                    await guards.LockSiteAsync(request.SiteId, ct);
-                    var current = await appeals.GetCurrentAsync(appeal.Id, ct)
-                        ?? throw new InvalidOperationException("The accepted appeal is missing.");
-                    if (current.PaymentOrderId.HasValue && current.PaymentOrderId != request.PaymentOrderId)
-                        throw new InvalidOperationException("Payment order conflicts with the accepted appeal.");
-                    current.LinkPaymentOrder(request.PaymentOrderId, refund.CreatedAt);
-                    current.AttachRefundOutcome(refund.RefundRequestId, refund.Status, refund.CreatedAt);
-                    await work.SaveChangesAsync(ct);
-                    await refundUpdate.CommitAsync(ct);
+                    collection ??= await refunds.FindCollectionAsync(settledAccountId.Value, request.TenantId,
+                        request.SiteId, observed.Id, request.PaymentOrderId, ct)
+                        ?? throw new InvalidOperationException("Payment has not supplied the settled collection for this appeal refund.");
+                    current = await refunds.BindForSettlementAsync(appeal, collection, ct);
                 }
+                await refunds.RequestAsync(current, ct);
             }
         }
     }

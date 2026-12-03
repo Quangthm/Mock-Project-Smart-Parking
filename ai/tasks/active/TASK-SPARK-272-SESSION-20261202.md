@@ -1,5 +1,37 @@
 # Session Review — 2026-12-02
 
+## Issued-fine appeal correction · 3 December 2026
+
+The Technical Lead approved APL-D01–D05 and APL-A01 on clean feature HEAD `1b2ff1cd2bd99206d6678f886a188d4c0a76a658`. Branch `feature/SPARK-272-operations-local-parking-simulation` matched its local upstream and was 15 ahead and zero behind `origin/develop` at `cc2c30b81b6cbfc489635377e956e43233cee2a1`. This checkpoint supersedes the two issued-fine limitations recorded below for the preceding implementation. The installed qualification limits still apply.
+
+**INT-F11.** The issued-fine decision now opens the Operations UoW before the vehicle and site guards, verifies fresh scope, appeal, fine, session and controlling checkout evidence, and commits the local change together with one history entry. The decision notification follows commit. Issued-fine review and escalation use the same site serialization. Checkout and departure refresh already tracked open fines under their guards. A controlled competing checkout demonstrated why that read matters: before correction it froze 50,000 VND after a committed adjustment had reduced the fine to 20,000 VND.
+
+**INT-F12.** A paid session exits both unpaid decision paths. A missing, ambiguous or mismatched settled collection gives a retryable error before a new acceptance. After the external lookup, Operations rechecks the current decision and settled order under the guards. It commits acceptance, the exact outstanding obligation, and the genuine order and collection before the Payment POST. The existing settlement consumer and reviewer endpoint share the same refund request, key and guarded outcome attachment. The status consumer also checks the accepted amount; this is the additional source file authorized by APL-A01. Older responses preserve newer financial evidence. A definitive Payment refusal leaves the accepted obligation available for investigation. The unchanged paid-target decision path retains its older POST-before-local-acceptance behavior.
+
+**Recovery and acceptance limits.** A site-authorized reviewer replays the original decision endpoint with the original site, appeal, decision, note and amount. Operations uses the stored financial binding and `appeal-refund:{appealId:N}`. The current staff UI hides this action after acceptance. A process interruption can require explicit API recovery, and exhausted settlement-event retries require authorized investigation. The wire contracts carry the collection on the outgoing request but omit it on responses and status events. Payment owns refund creation, authorization and payout. [Exact API recovery procedure](../../../docs/02-architecture/api/operation-service/02-appeals-fines-and-support.contract.md#24-issued-fine-decisions-and-interrupted-refund-recovery)
+
+### Focused execution
+
+The commands below used cached restore assets and ran only the displayed filters. The Operations test project built its normal dependencies. The initial Payment build emitted NU1900 for the unavailable advisory feed. Its VSTest run aborted before discovery at the sandbox testhost connection timeout. The same built assemblies ran outside the sandbox. All selected cases use controlled fixtures.
+
+```powershell
+dotnet test tests/Services/SmartParking.OperationService.Tests --no-restore --nologo -m:1 --filter 'FullyQualifiedName~FinancialAppealsAndCutoffTests.IssuedFine_|FullyQualifiedName~AC131_AC132_AC133_AC137_CheckoutCutoff_PreVsPostCutoffAndMonthlyCoverage|FullyQualifiedName~PaidDepartureReplayResumesOnlyOutstandingRefundAndKeepsNewerRefundState|FullyQualifiedName~CheckoutPrepareReplayReusesOriginalBindingAndCapturesNewEvidence|FullyQualifiedName~PaidDeparture_StagesRefreshInSameUnitOfWorkOnlyForMatchingOrder' --logger 'console;verbosity=normal'
+dotnet test tests/Services/SmartParking.PaymentService.Tests --no-restore --nologo -m:1 --filter 'FullyQualifiedName~AC134_CreateAppealRefund_RejectsPendingOrUnknownTransaction|FullyQualifiedName~AC136_MultiplePartialAppealRefunds_RespectCollectedCapAndIdempotency' --logger 'console;verbosity=normal'
+dotnet test tests/Services/SmartParking.PaymentService.Tests --no-build --no-restore --nologo -m:1 --filter 'FullyQualifiedName~AC134_CreateAppealRefund_RejectsPendingOrUnknownTransaction|FullyQualifiedName~AC136_MultiplePartialAppealRefunds_RespectCollectedCapAndIdempotency' --logger 'console;verbosity=normal'
+```
+
+| Run | Discovered cases | Executed | Passed | Failed | Skipped | Aborted runs |
+|---|---:|---:|---:|---:|---:|---:|
+| Operations, initial | 33 | 33 | 32 | 1 | 0 | 0 |
+| Operations, refreshed tracked fine and additional handoff cases | 37 | 37 | 37 | 0 | 0 | 0 |
+| Operations, final with conflicting cutoff binding | 38 | 38 | 38 | 0 | 0 | 0 |
+| Payment, sandbox testhost connection timeout | 0 reported | 0 | 0 | 0 | 0 | 1 |
+| Payment, final outside sandbox | 2 | 2 | 2 | 0 | 0 | 0 |
+
+Operations covered partial and full pre-cutoff waiver, bound and unbound cutoff, both orderings against checkout and settlement, concurrent acceptance, rejection, review and escalation, collection match and mismatch, duplicate requests, refusal, failed local save, lost response, early and conflicting events, preparation replay and paid-departure replay. The two Payment cases cover settlement validation and collected balance/idempotency. The fixture uses separate EF in-memory contexts and a shared controlled site guard. Installed PostgreSQL locking and rollback, RabbitMQ delivery and real provider/payout behavior remain unverified. No installed changes or transactions were executed.
+
+**Retained ledgers.** The prior MVP package recorded 114 distinct controlled passes (38 frontend, one Facility, 23 Payment and 52 Operations), six PostgreSQL skips, and successful solution and frontend builds. PR #137 separately recorded 110 affected passes (79 discovery, five Facility, 17 Payment, nine frontend) and one PostgreSQL skip. The 108 retirement passes/seven skips, 80 Scan passes, two bounded-read passes and PR #136/#134 checks retain their historical qualifications. The present run does not add to those totals.
+
 ## Final MVP integration checkpoint · 3 December 2026
 
 The continuation started clean on `feature/SPARK-272-operations-local-parking-simulation` at published `4a41a09716315a46d59d882c2345893a07935188`, aligned with the configured upstream and 13 commits ahead of published develop `e9b66203fd992f3d42c8ac2f74259e4209b43d08`. HEAD contains the three-file follow-up to merge `288717a5a`. PR #136, PR #129 and the accepted Discovery/Reservation retirement are present.
