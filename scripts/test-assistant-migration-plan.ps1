@@ -13,8 +13,13 @@ if ($iot[0].File -notlike '*20261103_iot_assistant_management.sql' -or
     $iot[3].File -notlike '*20261110_iot_assistant_current_chat.sql') { throw 'Dependency order differs.' }
 $compose = Get-Content -LiteralPath (Join-Path $root 'compose.schema-integration.yml') -Raw
 $mounts = [regex]::Matches($compose, '(?m)^\s+- \./(scripts/database/migrations/[^:\s]+_iot_assistant_[^:\s]+\.sql):/docker-entrypoint-initdb.d/([0-9]+)-[^:\s]+:ro\s*$')
-$mountedOrder = $mounts | Sort-Object { [int]$_.Groups[2].Value } | ForEach-Object { $_.Groups[1].Value }
-if (($mountedOrder -join '|') -cne ($iot.File -join '|')) { throw 'IoT Compose init and Assistant migration order differ.' }
+if ($mounts.Count -ne 0) { throw 'Fresh IoT initialization must use the consolidated canonical base, not legacy overlays.' }
+$canonical = Get-Content -LiteralPath (Join-Path $root 'scripts/database/microservices/06-iot-recognition-service-db.sql') -Raw -Encoding UTF8
+foreach ($token in @('assistant_management_state','assistant_management_credentials','assistant_management_receipts',
+    'assistant_connection_tests','assistant_requests','owner_account_id UUID NOT NULL','chat_role VARCHAR(8)',
+    'ux_assistant_conversation_current','ux_assistant_message_sequence')) {
+    if (!$canonical.Contains($token)) { throw "Canonical Assistant schema missing $token." }
+}
 foreach ($row in @($iot) + @($facility)) {
     if ($row.State -ne 'UNVERIFIED' -or $row.Sha256 -cne (Get-FileHash -LiteralPath (Join-Path $root $row.File) -Algorithm SHA256).Hash) {
         throw 'Invalid approval artifact.'
