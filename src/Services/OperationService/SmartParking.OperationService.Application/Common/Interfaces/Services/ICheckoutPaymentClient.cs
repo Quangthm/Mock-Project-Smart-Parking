@@ -23,7 +23,11 @@ public interface ICheckoutPaymentClient
         string plateNumber,
         Guid? accountId,
         CancellationToken ct,
-        decimal? developmentTestAmount = null);
+        decimal? developmentTestAmount = null,
+        decimal penaltyAmount = 0m,
+        string? penaltyReason = null,
+        bool baseFeeCovered = false,
+        string? fineAttributionJson = null);
 
     Task<CheckoutPaymentCheckout> InitiateAsync(Guid orderId, string idempotencyKey, CancellationToken ct,
         string? returnUrl = null, string? cancelUrl = null);

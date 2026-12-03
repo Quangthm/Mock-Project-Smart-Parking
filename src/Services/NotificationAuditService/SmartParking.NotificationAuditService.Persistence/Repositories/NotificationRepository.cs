@@ -35,6 +35,26 @@ public class NotificationRepository : INotificationRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<DurableNotification>> GetInAppByRecipientIdAsync(
+        Guid recipientId,
+        NotificationStatus? status,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.DurableNotifications
+            .Where(n => n.RecipientId == recipientId && n.Channel == NotificationChannel.IN_APP);
+
+        if (status.HasValue)
+        {
+            query = query.Where(n => n.Status == status.Value);
+        }
+
+        return await query
+            .OrderByDescending(n => n.CreatedAt)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<DurableNotification>> GetPendingDispatchAsync(int limit, CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;

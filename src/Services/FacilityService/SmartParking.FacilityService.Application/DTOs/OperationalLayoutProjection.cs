@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using SmartParking.FacilityService.Application.Availability;
 using SmartParking.FacilityService.Domain;
 
 namespace SmartParking.FacilityService.Application.DTOs;
@@ -31,7 +33,30 @@ public sealed record OperationalLayoutProjectionDto(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     DateTimeOffset? TelemetryHeartbeatAt = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    DriverReservationDto? DriverReservation = null);
+    DriverReservationDto? DriverReservation = null,
+    // DE-13 service availability: omitted from the wire shape while the site has no
+    // live maintenance window so the v1.2.0 envelope is preserved.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    OperationalServiceAvailabilityDto? ServiceAvailability = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    OperationalLayoutPrivateAvailabilityDto? PrivateAvailability = null,
+    [property: JsonIgnore]
+    OperationalLayoutStructuralSnapshot? StructuralSnapshot = null);
+
+public sealed record OperationalMaintenanceWindowDto(
+    Guid Id,
+    Guid? UnitId,
+    Guid? SlotId,
+    DateTimeOffset Start,
+    DateTimeOffset End,
+    string Reason,
+    string EnforcementState);
+
+public sealed record OperationalServiceAvailabilityDto(
+    string State,
+    DateTimeOffset? ClosedUntil,
+    string? Reason,
+    IReadOnlyList<OperationalMaintenanceWindowDto> ActiveWindows);
 
 public sealed record DriverReservationDto(
     Guid ReservationId,
@@ -54,7 +79,8 @@ public sealed record LayoutMetricsDto(
     int TotalPhysicalCapacity,
     int OccupiedCount,
     int ReservedCount,
-    int AvailableCarSlots,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? AvailableCarSlots,
     MotorcycleCapacityDto MotorcycleCapacity,
     IReadOnlyList<ZoneCapacityDto> ZoneCapacities);
 
@@ -93,8 +119,11 @@ public sealed record SlotVisualStateDto(
     ReservationState ReservationState,
     SessionType? SessionType,
     bool IsEvCharging,
-    bool IsBookable,
-    [property: System.Text.Json.Serialization.JsonPropertyName("coordinates3d")] JsonElement? Coordinates3D,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsBookable,
+    [property: JsonPropertyName("coordinates3d")] JsonElement? Coordinates3D,
     JsonElement? Features,
     JsonElement? OperatorContext,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    SlotPrivateAvailabilityDto? Availability = null);

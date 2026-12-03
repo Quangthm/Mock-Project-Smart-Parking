@@ -8,6 +8,37 @@
 export const UNIT_TYPES = ["FLOOR", "ZONE", "BLOCK"] as const
 export type StructureUnitType = (typeof UNIT_TYPES)[number]
 
+/** Resolves a mesh's floor independently of the selected registration unit. */
+export function resolveRegistrationUnitId(
+  meshName: string,
+  units: ReadonlyArray<{ id: string; name: string; type: string }>,
+  fallbackUnitId: string,
+): string {
+  const token = /(?:^|[_-])(B\d+|[LF]\d+|GROUND|G)(?=[_-]|$)/i.exec(
+    meshName.trim().replace(/\.\d{3}$/, ""),
+  )?.[1].toUpperCase()
+  if (!token) return fallbackUnitId
+
+  const aliases = token === "G" || token === "GROUND"
+    ? ["G", "GROUND", "TẦNG TRỆT", "TANG TRET", "TẦNG G", "TANG G"]
+    : /^[LF]/.test(token)
+      ? [`L${token.slice(1)}`, `F${token.slice(1)}`, `TẦNG ${token.slice(1)}`,
+          `TANG ${token.slice(1)}`, `FLOOR ${token.slice(1)}`, `LEVEL ${token.slice(1)}`]
+      : [token]
+  const candidates = units.map((unit) => {
+    const name = unit.name.trim().toUpperCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ")
+    const exact = aliases.some((alias) =>
+      [alias, `TẦNG ${alias}`, `TANG ${alias}`, `FLOOR ${alias}`, `LEVEL ${alias}`].includes(name),
+    )
+    const matches = exact || aliases.some((alias) =>
+      new RegExp(`(?:^|[^A-Z0-9])${alias}(?:$|[^A-Z0-9])`).test(name),
+    )
+    return { unit, matches, score: (unit.type === "FLOOR" ? 2 : 0) + (exact ? 1 : 0) }
+  }).filter((candidate) => candidate.matches)
+  candidates.sort((a, b) => b.score - a.score)
+  return candidates[0]?.unit.id ?? fallbackUnitId
+}
+
 export const VEHICLE_CATEGORIES = ["CAR", "MOTORCYCLE", "OVERSIZED"] as const
 export type StructureVehicleCategory = (typeof VEHICLE_CATEGORIES)[number]
 
@@ -365,6 +396,64 @@ export function defaultExtensionEnd(endIso: string): string {
   return new Date(end + 60 * 60 * 1000).toISOString()
 }
 
+export type MaintenanceWindowScope = "SITE" | "UNIT" | "SLOT"
+
+export interface MaintenanceWindowScopeInput {
+  scope?: MaintenanceWindowScope | string | null
+  unitId?: string | null
+  slotId?: string | null
+}
+
+const EMPTY_GUID = "00000000-0000-0000-0000-000000000000"
+
+function normalizeScopeId(value: string | null | undefined): { present: boolean; valid: boolean; value: string | null } {
+  if (value === undefined || value === null) return { present: false, valid: true, value: null }
+  const trimmed = value.trim()
+  if (!trimmed) return { present: false, valid: true, value: null }
+  if (trimmed === EMPTY_GUID) return { present: true, valid: false, value: null }
+  return { present: true, valid: true, value: trimmed }
+}
+
+/**
+ * Human-readable maintenance scope derived strictly from explicit `scope`
+ * metadata (`SITE | UNIT | SLOT`) validated against `unitId`/`slotId`.
+ * Missing or contradictory metadata never defaults to `Whole site` and returns
+ * `Scope unavailable` (SPARK-399).
+ */
+export function formatMaintenanceScope(
+  window: MaintenanceWindowScopeInput,
+  units: ReadonlyArray<{ id: string; name: string; type?: string }>,
+  slots: ReadonlyArray<{ id: string; code: string; unitId?: string | null }>,
+  labelFormatter: (code: string) => string = (code) => code,
+): string {
+  const scope = typeof window?.scope === "string" ? window.scope : null
+  const unitRef = normalizeScopeId(window?.unitId)
+  const slotRef = normalizeScopeId(window?.slotId)
+  if (!unitRef.valid || !slotRef.valid) return "Scope unavailable"
+
+  if (scope === "SITE") {
+    if (unitRef.present || slotRef.present) return "Scope unavailable"
+    return "Whole site"
+  }
+
+  if (scope === "UNIT") {
+    if (!unitRef.value || slotRef.present) return "Scope unavailable"
+    const unit = units.find((candidate) => candidate.id === unitRef.value)
+    if (!unit) return `Unit ${unitRef.value.slice(0, 8)}`
+    return unit.type ? `${unit.type}: ${unit.name}` : unit.name
+  }
+
+  if (scope === "SLOT") {
+    if (!slotRef.value) return "Scope unavailable"
+    const slot = slots.find((candidate) => candidate.id === slotRef.value)
+    const label = labelFormatter(slot ? slot.code : slotRef.value.slice(0, 8))
+    const parentId = slot?.unitId ?? unitRef.value
+    const unit = parentId ? units.find((candidate) => candidate.id === parentId) : undefined
+    return unit ? `${label} (${unit.name})` : label
+  }
+
+  return "Scope unavailable"
+}
 
 /** Resolves declared or fallback vehicle categories for a slot. */
 export function categoriesOfSlot(slot: { vehicleTypes?: string[]; primaryVehicleType?: string | null; vehicleType?: string }): string[] {
@@ -376,4 +465,51 @@ export function categoriesOfSlot(slot: { vehicleTypes?: string[]; primaryVehicle
 /** Resolves the primary vehicle category for a slot. */
 export function primaryCategoryOfSlot(slot: { primaryVehicleType?: string | null; vehicleType?: string }): string | undefined {
   return slot.primaryVehicleType ?? slot.vehicleType
+}
+
+export interface LiveMaintenanceWindowInput {
+  scope?: MaintenanceWindowScope | string | null
+  unitId?: string | null
+  slotId?: string | null
+  start: string
+  end: string
+  enforcementState?: string | null
+  cancelledAt?: string | null
+}
+
+/**
+ * Checks whether a slot is covered by at least one currently active, acknowledged
+ * maintenance window (`start <= now < end`). Scope comes from slotId/unitId;
+ * unit windows include descendants via the cycle-safe ancestor walk.
+ */
+export function isSlotCoveredByLiveMaintenance(
+  slot: { id: string; unitId: string },
+  windows: ReadonlyArray<LiveMaintenanceWindowInput> | null | undefined,
+  unitById: ReadonlyMap<string, { id: string; parentId?: string | null }>,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!windows || windows.length === 0) return false
+
+  const ancestorUnitIds = new Set<string>()
+  let cursorId: string | null | undefined = slot.unitId
+  while (cursorId && !ancestorUnitIds.has(cursorId)) {
+    ancestorUnitIds.add(cursorId)
+    cursorId = unitById.get(cursorId)?.parentId ?? null
+  }
+
+  for (const window of windows) {
+    if (!window || window.cancelledAt != null) continue
+    if (window.enforcementState !== "acknowledged") continue
+
+    const startMs = Date.parse(window.start)
+    const endMs = Date.parse(window.end)
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue
+    if (!(startMs <= nowMs && nowMs < endMs)) continue
+
+    if (!window.unitId && !window.slotId) return true
+    if (window.slotId === slot.id) return true
+    if (!window.slotId && window.unitId && ancestorUnitIds.has(window.unitId)) return true
+  }
+
+  return false
 }

@@ -43,7 +43,8 @@ services:
       DevelopmentAdmin__Password: ${SMARTPARK_ADMIN_PASSWORD:?Set SMARTPARK_ADMIN_PASSWORD}
       DevelopmentOwner__Email: ${SMARTPARK_OWNER_EMAIL:-owner@smartpark.local}
       DevelopmentOwner__Password: ${SMARTPARK_OWNER_PASSWORD:?Set SMARTPARK_OWNER_PASSWORD}
-      DevelopmentOperator__Email: ${SMARTPARK_OPERATOR_EMAIL:-operator@smartpark.local}
+      # An explicit empty ASP.NET setting skips only optional development bootstrap.
+      DevelopmentOperator__Email: ${DevelopmentOperator__Email-${SMARTPARK_OPERATOR_EMAIL:-operator@smartpark.local}}
       DevelopmentOperator__Password: ${SMARTPARK_OPERATOR_PASSWORD:?Set SMARTPARK_OPERATOR_PASSWORD}
       # Optional OTP email delivery (Otp:Smtp). Empty values keep SMTP disabled.
       Otp__Smtp__Host: ${SMARTPARK_SMTP_HOST:-}
@@ -105,6 +106,8 @@ services:
       SMARTPARK_RABBITMQ_PORT: "5672"
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
       ConnectionStrings__Parking: "Host=facility-db;Port=5432;Database=smartpark_facility;Username=smartpark_facility;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
+      Messaging__LayoutOutboxEnabled: ${SMARTPARK_FACILITY_LAYOUT_OUTBOX_ENABLED:-false}
+      Messaging__OutboxDeliveryEnabled: ${SMARTPARK_FACILITY_OUTBOX_DELIVERY_ENABLED:-true}
     ports:
       - "127.0.0.1:5045:8080"
     networks:
@@ -136,6 +139,8 @@ services:
       ReservationAdmission__OverallTimeoutSeconds: ${SMARTPARK_RESERVATION_ADMISSION_TIMEOUT_SECONDS:-}
       ReservationAdmission__BrokerUser: ${SMARTPARK_RESERVATION_OPERATION_BROKER_USER:-}
       ReservationAdmission__BrokerPassword: ${SMARTPARK_RESERVATION_OPERATION_BROKER_PASSWORD:-}
+      Messaging__LayoutRelayEnabled: ${SMARTPARK_OPERATION_LAYOUT_RELAY_ENABLED:-false}
+      Realtime__SharedMultiSiteHubEnabled: ${SMARTPARK_REALTIME_SHARED_HUB_ENABLED:-false}
       SMARTPARK_RABBITMQ_HOST: rabbitmq
       SMARTPARK_RABBITMQ_PORT: "5672"
       SMARTPARK_RABBITMQ_USER: ${SMARTPARK_RABBITMQ_USER:-smartpark}
@@ -143,7 +148,6 @@ services:
       SMARTPARK_RABBITMQ_VHOST: ${SMARTPARK_RABBITMQ_VHOST:-smartpark}
       ConnectionStrings__Reservation: "Host=operations-db;Port=5432;Database=smartpark_operations;Username=smartpark_operations;Password=${SMARTPARK_DEV_PASSWORD:?Set SMARTPARK_DEV_PASSWORD}"
       # SPARK-244 realtime: outbox publisher + layout broadcaster (unset -> publisher disabled).
-      RabbitMq__ConnectionString: "amqp://${SMARTPARK_RABBITMQ_USER:-smartpark}:${SMARTPARK_RABBITMQ_PASSWORD_URI_ENCODED:-${SMARTPARK_RABBITMQ_PASSWORD:?Set SMARTPARK_RABBITMQ_PASSWORD}}@rabbitmq:5672/${SMARTPARK_RABBITMQ_VHOST:-smartpark}"
       # SPARK-244 realtime: SignalR backplane; empty keeps the in-memory hub (single instance).
       Redis__ConnectionString: ${SMARTPARK_REDIS_CONNECTION:-}
     ports:

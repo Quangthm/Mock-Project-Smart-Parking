@@ -9,6 +9,8 @@ public static class UserJwtAuthentication
 {
     public const string Scheme = "UserJwt";
     public const string OwnerLotManagementPolicy = "OwnerLotManagement";
+    public const string DriverRefundAccessPolicy = "DriverRefundAccess";
+    public const string StaffRefundTransitionPolicy = "StaffRefundTransition";
     private const string KeysUnavailableItemKey = "SmartParking.Payment.Authentication.KeysUnavailable";
 
     public static void AddUserJwtAuthentication(
@@ -84,16 +86,51 @@ public static class UserJwtAuthentication
             });
         }
 
-        services.AddAuthorization(options => options.AddPolicy(OwnerLotManagementPolicy, policy =>
-            policy.AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser()
-                .RequireAssertion(context =>
-                {
-                    var role = context.User.FindFirst("role")?.Value
-                        ?? context.User.FindFirst(ClaimTypes.Role)?.Value;
-                    return string.Equals(role, "owner", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(role, "BUSINESS_OWNER", StringComparison.OrdinalIgnoreCase);
-                })));
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(OwnerLotManagementPolicy, policy =>
+                policy.AddAuthenticationSchemes(Scheme)
+                    .RequireAuthenticatedUser()
+                    .RequireAssertion(context =>
+                    {
+                        var role = context.User.FindFirst("role")?.Value
+                            ?? context.User.FindFirst(ClaimTypes.Role)?.Value;
+                        return string.Equals(role, "owner", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(role, "BUSINESS_OWNER", StringComparison.OrdinalIgnoreCase);
+                    }));
+
+            options.AddPolicy(DriverRefundAccessPolicy, policy =>
+            {
+                if (!environment.IsDevelopment())
+                    policy.AddAuthenticationSchemes(Scheme);
+                policy.RequireAuthenticatedUser()
+                    .RequireAssertion(context =>
+                    {
+                        var role = context.User.FindFirst("role")?.Value
+                            ?? context.User.FindFirst(ClaimTypes.Role)?.Value;
+                        return string.Equals(role, "DRIVER", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(role, "CUSTOMER", StringComparison.OrdinalIgnoreCase);
+                    });
+            });
+
+            options.AddPolicy(StaffRefundTransitionPolicy, policy =>
+            {
+                if (!environment.IsDevelopment())
+                    policy.AddAuthenticationSchemes(Scheme);
+                policy.RequireAuthenticatedUser()
+                    .RequireAssertion(context =>
+                    {
+                        var role = context.User.FindFirst("role")?.Value
+                            ?? context.User.FindFirst(ClaimTypes.Role)?.Value;
+                        return string.Equals(role, "OPERATOR", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(role, "SITE_OPERATOR", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(role, "OWNER", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(role, "BUSINESS_OWNER", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(role, "ADMIN", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(role, "PLATFORM_ADMIN", StringComparison.OrdinalIgnoreCase);
+                    });
+            });
+        });
     }
 
     private static JwtBearerEvents BuildJwtEvents() => new()

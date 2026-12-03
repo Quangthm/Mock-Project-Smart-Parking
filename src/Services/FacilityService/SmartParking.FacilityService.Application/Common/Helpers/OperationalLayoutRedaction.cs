@@ -15,26 +15,58 @@ public static class OperationalLayoutRedaction
         LayoutVisibility visibility,
         int maskedReservedCount,
         IReadOnlyDictionary<string, int> maskedZoneReservedCounts,
-        DriverReservationDto? driverReservation = null)
+        DriverReservationDto? driverReservation = null,
+        bool allowPrivateAvailability = false)
     {
         if (visibility == LayoutVisibility.Telemetry)
-            // Preserve reference identity for fresh projections (existing contract).
-            return dto.IsFresh
-                ? dto
-                : dto with { Slots = dto.Slots.Select(ForceNotBookable).ToArray() };
+        {
+            var hasPrivateAvailability = dto.PrivateAvailability is not null ||
+                dto.Slots.Any(static slot => slot.Availability is not null);
+
+            if (!allowPrivateAvailability && (hasPrivateAvailability || dto.StructuralSnapshot is not null))
+            {
+                var scrubbedSlots = dto.Slots.Any(static slot => slot.Availability is not null)
+                    ? dto.Slots.Select(static slot => slot.Availability is null ? slot : slot with { Availability = null }).ToArray()
+                    : dto.Slots;
+
+                dto = dto with
+                {
+                    Slots = scrubbedSlots,
+                    PrivateAvailability = null,
+                    StructuralSnapshot = null
+                };
+                hasPrivateAvailability = false;
+            }
+            else if (dto.StructuralSnapshot is not null)
+            {
+                dto = dto with { StructuralSnapshot = null };
+            }
+
+            if (dto.IsFresh)
+                return dto;
+
+            return dto with
+            {
+                Slots = dto.PrivateAvailability is not null && allowPrivateAvailability
+                    ? dto.Slots
+                    : dto.Slots.Select(ForceNotBookable).ToArray()
+            };
+        }
 
         return dto with
         {
             Metrics = SanitizeMetrics(dto.Metrics, maskedReservedCount, maskedZoneReservedCounts),
             Slots = dto.Slots.Select(slot => SanitizeSlot(slot, dto.IsFresh)).ToArray(),
-            DriverReservation = driverReservation
+            DriverReservation = driverReservation,
+            PrivateAvailability = null,
+            StructuralSnapshot = null
         };
     }
 
     // Stale telemetry must not advertise bookability anywhere.
     private static SlotVisualStateDto ForceNotBookable(SlotVisualStateDto slot) => slot with
     {
-        IsBookable = false
+        IsBookable = slot.IsBookable is null ? null : false
     };
 
     private static SlotVisualStateDto SanitizeSlot(SlotVisualStateDto slot, bool isFresh) => slot with
@@ -47,7 +79,8 @@ public static class OperationalLayoutRedaction
         SessionType = null,
         OperatorContext = null,
         Features = SanitizeFeatures(slot.Features),
-        IsBookable = isFresh && slot.IsBookable
+        IsBookable = isFresh && slot.IsBookable == true,
+        Availability = null
     };
 
     private static LayoutMetricsDto SanitizeMetrics(

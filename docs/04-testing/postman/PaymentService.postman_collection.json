@@ -5720,6 +5720,136 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "07 - Reservation Independent Refund Status (SPARK-336)",
+      "item": [
+        {
+          "name": "01 - Read Reservation Refund Status (200 OK)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "var body = pm.response.json();",
+                  "pm.test('Independent refund outcome exposed', function () {",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(['NONE', 'REFUND_PENDING', 'UNKNOWN', 'COMPLETED', 'FAILED']).to.include(body.data.refundOutcome);",
+                  "    pm.expect(body.data).to.have.property('verifiedCollectedAmount');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payments/reservations/{{spark273ReservationId}}/refund-status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "reservations",
+                "{{spark273ReservationId}}",
+                "refund-status"
+              ]
+            }
+          }
+        },
+        {
+          "name": "02 - Negative: Unauthenticated Refund Status (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payments/reservations/{{spark273ReservationId}}/refund-status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "reservations",
+                "{{spark273ReservationId}}",
+                "refund-status"
+              ]
+            }
+          }
+        },
+        {
+          "name": "03 - Negative: Unknown Reservation Refund Status (404 Not Found)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404 Not Found', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payments/reservations/00000000-0000-4000-8000-999999999999/refund-status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "reservations",
+                "00000000-0000-4000-8000-999999999999",
+                "refund-status"
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }

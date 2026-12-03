@@ -77,6 +77,7 @@ public sealed class CommitQuoteHoldHandler(IReservationRequestRepository request
         await availability.LockAccountAsync(request.AccountId, ct);
         await guards.LockVehicleAsync(intent.LicensePlate, ct);
         await guards.LockSiteAsync(binding.SiteId, ct);
+        await subscriptions.LockAsync(intent.LicensePlate, binding.TenantId, binding.SiteId, ct);
         var now = await bookings.DatabaseNowAsync(ct);
         RequireTimely(request, intent, now);
         proof.ValidateFor(binding, now);
@@ -91,7 +92,16 @@ public sealed class CommitQuoteHoldHandler(IReservationRequestRepository request
             throw new ReservationGateException(409, "SLOT_UNAVAILABLE", "The selected site is unavailable.");
         var interval = new ReservationInterval(intent.Start, intent.End);
         var policy = await mediator.Send(new ResolveReservationPoliciesQuery(binding.TenantId, binding.SiteId, now), ct);
-        var expected = binding with { Coverage = subscriptions.Evaluate(intent.LicensePlate, binding.TenantId, binding.SiteId, interval),
+        PlateCoverage coverage;
+        try
+        {
+            coverage = await subscriptions.EvaluateAsync(intent.LicensePlate, binding.TenantId, binding.SiteId, interval, now, ct);
+        }
+        catch (ReservationGateException error) when (error.Code == ReservationSubscriptionEligibility.ReviewRequired)
+        {
+            throw Stale();
+        }
+        var expected = binding with { Coverage = coverage,
             PlatformPolicyId = policy.Platform.Id, PlatformPolicyVersion = policy.Platform.Version,
             SitePolicyId = policy.Site.Id, SitePolicyVersion = policy.Site.Version };
         if (expected != binding || !policy.AllowsWindow(interval, now)) throw Stale();
@@ -130,7 +140,7 @@ public sealed class CommitQuoteHoldHandler(IReservationRequestRepository request
             binding.Coverage.Version, row.HoldExpiresAt), ct);
         if (confirmed)
         {
-            await facts.ConfirmedAsync(new(row.ConfirmationEffectId!.Value, row.Id, row.AccountId, row.TenantId, row.SiteId, checkpoint), ct);
+            await facts.ConfirmedAsync(new(row.ConfirmationEffectId!.Value, row.Id, row.AccountId, row.TenantId, row.SiteId, checkpoint, request.UserId), ct);
             await facts.AvailabilityChangedAsync(new(Guid.NewGuid(), checkpoint, row.TenantId, row.SiteId,
                 binding.RequestedSlotId, binding.Start, row.ClaimEndTime!.Value, row.Status), ct);
             return;

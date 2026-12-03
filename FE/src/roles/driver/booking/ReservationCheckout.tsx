@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { getSessionGeneration } from "../../../lib/authApi"
 import { formatStatus } from "../../../lib/formatStatus"
+import { announceReservationConfirmation } from "../../../lib/reservationConfirmationToast"
 import {
   reservationsApi,
+  type OwnReservation,
   type ReservationProgress,
   type ReservationReceipt,
   type ReviewedReservationIntent,
@@ -139,9 +141,10 @@ export function readReservationAttempt(storageKey: string): Attempt | null {
   }
 }
 
-export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
+export function ReservationCheckout({ storageKey, selection, selectedSlotLabel, onBack, onDone }: {
   storageKey: string
   selection: ReviewedReservationSelection | null
+  selectedSlotLabel?: string | number
   onBack: () => void
   onDone: () => void
 }) {
@@ -151,6 +154,7 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
   const [quoteRetry, setQuoteRetry] = useState(0)
   const [accepted, setAccepted] = useState(false)
   const [receipt, setReceipt] = useState<ReservationReceipt | null>(null)
+  const [confirmedBooking, setConfirmedBooking] = useState<OwnReservation | null>(null)
   const { snapshot, checkout, connected, reconnect } = useReservationProgress(attempt?.requestId, true)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -285,6 +289,23 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
     terminal.has(snapshot?.admissionState ?? receipt?.state ?? "") || terminal.has(snapshot?.reservationState ?? ""),
   )
   const confirmed = !failed && snapshot?.reservationState === "CONFIRMED"
+  const confirmedReservationId = confirmed ? snapshot?.reservationId : null
+  const zeroConfirmedId = snapshot?.depositAmount === 0 ? confirmedReservationId : null
+  const linkedZeroOrderId = zeroConfirmedId ? snapshot?.orderId : null
+  useEffect(() => {
+    if (confirmedReservationId) void announceReservationConfirmation(confirmedReservationId)
+  }, [confirmedReservationId])
+  useEffect(() => {
+    if (!zeroConfirmedId || !connected) return
+    let active = true
+    void reservationsApi.booking(zeroConfirmedId).then(booking => {
+      if (active && booking.reservationId === zeroConfirmedId) setConfirmedBooking(booking)
+    }).catch(() => { /* The committed progress and Booking History remain available. */ })
+    return () => { active = false }
+  }, [zeroConfirmedId, connected, linkedZeroOrderId])
+  const booking = zeroConfirmedId && confirmedBooking?.reservationId === zeroConfirmedId ? confirmedBooking : null
+  const confirmedSlot = booking?.requestedSlotId
+  const slotLabel = confirmedSlot === selection?.requestedSlotId ? selectedSlotLabel ?? confirmedSlot : confirmedSlot
 
   const activeDeadline = attempt ? snapshot?.holdExpiresAt : reviewed?.quote.validUntil
   useEffect(() => {
@@ -295,9 +316,10 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
   }, [activeDeadline, confirmed, failed])
 
   const holdExpired = Boolean(snapshot?.holdExpiresAt && Date.parse(snapshot.holdExpiresAt) <= now)
-  const paymentState = checkout === "UNAVAILABLE" ? checkout : checkout?.state
-  const paidOrderId = checkout && checkout !== "UNAVAILABLE" && checkout.state === "PAID" ? checkout.orderId : null
-  const orderId = connected && !failed && snapshot?.reservationState === "PENDING_PAYMENT" &&
+  const positiveDeposit = snapshot?.depositAmount != null && snapshot.depositAmount > 0
+  const paymentState = positiveDeposit ? checkout === "UNAVAILABLE" ? checkout : checkout?.state : null
+  const paidOrderId = positiveDeposit && checkout && checkout !== "UNAVAILABLE" && checkout.state === "PAID" ? checkout.orderId : null
+  const orderId = positiveDeposit && connected && !failed && snapshot?.reservationState === "PENDING_PAYMENT" &&
     checkout && checkout !== "UNAVAILABLE" && checkout.state === "PAYABLE" && checkout.holdExpiresAt &&
     Date.parse(checkout.holdExpiresAt) === Date.parse(snapshot.holdExpiresAt ?? "") && snapshot.holdExpiresAt &&
     Date.parse(snapshot.holdExpiresAt) > now ? checkout.orderId : null
@@ -334,8 +356,11 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
     {!attempt && !selection && <p role="status">Go back to choose a parking space, vehicle and time.</p>}
     {!attempt && quote && start && end && <div className="reservation-quote">
       <dl className="reservation-quote-price">
-        <div className="reservation-quote-due"><dt>Deposit due now</dt><dd>{money(quote.depositAmount, quote.currency)}</dd></div>
-        <div className="reservation-quote-total"><dt>Booking total</dt><dd>{money(quote.bookedAmount, quote.currency)}</dd></div>
+        <div className="reservation-quote-due"><dt>Amount due now</dt><dd>{money(quote.depositAmount, quote.currency)}</dd></div>
+        <div className="reservation-quote-total"><dt>Booking tariff</dt><dd>{money(quote.bookedAmount, quote.currency)}</dd></div>
+        {quote.isCovered && <div className="reservation-quote-total">
+          <dt>Parking pass deduction</dt><dd>{money(quote.coveredAmount, quote.currency)}</dd>
+        </div>}
       </dl>
       <dl className="reservation-quote-facts">
         <div><dt><UntitledIcon name="car" size={18} />Vehicle</dt><dd>{quote.canonicalPlate}</dd></div>
@@ -348,7 +373,7 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
             <span>to <time dateTime={quote.end}>{dateTime.format(end)}</time></span>
           </>}
         </dd></div>
-        <div><dt><UntitledIcon name="credit-card" size={18} />Payment method</dt><dd>payOS VietQR</dd></div>
+        {quote.depositAmount > 0 && <div><dt><UntitledIcon name="credit-card" size={18} />Payment method</dt><dd>payOS VietQR</dd></div>}
         <div><dt><UntitledIcon name="clock" size={18} />Quote valid until</dt><dd><time dateTime={quote.validUntil}>{dateTime.format(new Date(quote.validUntil))}</time></dd></div>
       </dl>
       {quote.disclosure && <p className="reservation-checkout-notice"><UntitledIcon name="alert" size={18} />{quote.disclosure}</p>}
@@ -402,6 +427,12 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
     {error && <p className="reservation-checkout-notice is-error" role="alert"><UntitledIcon name="alert" size={18} />{error}</p>}
 
     {snapshot && <ReservationChecks snapshot={snapshot} />}
+    {zeroConfirmedId && <p role="status">
+      {slotLabel ? <>Confirmed space {slotLabel}. </> : null}
+      {booking?.zeroReceiptId || linkedZeroOrderId
+        ? "Your zero-value receipt is linked in Booking History."
+        : "No payment is due. Your zero-value receipt will appear in Booking History when it is linked."}
+    </p>}
 
     {snapshot && (snapshot.reservationId || snapshot.reservationState || paymentState) &&
       <section className="reservation-payment-summary" aria-labelledby="reservation-payment-summary-title">
@@ -418,7 +449,7 @@ export function ReservationCheckout({ storageKey, selection, onBack, onDone }: {
         </dl>}
         {snapshot.reservationId && <dl className="reservation-payment-totals">
           <div className="reservation-payment-due"><dt>{paidOrderId ? "Deposit paid" : "Due now"}</dt><dd>{money(snapshot.depositAmount, snapshot.currency ?? "VND")}</dd></div>
-          <div><dt>Booked total</dt><dd>{money(snapshot.bookedAmount, snapshot.currency ?? "VND")}</dd></div>
+          <div><dt>Booking tariff</dt><dd>{money(snapshot.bookedAmount, snapshot.currency ?? "VND")}</dd></div>
         </dl>}
         {!paidOrderId && snapshot.reservationId && snapshot.holdExpiresAt && <p className="reservation-payment-deadline">
           <UntitledIcon name="clock" size={16} />

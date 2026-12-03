@@ -20,12 +20,32 @@ public class RefundRequestRepository : IRefundRequestRepository
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
     }
 
+    public async Task<RefundRequest?> FindByIdempotencyKeyAsync(string idempotencyKey, CancellationToken cancellationToken = default)
+    {
+        return await _context.RefundRequests
+            .Include(x => x.PaymentOrder)
+            .FirstOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<RefundRequest>> GetByPaymentOrderIdAsync(Guid paymentOrderId, CancellationToken cancellationToken = default)
     {
         return await _context.RefundRequests
             .Where(x => x.PaymentOrderId == paymentOrderId)
             .OrderByDescending(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<RefundRequest>> ListByAccountAsync(Guid accountId, Guid? orderId = null, CancellationToken cancellationToken = default)
+    {
+        var query = _context.RefundRequests
+            .AsNoTracking()
+            .Include(x => x.PaymentOrder)
+            .Where(x => x.PaymentOrder != null && x.PaymentOrder.AccountId == accountId);
+
+        if (orderId.HasValue)
+            query = query.Where(x => x.PaymentOrderId == orderId.Value);
+
+        return await query.OrderByDescending(x => x.CreatedAt).ToListAsync(cancellationToken);
     }
 
     public async Task AddAsync(RefundRequest refundRequest, CancellationToken cancellationToken = default)

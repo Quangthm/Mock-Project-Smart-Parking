@@ -9,8 +9,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SmartParking.OperationService.Application;
 using SmartParking.OperationService.Application.Common.Interfaces.Persistence;
+using SmartParking.OperationService.Application.Passes;
+using SmartParking.OperationService.Application.PassPlans.DTOs;
 using SmartParking.OperationService.Application.Reservations;
 using SmartParking.OperationService.Domain.Entities;
+using SmartParking.OperationService.Domain.PassPlans;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Infrastructure.Reservations;
 using SmartParking.OperationService.Persistence;
@@ -33,12 +36,15 @@ public sealed partial class QuoteBookingDatabaseTests : IReservationPolicyReposi
     private int holdMinutes = 1;
     private Func<ReservationQuoteBinding, ReservationQuoteBinding> proofBinding = binding => binding;
     private bool expired, covered;
+    private bool? currentCoverage;
+    private string coverageVersion = "covered-1";
     public Guid? AccountId { get; } = Guid.NewGuid();
     public Guid? UserId { get; } = Guid.NewGuid();
     public string Role => "driver";
     private QuoteReservationIntent Intent => new(plate, slot, start, start.AddHours(1), "PAYOS", quoteId);
 
-    private ServiceProvider Services(ReservationCommercialClient? payment = null, bool listenForPayments = true)
+    private ServiceProvider Services(ReservationCommercialClient? payment = null, bool listenForPayments = true,
+        bool readCurrentEntitlement = false)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
             ["ConnectionStrings:Reservation"] = payment == null ? Environment.GetEnvironmentVariable("SMARTPARK_QUOTE_TEST_DB") : SettlementSetting("OPERATIONS_DB")
@@ -55,7 +61,8 @@ public sealed partial class QuoteBookingDatabaseTests : IReservationPolicyReposi
             services.AddSingleton<IReservationCommercialOwner>(payment);
             services.AddSingleton<IReservationQuoteOwner>(payment);
         }
-        services.AddSingleton<IReservationSubscriptionEligibility>(this);
+        if (!readCurrentEntitlement)
+            services.AddSingleton<IReservationSubscriptionEligibility>(this);
         services.AddSingleton<ICurrentActor>(this);
         services.AddScoped<IAccountAccessRequester, AccountAccessRequester>();
         services.AddScoped<IAdmissionMessages, AdmissionMessages>();
@@ -114,15 +121,18 @@ public sealed partial class QuoteBookingDatabaseTests : IReservationPolicyReposi
         ]);
     }
 
-    public PlateCoverage Evaluate(string canonicalPlate, Guid tenantId, Guid siteId, ReservationInterval interval) =>
-        new(covered, covered ? "covered-1" : "none-v1");
+    public Task LockAsync(string canonicalPlate, Guid tenantId, Guid siteId, CancellationToken ct) => Task.CompletedTask;
+
+    public Task<PlateCoverage> EvaluateAsync(string canonicalPlate, Guid tenantId, Guid siteId,
+        ReservationInterval interval, DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult((currentCoverage ?? covered) ? new PlateCoverage(true, coverageVersion) : new PlateCoverage(false, "none-v1"));
 
     public Task<PaymentReservationQuote> ReadProofAsync(Guid account, Guid id, CancellationToken ct)
     {
         Assert.Equal((AccountId!.Value, quoteId), (account, id));
         Interlocked.Increment(ref proofReads);
         var binding = new ReservationQuoteBinding(account, plate, tenant, site, slot, start, Intent.End, "PAYOS",
-            Evaluate(plate, tenant, site, new(start, Intent.End)), platform, 1, sitePolicy, 1);
+            new(covered, covered ? coverageVersion : "none-v1"), platform, 1, sitePolicy, 1);
         return Task.FromResult(new PaymentReservationQuote(id, "ISSUED", expired ? start.AddDays(-1) : start,
             proofBinding(binding), "tariff-1", 100, covered ? 100 : 0, covered ? 0 : 100, "VND", "FULL", "Full prepayment"));
     }
@@ -573,13 +583,51 @@ public sealed partial class QuoteBookingDatabaseTests : IReservationPolicyReposi
     }
 
     [QuoteDatabaseFact]
+    public async Task CoverageActivationOrWithdrawalBeforeAdmissionRequiresNewReview()
+    {
+        await using var services = Services();
+        foreach (var wasCovered in new[] { true, false })
+        {
+            quoteId = Guid.NewGuid();
+            covered = wasCovered;
+            currentCoverage = !covered;
+            var id = await Prepare(services, Guid.NewGuid());
+            await Send(services, new CommitQuoteHoldCommand(id));
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ReservationDbContext>();
+            var request = await db.ReservationRequests.SingleAsync(row => row.Id == id);
+            Assert.Equal(("REJECTED", "QUOTE_STALE"), (request.State, request.Code));
+            Assert.False(await db.Reservations.AnyAsync(row => row.Id == id));
+            Assert.False(await db.Set<OutboxMessage>().AnyAsync(m =>
+                m.MessageType.Contains("EnsureReservationOrderV1") && m.Body.Contains(id.ToString())));
+        }
+    }
+
+    [QuoteDatabaseFact]
     public async Task ZeroAdmissionAndFinancialLinkHaveIndependentAtomicEffects()
     {
         covered = true;
-        await using var services = Services();
-        var id = await Prepare(services, Guid.NewGuid());
+        await using var services = Services(readCurrentEntitlement: true);
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReservationDbContext>();
+        var activeAt = start.AddDays(-1);
+        var expiry = start.AddDays(29);
+        var plan = new PassPlanSnapshot(Guid.NewGuid(), 1, "MONTHLY", "WHEN_SPACE_AVAILABLE", site, null, "CAR", "UTC",
+            JsonSerializer.SerializeToElement(new OrdinaryCoverageRulesDto(true, true, [])), JsonSerializer.SerializeToElement(new { }));
+        var purchase = PassSubscriptionRequest.Admit(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "frozen-entitlement", tenant, site, Guid.NewGuid(), plate, "CAR", plan.PlanId, plan.PlanRevision,
+            Guid.NewGuid(), 1, 100m, "VND", 15, JsonSerializer.Serialize(plan), "{}", activeAt);
+        Assert.True(purchase.AcceptDecision(purchase.AttemptId, purchase.AttemptNumber, Guid.NewGuid(), activeAt, true, activeAt));
+        purchase.RecordPaymentOrder(Guid.NewGuid(), activeAt.AddMinutes(15));
+        var settlement = Guid.NewGuid();
+        Assert.True(purchase.Activate(Guid.NewGuid(), settlement, activeAt, expiry, activeAt));
+        var subscriptions = scope.ServiceProvider.GetRequiredService<IPassSubscriptionRequestRepository>();
+        subscriptions.Add(purchase);
+        subscriptions.AddSubscribedVehicle(new(purchase.Id, tenant, site, plate, "CAR", settlement, activeAt, expiry));
+        await db.SaveChangesAsync();
+        coverageVersion = ReservationSubscriptionEligibilityTests.CoverageVersion(purchase, settlement);
+
+        var id = await Prepare(services, Guid.NewGuid());
         var effects = db.Set<OutboxMessage>().Where(m => m.Body.Contains(id.ToString()));
         fault.Enabled = true;
         await Assert.ThrowsAsync<IOException>(() => Send(services, new CommitQuoteHoldCommand(id)));

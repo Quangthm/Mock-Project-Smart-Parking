@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { useId } from "react"
 
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import {
   allocationStatusLabel,
-  getCurrentVehicleLocation,
   locationDetailLines,
   type LocationPrecision,
   type VehicleLocationData,
@@ -39,39 +38,13 @@ function DetailList({ lines }: { lines: string[] }) {
   </dl>
 }
 
-export function FindMyCarCard() {
-  const [data, setData] = useState<VehicleLocationData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const mountedRef = useRef(true)
-  const requestRef = useRef(0)
+export function FindMyCarCard({ data, loading, error, reload }: {
+  data: VehicleLocationData | null
+  loading: boolean
+  error: string
+  reload: () => void
+}) {
   const titleId = useId()
-
-  const reload = useCallback(() => {
-    const requestId = ++requestRef.current
-    setLoading(true)
-    setError(null)
-    getCurrentVehicleLocation()
-      .then((result) => {
-        if (!mountedRef.current || requestId !== requestRef.current) return
-        setData(result)
-        setLoading(false)
-      })
-      .catch(() => {
-        if (!mountedRef.current || requestId !== requestRef.current) return
-        setError("Không thể tải vị trí xe. Vui lòng thử lại.")
-        setLoading(false)
-      })
-  }, [])
-
-  useEffect(() => {
-    mountedRef.current = true
-    reload()
-    return () => {
-      mountedRef.current = false
-      requestRef.current += 1
-    }
-  }, [reload])
 
   // No active session is a valid final result: the card renders nothing.
   if (!loading && !error && data === null) return null

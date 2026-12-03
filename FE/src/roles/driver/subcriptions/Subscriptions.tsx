@@ -6,7 +6,6 @@ import { useApp } from "../../../context/AppContext"
 
 import type {
   ParkingLot,
-  PackageOrder,
   User,
 } from "../../../lib/types"
 
@@ -16,12 +15,16 @@ import { driverData as store } from "../data/data"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { PageHeader } from "../../../components/ui/PageHeader"
 
-import { PaymentMethodLogo } from "../../../components/payment/PaymentMethodLogo"
 import { distanceKm, validCoordinates, type LatLng } from "../../../lib/parkingCoordinates"
 import { getSessionGeneration } from "../../../lib/authApi"
+import { useServerRefresh } from "../../../lib/serverRefresh"
+import { resolvePassServiceSiteId } from "../../../lib/passPlansApi"
 import { passSubscriptionsApi, type PassSubscriptionSummary } from "../../../lib/passSubscriptionsApi"
+import { formatVietnamesePlateValue } from "../../../lib/vehiclesApi"
 
 import { PassOffersDialog } from "./PassOffers"
+import { passSubscriptionsChangedEvent } from "../../../lib/monthlyPassConfirmation"
+import { ReservationInvoice } from "../history/ReservationInvoice"
 
 function getLotEnterprise(lot: ParkingLot, users: User[]): string {
   const owner = users.find((u) => u.id === lot.ownerId)
@@ -34,6 +37,16 @@ function getLotEnterprise(lot: ParkingLot, users: User[]): string {
 type TabMode = "store" | "my-passes" | "orders"
 const passesPerPage = 12
 const nearbyRadiusKm = 3
+const orderStatusLabels: Record<PassSubscriptionSummary["state"], string> = {
+  ACTIVE: "Active",
+  PENDING_AUTHORIZATION: "Verifying account",
+  PENDING_ORDER: "Preparing payment",
+  PENDING_PAYMENT: "Awaiting payment",
+  EXPIRED: "Expired",
+  REFUND_REQUESTED: "Refund requested",
+  DENIED: "Denied",
+  FAILED_DEPENDENCY: "Unable to complete",
+}
 
 export function Subscriptions() {
   const { user } = useApp()
@@ -49,7 +62,7 @@ export function Subscriptions() {
   const [location, setLocation] = useState<LatLng | null>(null)
   const [locationError, setLocationError] = useState("")
   const [locationRetry, setLocationRetry] = useState(0)
-  const [passes, setPasses] = useState<PassSubscriptionSummary[]>([])
+  const [passData, setPassData] = useState<{ ownerId: string; items: PassSubscriptionSummary[] } | null>(null)
   const [passLoading, setPassLoading] = useState(false)
   const [passError, setPassError] = useState("")
   const [passRetry, setPassRetry] = useState(0)
@@ -64,19 +77,27 @@ export function Subscriptions() {
     [],
   )
 
+  const subscriptions = passData?.ownerId === user?.id ? passData?.items : undefined
+  const passes = subscriptions?.filter(item => item.state === "ACTIVE") ?? []
+  // Legacy entitlements can be active without an associated purchase snapshot.
+  const orders = subscriptions?.filter(item => item.planId && item.amount != null) ?? []
   const passPageCount = Math.max(1, Math.ceil(passes.length / passesPerPage))
   const currentPassPage = Math.min(passPage, passPageCount)
   const visiblePasses = passes.slice((currentPassPage - 1) * passesPerPage, currentPassPage * passesPerPage)
 
-  const orders = useMemo(
-    () => (user ? store.getPackageOrdersByDriver(user.id) : []),
-    [user],
-  )
+  useServerRefresh(user?.id, () => setPassRetry(value => value + 1))
 
   useEffect(() => {
-    if (tabMode !== "my-passes") return
-    if (!user) {
-      setPasses([])
+    const refresh = () => setPassRetry(value => value + 1)
+    window.addEventListener(passSubscriptionsChangedEvent, refresh)
+    return () => window.removeEventListener(passSubscriptionsChangedEvent, refresh)
+  }, [])
+
+  useEffect(() => {
+    const ownerId = user?.id
+    if (!ownerId) {
+      setPassData(null)
+      setPassError("")
       setPassLoading(false)
       return
     }
@@ -89,15 +110,16 @@ export function Subscriptions() {
     void passSubscriptionsApi.mine()
       .then(items => {
         if (!current()) return
-        setPasses(items.filter(item => item.state === "ACTIVE"))
-        setPassPage(1)
+        setPassData({ ownerId, items })
       })
       .catch(failure => {
-        if (current()) setPassError(failure instanceof Error ? failure.message : "Could not load your passes.")
+        if (current()) setPassError(failure instanceof Error ? failure.message : "Could not load your passes and orders.")
       })
       .finally(() => { if (current()) setPassLoading(false) })
     return () => { active = false }
   }, [tabMode, user?.id, passRetry])
+
+  useEffect(() => setPassPage(1), [user?.id])
 
   useEffect(() => {
     if (tabMode !== "store" || filterTag !== "near") return
@@ -190,7 +212,7 @@ export function Subscriptions() {
             }}
           >
             <UntitledIcon name="ticket" size={15} />
-            <span>My Passes ({passes.length})</span>
+            <span>My Passes{subscriptions && ` (${passes.length})`}</span>
           </button>
           <button
             type="button"
@@ -206,7 +228,7 @@ export function Subscriptions() {
             }}
           >
             <UntitledIcon name="clipboard" size={15} />
-            <span>Order History ({orders.length})</span>
+            <span>Order History{subscriptions && ` (${orders.length})`}</span>
           </button>
         </div>
       </div>
@@ -396,135 +418,60 @@ export function Subscriptions() {
             <>
             <div className="driver-passes-grid">
               {visiblePasses.map((pass) => {
-                const isExpired = !pass.expireAt || Date.parse(pass.expireAt) <= Date.now()
+                const expiresAt = Date.parse(pass.expireAt ?? "")
+                const isExpired = !pass.expireAt || expiresAt <= Date.now()
+                const siteName = lots.find(lot => resolvePassServiceSiteId(lot.id) === pass.siteId)?.name
+                const plate = pass.vehicleType === "CAR" || pass.vehicleType === "MOTORCYCLE"
+                  ? formatVietnamesePlateValue(pass.licensePlate, pass.vehicleType)
+                  : pass.licensePlate
 
                 return (
-                  <div
-                    key={pass.requestId}
-                    className="card driver-pass-reveal"
-                    style={{
-                      padding: "1.25rem",
-                      border: isExpired
-                        ? "1px solid var(--border)"
-                        : "1.5px solid rgba(34, 197, 94, 0.4)",
-                      borderRadius: "0.85rem",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        marginBottom: "0.75rem",
-                      }}
-                    >
-                      <div>
-                        <span
-                          style={{
-                            fontSize: "0.72rem",
-                            fontWeight: 700,
-                            textTransform: "uppercase",
-                            color: "var(--primary)",
-                            background: "var(--primary)15",
-                            padding: "0.15rem 0.5rem",
-                            borderRadius: "999px",
-                          }}
-                        >
-                          {pass.productType === "MONTHLY"
-                            ? "Monthly Pass"
-                            : pass.productType === "YEARLY" ? "Annual Pass" : "Parking Pass"}
-                        </span>
-                        <h4
-                          style={{
-                            margin: "0.4rem 0 0",
-                            fontFamily: "Be Vietnam Pro",
-                            fontWeight: 700,
-                            fontSize: "1.1rem",
-                            color: "var(--fg)",
-                          }}
-                        >
-                          Site ID: {pass.siteId}
-                        </h4>
-                        {pass.licensePlate && <p className="mt-1 text-sm text-[var(--muted)]">{pass.licensePlate}</p>}
-                      </div>
-                      <span
-                        style={{
-                          fontSize: "0.75rem",
-                          fontWeight: 700,
-                          padding: "0.2rem 0.6rem",
-                          borderRadius: "999px",
-                          background: isExpired
-                            ? "rgba(100, 116, 139, 0.15)"
-                            : "rgba(34, 197, 94, 0.15)",
-                          color: isExpired ? "var(--muted)" : "#22c55e",
-                          border: `1px solid ${
-                            isExpired
-                              ? "var(--border)"
-                              : "rgba(34, 197, 94, 0.3)"
-                          }`,
-                        }}
-                      >
-                        {isExpired ? "Expired" : "● Active"}
+                  <article key={pass.requestId} className="card driver-pass-reveal flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+                    <header className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--primary)]">
+                        <UntitledIcon name="ticket" size={16} aria-hidden="true" />
+                        {pass.productType === "MONTHLY" ? "Monthly Pass" : pass.productType === "YEARLY" ? "Annual Pass" : "Parking Pass"}
                       </span>
+                      <span className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--raised)] px-2.5 py-1 text-xs font-semibold ${isExpired ? "text-[var(--muted)]" : "text-[var(--primary)]"}`}>
+                        <UntitledIcon name={isExpired ? "clock" : "check-circle"} size={14} aria-hidden="true" />
+                        {isExpired ? "Expired" : "Active"}
+                      </span>
+                    </header>
+
+                    <div className="grid justify-items-start gap-2">
+                      <h4 className="m-0 text-lg font-bold leading-snug text-[var(--fg)]">{siteName || "Parking site"}</h4>
+                      {plate && <span className="inline-block max-w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-base font-semibold text-[var(--fg)]">{plate}</span>}
                     </div>
 
-                    <div
-                      style={{
-                        fontSize: "0.82rem",
-                        color: "var(--muted)",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "0.35rem",
-                        marginBottom: "1rem",
-                      }}
-                    >
+                    <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-3 rounded-xl bg-[var(--raised)] p-3 text-sm">
                       <div>
-                        Purchased:{" "}
-                        <strong style={{ color: "var(--fg)" }}>
-                          {pass.activeAt ? new Date(pass.activeAt).toLocaleDateString("en-GB") : "—"}
-                        </strong>
+                        <dt className="text-[var(--muted)]">Starts</dt>
+                        <dd className="m-0 mt-1 font-semibold">{pass.activeAt ? new Date(pass.activeAt).toLocaleDateString("en-GB") : "—"}</dd>
                       </div>
                       <div>
-                        Expires:{" "}
-                        <strong
-                          style={{ color: isExpired ? "#ef4444" : "#22c55e" }}
-                        >
-                          {pass.expireAt ? new Date(pass.expireAt).toLocaleDateString("en-GB") : "—"}
-                        </strong>
+                        <dt className="text-[var(--muted)]">Expires</dt>
+                        <dd className="m-0 mt-1 font-semibold">{Number.isFinite(expiresAt) ? new Date(expiresAt).toLocaleDateString("en-GB") : "—"}</dd>
                       </div>
-                      <div>
-                        Amount:{" "}
-                        <strong style={{ color: "var(--fg)" }}>
-                          {pass.amount === null ? "—" : `${pass.amount.toLocaleString("vi-VN")} ${pass.currency ?? "VND"}`}
-                        </strong>
+                      <div className="col-span-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-[var(--border)] pt-3">
+                        <dt className="text-[var(--muted)]">Amount</dt>
+                        <dd className="m-0 font-bold">{pass.amount === null ? "—" : `${pass.amount.toLocaleString("vi-VN")} ${pass.currency ?? "VND"}`}</dd>
                       </div>
-                    </div>
+                    </dl>
 
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        background: "var(--bg)",
-                        padding: "0.6rem 0.85rem",
-                        borderRadius: "0.5rem",
-                        border: "1px solid var(--border)",
-                        fontSize: "0.78rem",
-                      }}
-                    >
-                      <span>
-                        Digital Pass ID:{" "}
-                        <code
-                          style={{ color: "var(--primary)", fontWeight: 700 }}
-                        >
-                          {pass.requestId.slice(0, 10)}
-                        </code>
-                      </span>
-                      <span style={{ color: "#22c55e", fontWeight: 600 }}>
-                        Automated Gate Ready
-                      </span>
-                    </div>
-                  </div>
+                    <footer className="mt-auto grid gap-2 border-t border-dashed border-[var(--border)] pt-3 text-sm">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <span className="text-[var(--muted)]">Digital Pass ID</span>
+                        <code className="font-semibold text-[var(--fg)]">{pass.requestId.slice(0, 10)}</code>
+                      </div>
+                      {!isExpired && <span className="inline-flex items-center gap-1.5 text-[var(--primary)]">
+                        <UntitledIcon name="shield" size={15} aria-hidden="true" /> Automated gate access
+                      </span>}
+                      {!siteName && <details className="text-[var(--muted)]">
+                        <summary className="cursor-pointer">Site details</summary>
+                        <code className="mt-1 block">{pass.siteId}</code>
+                      </details>}
+                    </footer>
+                  </article>
                 )
               })}
             </div>
@@ -591,109 +538,66 @@ export function Subscriptions() {
       {/* TAB 3: ORDER HISTORY */}
       {tabMode === "orders" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          {orders.length > 0 ? (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.65rem",
-              }}
-            >
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  className="card"
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "1rem",
-                    flexWrap: "wrap",
-                    padding: "1rem 1.25rem",
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontSize: "0.75rem",
-                        color: "var(--muted)",
-                        marginBottom: "0.2rem",
-                      }}
-                    >
-                      Order ID: {order.id} •{" "}
-                      {new Date(order.createdAt).toLocaleDateString("en-GB")}
-                    </div>
-                    <strong
-                      style={{
-                        fontSize: "0.95rem",
-                        color: "var(--fg)",
-                        fontFamily: "Be Vietnam Pro",
-                      }}
-                    >
-                      {order.plan === "monthly"
-                        ? "Monthly Pass"
-                        : "Annual Pass"}{" "}
-                      — {order.lotName}
-                    </strong>
-                    <div
-                      style={{
-                        fontSize: "0.78rem",
-                        color: "var(--muted)",
-                        marginTop: "0.25rem",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "0.4rem",
-                      }}
-                    >
-                      <span>Payment via:</span>
-                      <PaymentMethodLogo
-                        method={order.paymentMethod}
-                        size="xs"
-                        showName
-                      />
-                    </div>
-                  </div>
+          {passLoading ? <p role="status">Loading your pass orders…</p>
+          : passError ? <div className="card grid gap-3 p-6 text-center">
+            <p role="alert">{passError}</p>
+            <button type="button" className="btn-outline justify-self-center" onClick={() => setPassRetry(value => value + 1)}>Retry</button>
+          </div>
+          : orders.length > 0 ? (
+            <ul className="@container m-0 grid list-none gap-3 p-0">
+              {orders.map(order => {
+                const isActive = order.state === "ACTIVE"
+                const siteName = lots.find(lot => resolvePassServiceSiteId(lot.id) === order.siteId)?.name
+                const date = order.activeAt ?? order.paymentExpiresAt
+                const dateText = date && (order.activeAt
+                  ? new Date(date).toLocaleDateString("en-GB")
+                  : new Date(date).toLocaleString("en-GB"))
 
-                  <div style={{ textAlign: "right" }}>
-                    <strong
-                      style={{
-                        display: "block",
-                        fontSize: "1.1rem",
-                        fontFamily: "Be Vietnam Pro",
-                        color: "var(--primary)",
-                      }}
-                    >
-                      {order.amount.toLocaleString("vi-VN")} VND
-                    </strong>
-                    <span
-                      style={{
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                        padding: "0.15rem 0.5rem",
-                        borderRadius: "999px",
-                        background:
-                          order.paymentStatus === "paid"
-                            ? "rgba(34, 197, 94, 0.15)"
-                            : "rgba(234, 88, 12, 0.12)",
-                        color:
-                          order.paymentStatus === "paid"
-                            ? "#22c55e"
-                            : "#ea580c",
-                        border: `1px solid ${
-                          order.paymentStatus === "paid"
-                            ? "rgba(34, 197, 94, 0.3)"
-                            : "rgba(234, 88, 12, 0.35)"
-                        }`,
-                      }}
-                    >
-                      {order.paymentStatus === "paid"
-                        ? "Paid"
-                        : "Payment Pending"}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
+                return (
+                  <li key={order.requestId} className="card grid min-w-0 gap-4 p-4 @min-[48rem]:grid-cols-[minmax(0,1.3fr)_minmax(0,0.85fr)_minmax(0,1fr)] @min-[48rem]:items-center @min-[48rem]:gap-5 @min-[48rem]:px-5">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--raised)] text-[var(--primary)]">
+                        <UntitledIcon name="ticket" size={20} aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="m-0 text-sm font-medium text-[var(--muted)]">
+                          {order.productType === "MONTHLY" ? "Monthly Pass" : order.productType === "YEARLY" ? "Annual Pass" : "Parking Pass"}
+                        </p>
+                        <h3 className="m-0 mt-0.5 text-base font-bold leading-snug [overflow-wrap:anywhere]">
+                          {siteName || order.licensePlate || "Parking site"}
+                        </h3>
+                      </div>
+                    </div>
+
+                    <dl className="m-0 flex flex-wrap items-start gap-x-5 gap-y-2 border-t border-[var(--border)] pt-3 text-sm @min-[48rem]:flex-col @min-[48rem]:border-t-0 @min-[48rem]:border-s @min-[48rem]:ps-5 @min-[48rem]:pt-0">
+                      {date && <div>
+                        <dt className="text-[var(--muted)]">{order.activeAt ? "Active from" : "Pay by"}</dt>
+                        <dd className="m-0 mt-0.5 font-semibold tabular-nums"><time dateTime={date}>{dateText}</time></dd>
+                      </div>}
+                      <div>
+                        <dt className="text-[var(--muted)]">Request ID</dt>
+                        <dd className="m-0 mt-0.5 font-mono text-sm">{order.requestId.slice(0, 8)}</dd>
+                      </div>
+                    </dl>
+
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-3 border-t border-[var(--border)] pt-3 @min-[48rem]:justify-end @min-[48rem]:border-t-0 @min-[48rem]:pt-0">
+                      <div className="grid min-w-0 justify-items-start gap-1.5 @min-[48rem]:justify-items-end">
+                        <strong className="text-lg font-bold tabular-nums text-[var(--primary)] [overflow-wrap:anywhere]">
+                          {order.amount?.toLocaleString("vi-VN")} {order.currency ?? "VND"}
+                        </strong>
+                        <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${isActive ? "bg-[var(--status-available-bg)] text-[var(--badge-success-fg)]" : "bg-[var(--status-reserved-bg)] text-[var(--badge-warning-fg)]"}`}>
+                          <UntitledIcon name={isActive ? "check-circle" : "clock"} size={14} className="shrink-0" aria-hidden="true" />
+                          {orderStatusLabels[order.state]}
+                        </span>
+                      </div>
+                      {isActive && order.productType === "MONTHLY" && order.paymentOrderId && (
+                        <ReservationInvoice orderId={order.paymentOrderId} title="Monthly pass invoice" />
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
           ) : (
             <div
               className="card"

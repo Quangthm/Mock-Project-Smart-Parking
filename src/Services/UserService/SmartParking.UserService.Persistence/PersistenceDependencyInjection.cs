@@ -32,6 +32,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<IVehicleRepository, VehicleRepository>();
         services.AddScoped<IRegistrationClaimRepository, RegistrationClaimRepository>();
         services.AddScoped<IMediaAssetRepository, MediaAssetRepository>();
+        services.AddScoped<IAccountIdentityReadRepository, AccountIdentityReadRepository>();
 
         return services;
     }

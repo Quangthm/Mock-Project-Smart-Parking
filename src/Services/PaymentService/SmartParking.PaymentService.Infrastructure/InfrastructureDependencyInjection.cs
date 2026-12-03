@@ -97,6 +97,25 @@ public static class InfrastructureDependencyInjection
                 internalServiceKey);
         });
 
+        services.AddScoped<IOperatorSiteAccessPort>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            var httpContextAccessor = provider.GetRequiredService<IHttpContextAccessor>();
+            return new OperatorSiteAccessHttpAdapter(
+                factory.CreateClient("UserServiceClient"),
+                httpContextAccessor);
+        });
+
+        services.AddScoped<IUserIdentityLookupPort>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            var logger = provider.GetRequiredService<ILogger<UserIdentityHttpAdapter>>();
+            return new UserIdentityHttpAdapter(
+                factory.CreateClient("UserServiceClient"),
+                logger,
+                internalServiceKey);
+        });
+
         services.AddHttpClient<IReservationPricingSnapshotPort, ReservationSnapshotHttpAdapter>(client =>
         {
             client.BaseAddress = new Uri(reservationServiceBaseUrl);
@@ -123,6 +142,7 @@ public static class InfrastructureDependencyInjection
             throw new InvalidOperationException("Configure Payment RabbitMQ username and password.");
 
         services.AddScoped<SmartParking.PaymentService.Application.Reservations.IReservationFinancialNotifications, ReservationFinancialNotifications>();
+        services.AddScoped<SmartParking.PaymentService.Application.Common.Interfaces.Services.IRefundNotificationPublisher, SmartParking.PaymentService.Infrastructure.Adapters.Messaging.RefundNotificationPublisher>();
         services.AddMassTransit(x =>
         {
             x.AddConsumer<EnsureReservationOrderConsumer>().Endpoint(e => e.Name = ReservationPaymentEndpoints.EnsureOrder);
@@ -142,6 +162,8 @@ public static class InfrastructureDependencyInjection
                 {
                     cfg.Message<SmartParking.PaymentService.Domain.Events.PaymentSucceededV1>(message =>
                         message.SetEntityName("smartpark.payment.payment-succeeded.v1"));
+                    cfg.Message<SmartParking.PaymentService.Domain.Events.RefundStatusChangedV1>(message =>
+                        message.SetEntityName("smartpark.payment.refund-status-changed.v1"));
                     var options = configuration.GetSection(RabbitMqOptions.SectionName).Get<RabbitMqOptions>()
                                   ?? new RabbitMqOptions();
 

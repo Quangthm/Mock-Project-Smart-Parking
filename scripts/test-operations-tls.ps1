@@ -163,6 +163,7 @@ try {
         $composeValues=@{
             SMARTPARK_SERVICE_KEY='synthetic-service'; SMARTPARK_DEV_PASSWORD='synthetic-db';
             SMARTPARK_ADMIN_PASSWORD='synthetic-admin'; SMARTPARK_OWNER_PASSWORD='synthetic-owner'; SMARTPARK_OPERATOR_PASSWORD='synthetic-operator';
+            SMARTPARK_OPERATOR_EMAIL='fixture-bootstrap@example.test';
             SMARTPARK_RABBITMQ_PASSWORD='synthetic-rabbit'; SMARTPARK_ASSISTANT_DOCKER_CONNECTION='synthetic-connection';
             SMARTPARK_ASSISTANT_DOCKER_ISSUER='fixture'; SMARTPARK_ASSISTANT_DOCKER_AUDIENCE='fixture'; SMARTPARK_ASSISTANT_DOCKER_PUBLIC_KEY='synthetic-public';
             SMARTPARK_ASSISTANT_DOCKER_KEYS=$keyDirectory; SMARTPARK_ASSISTANT_DOCKER_CERT=(Join-Path $FixtureDirectory 'keyring.pfx');
@@ -191,6 +192,16 @@ try {
         $assistantJson=$assistant | ConvertTo-Json -Depth 12
         Assert-Tls (!$assistantJson.Contains($password) -and $assistantJson -notmatch 'SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_|/run/operations-tls/server.pfx') 'Operations private material leaked into Assistant config.'
         Assert-Tls ($model.services.'user-service'.environment.ASPNETCORE_URLS -ceq 'http://+:8080;https://+:8443') 'User TLS was changed.'
+        $cases++
+        Assert-Tls ($model.services.'user-service'.environment.DevelopmentOperator__Email -ceq 'fixture-bootstrap@example.test') 'Absent Operator bootstrap override changed the configured identity.'
+        $cases++
+        [IO.File]::AppendAllText($composeEnv, "`nDevelopmentOperator__Email=`n")
+        $overrideJson=& $dockerExe @composeArgs config --format json 2> (Join-Path $FixtureDirectory 'compose-errors.log')
+        if($LASTEXITCODE -ne 0){throw 'Synthetic Compose explicit bootstrap override rendering failed.'}
+        $overrideModel=($overrideJson -join "`n") | ConvertFrom-Json
+        Assert-Tls ($overrideModel.services.'user-service'.environment.DevelopmentOperator__Email -ceq '') 'Compose did not preserve an explicit empty Operator bootstrap setting.'
+        Assert-Tls ($overrideModel.services.'user-service'.environment.DevelopmentOperator__Password -ceq 'synthetic-operator') 'Optional bootstrap override changed the configured credential.'
+        Assert-Tls ($overrideModel.services.'user-service'.environment.ASPNETCORE_URLS -ceq 'http://+:8080;https://+:8443') 'Optional bootstrap override changed User TLS.'
         $cases++
     }
     Write-Output "PASS: $cases Operations TLS material/readiness cases on PowerShell $($PSVersionTable.PSVersion). No live services or credentials used."

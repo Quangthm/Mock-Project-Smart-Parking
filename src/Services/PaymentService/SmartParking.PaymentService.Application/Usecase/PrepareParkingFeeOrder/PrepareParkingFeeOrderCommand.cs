@@ -16,5 +16,7 @@ public sealed record PrepareParkingFeeOrderCommand(
     string? PenaltyReason,
     string IdempotencyKey,
     decimal? DepositAmount = 0,
-    decimal? DevelopmentTestAmount = null
+    decimal? DevelopmentTestAmount = null,
+    bool BaseFeeCovered = false,
+    string? FineAttributionJson = null
 ) : IRequest<PrepareParkingFeeOrderResponseDto>;

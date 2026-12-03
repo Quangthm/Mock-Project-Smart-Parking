@@ -37,6 +37,7 @@ export function OwnerDashboard() {
   const [setupSiteId, setSetupSiteId] = useState<string | null>(null);
   const [siteRefresh, setSiteRefresh] = useState(0);
   const [sites, setSites] = useState<Site[]>([]);
+  const [siteListScope, setSiteListScope] = useState('');
   const [sitesLoaded, setSitesLoaded] = useState(false);
   const [operators, setOperators] = useState<Operator[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,6 +47,7 @@ export function OwnerDashboard() {
   const [rosterLoading, setRosterLoading] = useState(true);
   const refreshRoster = useRef<(manual?: boolean) => void>(() => {});
   const session = getSessionGeneration();
+  const siteScope = `${user?.id ?? ''}:${session}`;
   useEffect(() => {
     if (user?.role !== 'owner') return;
     let active = true, reading = false, dirty = false, denied = false;
@@ -113,6 +115,7 @@ export function OwnerDashboard() {
         await reconcileOwnerLotSetups(sites, user?.id ?? '').catch(() => {});
         if (!current || session !== getSessionGeneration()) return;
         setSites(previous => sameSiteList(previous, sites) ? previous : sites);
+        setSiteListScope(siteScope);
         setSitesLoaded(true);
         setSelectedSiteId(previous => previous === setupSiteId || previous === 'all' || sites.some(site => site.id === previous) ? previous : 'all');
       })
@@ -123,7 +126,7 @@ export function OwnerDashboard() {
       })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [user?.id, session, siteRefresh, setupSiteId]);
+  }, [user?.id, session, siteScope, siteRefresh, setupSiteId]);
 
   useEffect(() => {
     const onNavigate = (event: Event) => setTab((event as CustomEvent<Tab>).detail);
@@ -162,7 +165,9 @@ export function OwnerDashboard() {
         </div>}
         <div key={tab} className="animate-in">
           {tab === 'dashboard' && <OwnerOverview selectedSiteId={selectedSiteId} onSiteChange={setSelectedSiteId} sites={sites}
-            operators={operators} rosterUnavailable={rosterDenied || rosterLoading} />}
+            operators={operators} rosterUnavailable={rosterDenied || rosterLoading}
+            generation={session} revenueReady={!loading && !error && siteListScope === siteScope}
+            onOpenFinancial={() => setTab('finance')} />}
           {tab === 'sites' && <SiteManagement operators={operators} rosterDenied={rosterDenied} onSiteCreated={(site, created) => { if (created) { setSetupSiteId(site.id); setSelectedSiteId(site.id); setTab('structure'); } setSiteRefresh(value => value + 1); }} />}
           {tab === 'lots' && <LotManagement siteFilterId={selectedSiteId} />}
           {tab === 'structure' && (setupSiteId && !sites.some(site => site.id === setupSiteId)
@@ -175,7 +180,8 @@ export function OwnerDashboard() {
           {tab === 'operators' && <OperatorManagement selectedSiteId={selectedSiteId} liveOperators={operators}
             rosterDenied={rosterDenied} rosterLoading={rosterLoading} onRefreshRoster={() => refreshRoster.current(true)}
             onOperatorsChanged={() => refreshRoster.current()} />}
-          {tab === 'finance' && <RevenueDashboard selectedSiteId={selectedSiteId} sites={sites} />}
+          {tab === 'finance' && !loading && !error && siteListScope === siteScope &&
+            <RevenueDashboard selectedSiteId={selectedSiteId} sites={sites} />}
           {tab === 'policy' && <PolicySettings />}
           {tab === 'passes' && !loading && <OwnerPassPlans sites={sites} />}
         </div>

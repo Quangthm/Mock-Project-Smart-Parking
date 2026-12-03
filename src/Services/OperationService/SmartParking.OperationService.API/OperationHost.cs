@@ -28,6 +28,7 @@ public static class OperationHost
         builder.Services.AddInfrastructureServices(builder.Configuration);
         builder.AddParkingSearch();
         builder.AddOwnReservationReadDependencies();
+        var sharedHubEnabled = builder.Configuration.GetValue<bool>("Realtime:SharedMultiSiteHubEnabled");
         builder.Services.AddAuthorization();
         builder.Services.AddPassPlanOwnerPolicy();
         builder.Services.AddScoped<ICurrentActor, HttpCurrentActor>();
@@ -117,6 +118,12 @@ public static class OperationHost
         app.Use(async (context, next) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            if (!sharedHubEnabled && context.Request.Path.StartsWithSegments("/ws/parking-lots/layout"))
+            {
+                await ApiErrors.WriteAsync(context, 503, "REALTIME_SHARED_HUB_DISABLED",
+                    "Shared multi-site realtime hub is not enabled.", ct: context.RequestAborted);
+                return;
+            }
             await next(context);
         });
         app.UseMiddleware<ResourceAvailabilityGuard>();
@@ -128,7 +135,19 @@ public static class OperationHost
         ResourceAvailabilityEndpoint.Map(app);
         app.MapHub<ReservationProgressHub>("/hubs/reservation-progress", options =>
                 options.CloseOnAuthenticationExpiration = true);
-        app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/{siteId}/layout");
+        var singleSiteHub = app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/{siteId}/layout", options =>
+        {
+            options.CloseOnAuthenticationExpiration = true;
+        });
+        singleSiteHub.RequireAuthorization();
+        if (sharedHubEnabled)
+        {
+            var sharedHub = app.MapHub<ParkingLotLayoutHub>("/ws/parking-lots/layout", options =>
+            {
+                options.CloseOnAuthenticationExpiration = true;
+            });
+            sharedHub.RequireAuthorization();
+        }
         return app;
     }
 }

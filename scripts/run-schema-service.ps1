@@ -98,8 +98,8 @@ if ($Service -eq 'User') {
     $env:MediaStorage__Enabled = if ($settings['SMARTPARK_USER_MEDIA_ENABLED']) { $settings['SMARTPARK_USER_MEDIA_ENABLED'] } else { 'false' }
     $env:SMARTPARK_USER_MEDIA_ENABLED = $env:MediaStorage__Enabled
 } else {
-    [Environment]::SetEnvironmentVariable('MediaStorage__Enabled', $null, 'Process')
-    [Environment]::SetEnvironmentVariable('SMARTPARK_USER_MEDIA_ENABLED', $null, 'Process')
+    [Environment]::SetEnvironmentVariable('MediaStorage__Enabled', [Management.Automation.Language.NullString]::Value, 'Process')
+    [Environment]::SetEnvironmentVariable('SMARTPARK_USER_MEDIA_ENABLED', [Management.Automation.Language.NullString]::Value, 'Process')
 }
 
 $devPassword = [string]$settings['SMARTPARK_DEV_PASSWORD']
@@ -256,11 +256,16 @@ if ($Service -eq 'User') {
         }
         $env:DevelopmentOwner__Password = $env:SMARTPARK_OWNER_PASSWORD
     }
+    if ($settings.ContainsKey('DevelopmentOperator__Email')) {
+        $operatorBootstrapEmail = [string]$settings['DevelopmentOperator__Email']
+        # .NET Framework removes empty process variables. Whitespace still overrides
+        # saved user-secrets and satisfies UserHost's IsNullOrWhiteSpace guard.
+        $env:DevelopmentOperator__Email = if ([string]::IsNullOrWhiteSpace($operatorBootstrapEmail)) { ' ' } else { $operatorBootstrapEmail }
+    } elseif ($env:SMARTPARK_OPERATOR_PASSWORD -and $env:SMARTPARK_OPERATOR_EMAIL) {
+        $env:DevelopmentOperator__Email = $env:SMARTPARK_OPERATOR_EMAIL
+    }
     if ($env:SMARTPARK_OPERATOR_PASSWORD) {
         Assert-DevPassword 'SMARTPARK_OPERATOR_PASSWORD' $env:SMARTPARK_OPERATOR_PASSWORD
-        if ($env:SMARTPARK_OPERATOR_EMAIL) {
-            $env:DevelopmentOperator__Email = $env:SMARTPARK_OPERATOR_EMAIL
-        }
         $env:DevelopmentOperator__Password = $env:SMARTPARK_OPERATOR_PASSWORD
     }
 }
@@ -315,5 +320,11 @@ if ($LASTEXITCODE -ne 0) { throw "$serviceDisplay exited with code $LASTEXITCODE
 } finally {
     # Do not leave UserService .env signing secrets in the launching shell.
     Restore-JwtSigningEnvironment $previousSigningEnvironment
-    foreach ($name in $mediaNames) { [Environment]::SetEnvironmentVariable($name, $previousMediaEnvironment[$name], 'Process') }
+    foreach ($name in $mediaNames) {
+        if ($null -eq $previousMediaEnvironment[$name]) {
+            [Environment]::SetEnvironmentVariable($name, [Management.Automation.Language.NullString]::Value, 'Process')
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $previousMediaEnvironment[$name], 'Process')
+        }
+    }
 }

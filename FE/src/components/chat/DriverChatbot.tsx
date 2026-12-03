@@ -6,6 +6,7 @@ import { assistantBookingGuidance, assistantBookingEntryNotice, assistantBooking
   type AssistantBookingDraft, type AssistantBookingEntryIntent, type AssistantVehicleChoice, type BookingTurn } from "../../lib/assistantBookingPreview"
 import { AuthApiError, getAuthSessionGeneration, subscribeAuthSession } from "../../lib/authApi"
 import { UntitledIcon } from "../icon/UntitledIcon"
+import type { BookingEntryIntent } from "../../roles/driver/booking/bookingEntry"
 
 import { AssistantHistoryPanel } from "./AssistantHistoryPanel"
 import { AssistantLocationPicker } from "./AssistantLocationPicker"
@@ -79,8 +80,9 @@ type DriverChatbotProps = {
   pendingQuestion?: string
   onUseQuestion?: () => void
   allowBookingPreview?: boolean
-  // Replace the structural seam with Booking FE's exports after D12 is merged.
   openBookingEntry?: (intent: AssistantBookingEntryIntent) => Promise<unknown>
+  onOpenBooking?: (intent: BookingEntryIntent) => unknown
+  bookingBusy?: boolean
 }
 
 export function DriverChatbot(props: DriverChatbotProps) {
@@ -89,7 +91,10 @@ export function DriverChatbot(props: DriverChatbotProps) {
   return <DriverChatSession key={generation} generation={generation} {...props} />
 }
 
-function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBookingPreview, openBookingEntry }: DriverChatbotProps & { generation: number }) {
+function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBookingPreview, openBookingEntry: bookingEntry, onOpenBooking, bookingBusy }: DriverChatbotProps & { generation: number }) {
+  // Both entry points use the same validated, expiring draft before Booking FE
+  // resolves the real registered site and asks the Driver to confirm on its form.
+  const openBookingEntry = bookingEntry ?? onOpenBooking
   const [open, setOpen] = useState(false)
   const [enabled, setEnabled] = useState(false)
   const [hasSavedChat, setHasSavedChat] = useState(false)
@@ -467,7 +472,7 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
   }
 
   async function openSelectedBooking() {
-    if (!enabled || !selectedSite || openingEntry.current || active.current || pending || generation !== getAuthSessionGeneration()) return
+    if (!enabled || !selectedSite || bookingBusy || openingEntry.current || active.current || pending || generation !== getAuthSessionGeneration()) return
     if (assistantDraftExpired(selectedSite, generation)) {
       setNotice("Nháp đã hết hạn 15 phút. Hãy tìm và chọn lại bãi để xem lại thông tin.")
       return
@@ -487,7 +492,9 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
     setEntryBusy(true)
     try {
       const result = await openBookingEntry(intent)
-      if (generation === getAuthSessionGeneration()) setNotice(assistantBookingEntryNotice(result))
+      if (generation === getAuthSessionGeneration()) setNotice(bookingEntry
+        ? assistantBookingEntryNotice(result)
+        : "Yêu cầu đã được chuyển tới màn hình đặt chỗ. Hãy xem kết quả hoặc cảnh báo tại đó, kiểm tra thông tin và tự xác nhận. Chat chưa tạo đặt chỗ.")
     } catch {
       if (generation === getAuthSessionGeneration()) setNotice(assistantBookingEntryNotice("site_lookup_failed"))
     } finally {
@@ -632,7 +639,7 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
               <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--card)] text-[var(--primary)]"><UntitledIcon name="sparkles" size={15} /></span>
               <div className="min-w-0 max-w-[86%] space-y-2 break-words rounded-2xl rounded-tl-sm bg-[var(--card)] px-3.5 py-2.5 leading-relaxed">
                 <p className="whitespace-pre-wrap break-words">{message.content}</p>
-                <MessageCards message={message} disabled={message.sequence <= historicalThrough || !enabled || busy || entryBusy || Boolean(pending) || Boolean(booking)} detail={id => send(`reservation details ${id}`)} select={chooseSite} selectVehicle={chooseVehicle} />
+                <MessageCards message={message} disabled={message.sequence <= historicalThrough || !enabled || busy || entryBusy || bookingBusy || Boolean(pending) || Boolean(booking)} detail={id => send(`reservation details ${id}`)} select={chooseSite} selectVehicle={chooseVehicle} />
                 {message.sources.map(record).filter(source => source.status !== "withdrawn" && typeof source.excerpt === "string").map((source, index) =>
                   <details key={index}><summary>{label(source.title)}</summary><p className="whitespace-pre-wrap break-words">{label(source.excerpt)}</p></details>)}
               </div>
@@ -662,7 +669,7 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
             <p>Loại xe: {selectedSite.vehicleType === "CAR" ? "Ô tô (CAR)" : "Xe máy — chỉ tìm và xem thông tin"}</p>
             <p>Xe: {selectedSite.vehicleLabel ?? "Chưa chọn — có thể chọn trên form"}</p>
             <p>Khung giờ: {selectedSite.startAt ? date(selectedSite.startAt) : "Chưa chọn giờ đến"} – {selectedSite.endAt ? date(selectedSite.endAt) : "Chưa chọn giờ đi"} (giờ Việt Nam)</p>
-            {selectedSite.vehicleType === "CAR" && <fieldset disabled={entryBusy || !enabled} className="space-y-2">
+            {selectedSite.vehicleType === "CAR" && <fieldset disabled={entryBusy || bookingBusy || !enabled} className="space-y-2">
               <legend>Sửa nháp</legend>
               <label className="block">Giờ đến (Việt Nam)<input aria-label="Giờ đến bản nháp" type="datetime-local" className="block min-h-11 max-w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2"
                 value={bookingTimeInput(selectedSite.startAt)} onChange={event => editDraft("startAt", event.target.value)} /></label>
@@ -677,7 +684,7 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
             </fieldset>}
             <p className="text-xs">Nháp có hạn 15 phút từ lúc chọn bãi, không giữ chỗ. Bạn cần tự chọn ô đỗ thật, xem báo giá mới và xác nhận trên form.</p>
             {assistantDraftExpired(selectedSite, generation) && <div role="status"><p>Nháp đã hết hạn. Hãy tìm và chọn lại bãi để xem lại.</p><button type="button" className="min-h-11 underline" onClick={() => { setSelectedSite(null); send("tìm bãi ô tô") }}>Tạo lại nháp</button></div>}
-            {selectedSite.vehicleType === "CAR" && <button type="button" disabled={!enabled || busy || entryBusy || Boolean(pending) || assistantDraftExpired(selectedSite, generation)} className="min-h-11 underline disabled:opacity-50"
+            {selectedSite.vehicleType === "CAR" && <button type="button" disabled={!enabled || busy || entryBusy || bookingBusy || Boolean(pending) || assistantDraftExpired(selectedSite, generation)} className="min-h-11 underline disabled:opacity-50"
               onClick={() => void openSelectedBooking()}>{entryBusy ? "Đang mở…" : openBookingEntry ? "Mở form đặt chỗ" : "Đi tới màn hình tìm bãi"}</button>}
             <button type="button" disabled={entryBusy} className="min-h-11 underline" onClick={() => setSelectedSite(null)}>Bỏ chọn bãi</button>
           </article>}

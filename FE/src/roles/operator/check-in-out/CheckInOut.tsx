@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { UntitledIcon } from "../../../components/icon/UntitledIcon"
 import { ParkingHistory, type ParkingHistoryRecord } from "../../../components/history/ParkingHistory"
 import { PageHeader } from "../../../components/ui/PageHeader"
@@ -12,6 +12,10 @@ import {
   type WalkInParkingSession,
   paymentApi,
 } from "../../../lib/operatorApi"
+import {
+  invalidateOperatorParkingSessions,
+  subscribeOperatorParkingSessions,
+} from "../../../lib/operatorRealtimeResources"
 import { PlateScanPanel } from "./PlateScanPanel"
 import type { Booking } from "../../../lib/types"
 
@@ -44,8 +48,6 @@ export function CheckInOut({
   const [latestScanImage, setLatestScanImage] = useState("")
   const [latestImageIsUpload, setLatestImageIsUpload] = useState(false)
 
-  const [historyRefresh, setHistoryRefresh] = useState(0)
-
   // Confirmation modal state for check-in / check-out
   const [confirmingAction, setConfirmingAction] = useState<{
     booking: Booking
@@ -66,18 +68,43 @@ export function CheckInOut({
   const [preparedCheckout, setPreparedCheckout] = useState<{
     siteId: string
     referenceId: string
+    isTest: boolean
+    imageData?: string
     result: Awaited<ReturnType<typeof paymentApi.prepare>>
   } | null>(null)
   const checkoutReference = confirmingAction?.booking.id ??
     (quickResult?.kind === "reservation" ? quickResult.booking.id : quickResult?.session?.id)
-  const checkoutPrice = preparedCheckout && preparedCheckout.siteId === lot?.id && preparedCheckout.referenceId === checkoutReference
-    ? preparedCheckout.result.isMonthlyCovered ? 0 : preparedCheckout.result.order?.amount ?? null
-    : null
+  const [feePreview, setFeePreview] = useState<{ siteId: string; referenceId: string; amount: number } | null>(null)
+  const previewRequest = useRef(0)
+  const currentPrepared = preparedCheckout?.siteId === lot?.id && preparedCheckout?.referenceId === checkoutReference
+    ? preparedCheckout : null
+  const checkoutPrice = currentPrepared
+    ? currentPrepared.result.isMonthlyCovered ? 0 : currentPrepared.result.order?.amount ?? null
+    : feePreview?.siteId === lot?.id && feePreview?.referenceId === checkoutReference ? feePreview?.amount ?? null : null
+  const checkoutFeeLabel = currentPrepared ? "Amount due" : "Estimated parking fee"
+  const isCheckoutPending = Boolean(checkoutReference && (sessions.some(session =>
+    session.siteId === lot?.id && session.status === "PENDING_PAYMENT" &&
+    (session.id === checkoutReference || session.reservationId === checkoutReference)) ||
+    (quickResult?.kind === "reservation" && quickResult.booking.paymentStatus === "pending")))
+  const checkoutCloseLabel = currentPrepared || isCheckoutPending ? "Close" : "Cancel"
   const checkoutIsMonthlyCovered = preparedCheckout && preparedCheckout.siteId === lot?.id &&
     preparedCheckout.referenceId === checkoutReference
     ? preparedCheckout.result.isMonthlyCovered
     : false
   const [pricingLoading, setPricingLoading] = useState(false)
+  const canStartCheckout = !pricingLoading && (checkoutPrice !== null || isCheckoutPending)
+
+  useEffect(() => {
+    setFeePreview(null)
+    setPricingLoading(false)
+    return () => { previewRequest.current++ }
+  }, [lot?.id, mode])
+
+  function dismissQuickResult() {
+    previewRequest.current++
+    setPricingLoading(false)
+    setQuickResult(null)
+  }
 
   function slotLabel(booking: Booking) {
     return lot?.slots.find((slot) => slot.id === booking.slotId)?.number ?? booking.slotNumber
@@ -94,28 +121,42 @@ export function CheckInOut({
   useEffect(() => {
     if (!lot) {
       setSessions([])
+      setSessionsLoading(false)
+      setSessionsError("")
       return
     }
     let active = true
-    setSessions(current => current.filter(session => session.siteId === lot.id))
+    const siteId = lot.id
+    setSessions(current => current.filter(session => session.siteId === siteId))
     setSessionsLoading(true)
     setSessionsError("")
-    reservationApi
-      .listParkingSessions(lot.id)
-      .then((items) => {
-        if (active) setSessions(items)
-      })
-      .catch((error) => {
-        if (active)
-          setSessionsError(error instanceof Error ? error.message : "Could not load parking history.")
-      })
-      .finally(() => {
-        if (active) setSessionsLoading(false)
-      })
+    const unsubscribe = subscribeOperatorParkingSessions(siteId, (snapshot) => {
+      if (!active) return
+      if (snapshot.data) {
+        setSessions(snapshot.data)
+      }
+      if (snapshot.lastOutcome === "error") {
+        setSessionsError(
+          snapshot.lastError instanceof Error
+            ? snapshot.lastError.message
+            : "Could not load parking history.",
+        )
+        setSessionsLoading(false)
+        return
+      }
+      if (snapshot.lastOutcome === "synced") {
+        setSessionsError("")
+        setSessionsLoading(false)
+        return
+      }
+      setSessionsLoading(snapshot.inFlight && !snapshot.data)
+    })
+    invalidateOperatorParkingSessions(siteId, "initial")
     return () => {
       active = false
+      unsubscribe()
     }
-  }, [lot?.id, historyRefresh, realtimeRevision])
+  }, [lot?.id])
 
   useEffect(() => {
     if (!lot || sessions.length === 0) return
@@ -180,7 +221,8 @@ export function CheckInOut({
     vehicleType?: string,
   ) {
     setQuickError("")
-    setQuickResult(null)
+    dismissQuickResult()
+    setFeePreview(null)
     setPreparedCheckout(null)
     setPaymentMessage("")
     const term = (inputToUse ?? quickInput).trim()
@@ -208,7 +250,7 @@ export function CheckInOut({
         action: mode,
       }
       setQuickResult(result)
-      if (mode === "check-out") await prepareCheckout(result, imageData)
+      if (mode === "check-out") await loadCheckoutFee(result)
 
       if (autoCheckIn && mode === "check-in") {
         await executeCheckAction(match, "check-in", imageData)
@@ -242,7 +284,7 @@ export function CheckInOut({
           action: mode,
         }
         setQuickResult(result)
-        await prepareCheckout(result, imageData)
+        await loadCheckoutFee(result)
       } catch (walkInError) {
         if (!(walkInError instanceof AuthApiError) || walkInError.status !== 404) {
           setQuickError(walkInError instanceof Error ? walkInError.message : "Could not look up the active parking session.")
@@ -289,7 +331,7 @@ export function CheckInOut({
           plateNumber: booking.licensePlate,
           imageData,
         })
-        if (settlement === "PENDING") return
+        if (settlement !== "FREE") return
       }
       const updatedBooking = action === "check-in"
         ? await reservationApi.checkIn(lot.id, booking.id, booking.licensePlate, imageData)
@@ -297,7 +339,7 @@ export function CheckInOut({
           ? await reservationApi.checkOut(lot.id, booking.id, booking.licensePlate, imageData)
           : booking
 
-      setHistoryRefresh((current) => current + 1)
+      if (!onDataChanged) invalidateOperatorParkingSessions(lot.id, "mutation")
       setActionFeedback({
         type: "success",
         message: `${action === "check-in" ? "Check-in" : "Check-out"} completed for ${updatedBooking.licensePlate} (${slotLabel(updatedBooking)}).`,
@@ -321,40 +363,43 @@ export function CheckInOut({
 
   }
 
-  async function prepareCheckout(result: QuickGateResult, imageData?: string) {
-    if (!lot || pricingLoading || actionLoading) return
+  async function loadCheckoutFee(result: QuickGateResult) {
+    if (!lot || actionLoading) return
     const session = result.kind === "walk-in" ? result.session : null
-    if (result.kind === "walk-in" && !session) return
     const booking = result.kind === "reservation" ? result.booking : null
     const referenceId = booking?.id ?? session?.id
     if (!referenceId) return
 
+    const requestId = ++previewRequest.current
+    setFeePreview(null)
     setPricingLoading(true)
     setPaymentMessage("")
     try {
-      const prepared = await paymentApi.prepare({
+      const entryTime = booking?.entryTime ?? session?.entryTime
+      if (!entryTime || !Number.isFinite(Date.parse(entryTime))) {
+        throw new Error("A valid check-in time is required to estimate the parking fee.")
+      }
+      const estimate = await paymentApi.calculate({
+        tenantId: lot.tenantId,
         siteId: lot.id,
-        referenceId,
         vehicleType: booking?.vehicleType ?? session?.vehicleType ?? "CAR",
-        entryTime: booking?.entryTime ?? booking?.startTime ?? session?.entryTime ?? "",
+        entryTime,
+        exitTime: new Date().toISOString(),
         reservationId: booking?.id,
         sessionId: session?.id,
-        plateNumber: result.kind === "reservation" ? result.booking.licensePlate : result.plate,
-        imageData,
       })
-      if (!prepared.isMonthlyCovered &&
-          (!prepared.order || !Number.isFinite(prepared.order.amount) || prepared.order.amount < 0)) {
-        throw new Error("Payment Service returned an invalid amount.")
+      if (!Number.isFinite(estimate.finalAmountVnd) || estimate.finalAmountVnd < 0 || estimate.currency !== "VND") {
+        throw new Error("Payment Service returned an invalid estimate.")
       }
-      if (prepared.isMonthlyCovered) setPaymentMessage("Monthly coverage applies. Amount due: 0 VND.")
-      setPreparedCheckout({ siteId: lot.id, referenceId, result: prepared })
+      if (previewRequest.current === requestId)
+        setFeePreview({ siteId: lot.id, referenceId, amount: estimate.finalAmountVnd })
     } catch (error) {
-      setPaymentMessage(error instanceof Error ? error.message : "Could not prepare checkout.")
+      if (previewRequest.current === requestId)
+        setPaymentMessage(error instanceof Error ? error.message : "Could not estimate the parking fee.")
     } finally {
-      setPricingLoading(false)
+      if (previewRequest.current === requestId) setPricingLoading(false)
     }
   }
-
   async function settleCheckout(payment: CheckoutPayment, input: {
     referenceId: string
     accountId?: string
@@ -364,18 +409,20 @@ export function CheckInOut({
     sessionId?: string
     reservationId?: string
     imageData?: string
-  }): Promise<"PAID" | "PENDING" | "FREE"> {
+  }): Promise<"REVIEW" | "PENDING" | "FREE"> {
     if (!lot) throw new Error("Select a parking site before processing payment.")
     const isTestPayOs = payment === "PAYOS_TEST"
-    setPaymentMessage(isTestPayOs ? "Preparing a 2,000 VND PayOS test payment..." : "Calculating parking fee...")
+    const reviewedAmount = currentPrepared?.isTest === isTestPayOs ? checkoutPrice : isTestPayOs ? 2000 : checkoutPrice
+    if (checkoutPrice === null && !isCheckoutPending) throw new Error("Review the parking fee before collecting payment.")
+
+    setPaymentMessage(isTestPayOs ? "Preparing a 2,000 VND PayOS test payment..." : "Preparing checkout…")
     let prepared: Awaited<ReturnType<typeof paymentApi.prepare>>
+    const reusable = currentPrepared !== null && currentPrepared.isTest === isTestPayOs &&
+      currentPrepared.imageData === input.imageData &&
+      (currentPrepared.result.isMonthlyCovered ||
+        Date.parse(currentPrepared.result.order?.expiresAt ?? "") > Date.now())
     try {
-      if (!isTestPayOs && !input.imageData) {
-        if (preparedCheckout?.siteId !== lot.id || preparedCheckout.referenceId !== input.referenceId) {
-          throw new Error("Review the amount due before collecting payment.")
-        }
-        prepared = preparedCheckout.result
-      } else prepared = await paymentApi.prepare({
+      prepared = reusable ? currentPrepared.result : await paymentApi.prepare({
         siteId: lot.id,
         referenceId: input.referenceId,
         vehicleType: input.vehicleType || "CAR",
@@ -391,15 +438,31 @@ export function CheckInOut({
         throw new Error("The test checkout route is unavailable. Ensure OperationService is running the updated Development build.")
       throw error
     }
-    setPaymentMessage(isTestPayOs
-      ? "Test amount: 2,000 VND. The session completes only after PayOS confirms payment."
-      : `Amount due: ${(prepared.isMonthlyCovered ? 0 : prepared.order?.amount ?? 0).toLocaleString("vi-VN")} VND`)
+    const amount = prepared.isMonthlyCovered ? 0 : prepared.order?.amount
+    if (amount === undefined || !Number.isFinite(amount) || amount < 0 || prepared.pricing.currency !== "VND")
+      throw new Error("Payment Service returned an invalid amount.")
+
+    setPreparedCheckout({ siteId: lot.id, referenceId: input.referenceId, isTest: isTestPayOs, imageData: input.imageData, result: prepared })
+    if (prepared.order?.status === "PAID") {
+      setPaymentMessage("Payment is already recorded. Refreshing parking history…")
+      if (!onDataChanged) invalidateOperatorParkingSessions(lot.id, "mutation")
+      onDataChanged?.()
+      return "PENDING"
+    }
+    if (amount !== reviewedAmount) {
+      setPaymentMessage(reviewedAmount === null
+        ? "Review the amount due and select the payment action again."
+        : "The final amount differs from the estimate. Review it and select the payment action again.")
+      return "REVIEW"
+    }
     if (prepared.isMonthlyCovered) {
       setPaymentMessage("Monthly coverage applies. Amount due: 0 VND.")
-      setPreparedCheckout(null)
       return "FREE"
     }
     if (!prepared.order) throw new Error("Payment Service did not return a checkout order.")
+    setPaymentMessage(isTestPayOs
+      ? "Test payment. The session completes after PayOS confirms payment."
+      : `Amount due: ${amount.toLocaleString("vi-VN")} VND`)
     const key = `checkout:${lot.id}:${input.referenceId}${isTestPayOs ? ":development-test-2000" : ""}`
     const order = prepared.order
     localStorage.setItem("smartpark.pendingCheckout", JSON.stringify({
@@ -475,14 +538,14 @@ export function CheckInOut({
           imageData,
         })
         if (settlement === "PENDING") {
-          if (payment === "CASH") setHistoryRefresh((current) => current + 1)
+          if (payment === "CASH") invalidateOperatorParkingSessions(lot.id, "mutation")
           return
         }
         session = settlement === "FREE"
           ? await reservationApi.walkInCheckOut(lot.id, result.session.id, result.plate, imageData)
           : result.session
       }
-      setHistoryRefresh((current) => current + 1)
+      if (!onDataChanged) invalidateOperatorParkingSessions(lot.id, "mutation")
       setActionFeedback({
         type: "success",
         message: action === "check-in"
@@ -747,7 +810,7 @@ export function CheckInOut({
 
             {quickResult.action === "check-out" && (
               <div className="mt-4 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2">
-                <span className="text-xs text-[var(--muted)]">Parking fee</span>
+                <span className="text-xs text-[var(--muted)]">{checkoutFeeLabel}</span>
                 <div className="text-xl font-bold text-[var(--fg)]">
                   {pricingLoading
                     ? "Calculating..."
@@ -757,7 +820,7 @@ export function CheckInOut({
                 </div>
                 {paymentMessage && <p role="status" className="mt-2 text-xs text-[var(--muted)]">{paymentMessage}</p>}
                 {checkoutPrice === null && paymentMessage && !pricingLoading && <button type="button" className="btn-outline mt-3" disabled={actionLoading || lookupLoading}
-                  onClick={() => void prepareCheckout(quickResult)}>Retry loading fee</button>}
+                  onClick={() => void loadCheckoutFee(quickResult)}>Retry loading fee</button>}
               </div>
             )}
 
@@ -765,9 +828,10 @@ export function CheckInOut({
               <button
                 type="button"
                 className="btn-outline text-xs py-1.5 px-3"
-                onClick={() => setQuickResult(null)}
+                disabled={actionLoading}
+                onClick={dismissQuickResult}
               >
-                Cancel
+                {quickResult.action === "check-out" ? checkoutCloseLabel : "Cancel"}
               </button>
               {quickResult.action === "check-in"
                 ? (quickResult.kind === "reservation" ? (
@@ -785,7 +849,7 @@ export function CheckInOut({
                   <button
                     type="button"
                     className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-                    disabled={actionLoading || lookupLoading || pricingLoading || checkoutPrice === null}
+                    disabled={actionLoading || lookupLoading || !canStartCheckout}
                     onClick={() => void executeWalkInAction(quickResult, "check-out", latestScanImage || undefined, quickResult.vehicleType, "PAYOS")}
                   >
                     Transfer Money
@@ -793,7 +857,7 @@ export function CheckInOut({
                   <button
                     type="button"
                     className="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
-                    disabled={actionLoading || lookupLoading || pricingLoading || checkoutPrice === null}
+                    disabled={actionLoading || lookupLoading || !canStartCheckout}
                     onClick={() => void executeWalkInAction(quickResult, "check-out", latestScanImage || undefined, quickResult.vehicleType, "CASH")}
                   >
                     Confirm Cash
@@ -801,7 +865,7 @@ export function CheckInOut({
                   <button
                     type="button"
                     className="rounded-lg border border-amber-500 px-4 py-1.5 text-xs font-semibold text-amber-600 hover:bg-amber-500/10"
-                    disabled={actionLoading || lookupLoading || pricingLoading || checkoutPrice === null}
+                    disabled={actionLoading || lookupLoading || !canStartCheckout}
                     onClick={() => void executeWalkInAction(quickResult, "check-out", latestScanImage || undefined, quickResult.vehicleType, "DEMO")}
                   >
                     Demo payOS
@@ -810,7 +874,7 @@ export function CheckInOut({
                     <button
                       type="button"
                       className="rounded-lg border border-violet-500 px-4 py-1.5 text-xs font-semibold text-violet-600 hover:bg-violet-500/10"
-                      disabled={actionLoading || lookupLoading || pricingLoading || checkoutPrice === null}
+                      disabled={actionLoading || lookupLoading || !canStartCheckout}
                       onClick={() => void executeWalkInAction(quickResult, "check-out", latestScanImage || undefined, quickResult.vehicleType, "PAYOS_TEST")}
                     >
                       Test PayOS · 2,000 VND
@@ -840,7 +904,9 @@ export function CheckInOut({
         loading={sessionsLoading}
         quietLoading
         error={sessionsError}
-        onRetry={() => setHistoryRefresh(current => current + 1)}
+        onRetry={() => {
+          if (lot) invalidateOperatorParkingSessions(lot.id, "mutation")
+        }}
         showVehicleFilter
       />
       {/* MODAL 2: Action Confirmation Dialog */}
@@ -854,7 +920,11 @@ export function CheckInOut({
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-gate-title"
-            className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-2xl animate-in text-sm text-[var(--fg)]"
+            className={`w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl animate-in text-sm text-[var(--fg)] ${
+              confirmingAction.action === "check-out"
+                ? "max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto p-4 sm:p-6"
+                : "max-w-md p-6"
+            }`}
           >
             <div className="flex items-center gap-3">
               <div
@@ -879,7 +949,7 @@ export function CheckInOut({
               </div>
             </div>
 
-            <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2 text-xs">
+            <div className="mt-4 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs [&>div]:gap-3 [&>div>span:first-child]:shrink-0 [&>div>span:last-child]:min-w-0 [&>div>span:last-child]:text-right [&>div>span:last-child]:[overflow-wrap:anywhere]">
               <div className="flex justify-between">
                 <span className="text-[var(--muted)]">Vehicle Plate:</span>
                 <span className="font-mono font-bold text-[var(--fg)]">
@@ -924,7 +994,7 @@ export function CheckInOut({
 
             {confirmingAction.action === "check-out" && (
               <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
-                <p className="text-xs text-[var(--muted)]">Parking fee</p>
+                <p className="text-xs text-[var(--muted)]">{checkoutFeeLabel}</p>
                 <p className="text-xl font-bold text-[var(--fg)]">
                   {pricingLoading
                     ? "Calculating..."
@@ -934,7 +1004,7 @@ export function CheckInOut({
                 </p>
                 {paymentMessage && <p role="status" className="mt-2 text-xs text-[var(--muted)]">{paymentMessage}</p>}
                 {checkoutPrice === null && paymentMessage && !pricingLoading && <button type="button" className="btn-outline mt-3" disabled={actionLoading}
-                  onClick={() => void prepareCheckout({ kind: "reservation", booking: confirmingAction.booking, action: "check-out" })}>Retry loading fee</button>}
+                  onClick={() => void loadCheckoutFee({ kind: "reservation", booking: confirmingAction.booking, action: "check-out" })}>Retry loading fee</button>}
               </div>
             )}
 
@@ -945,7 +1015,7 @@ export function CheckInOut({
                 disabled={actionLoading}
                 onClick={() => setConfirmingAction(null)}
               >
-                Cancel
+                {confirmingAction.action === "check-out" ? checkoutCloseLabel : "Cancel"}
               </button>
               {confirmingAction.action === "check-in" ? (
                 <button
@@ -961,7 +1031,7 @@ export function CheckInOut({
                   <button
                     type="button"
                     className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-                    disabled={actionLoading || pricingLoading || checkoutPrice === null}
+                    disabled={actionLoading || !canStartCheckout}
                     onClick={() => void executeCheckAction(confirmingAction.booking, "check-out", confirmingAction.imageData, "PAYOS")}
                   >
                     Transfer Money
@@ -969,7 +1039,7 @@ export function CheckInOut({
                   <button
                     type="button"
                     className="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
-                    disabled={actionLoading || pricingLoading || checkoutPrice === null}
+                    disabled={actionLoading || !canStartCheckout}
                     onClick={() => void executeCheckAction(confirmingAction.booking, "check-out", confirmingAction.imageData, "CASH")}
                   >
                     Confirm Cash
@@ -977,7 +1047,7 @@ export function CheckInOut({
                   <button
                     type="button"
                     className="rounded-lg border border-amber-500 px-4 py-1.5 text-xs font-semibold text-amber-600 hover:bg-amber-500/10"
-                    disabled={actionLoading || pricingLoading || checkoutPrice === null}
+                    disabled={actionLoading || !canStartCheckout}
                     onClick={() => void executeCheckAction(confirmingAction.booking, "check-out", confirmingAction.imageData, "DEMO")}
                   >
                     Demo payOS

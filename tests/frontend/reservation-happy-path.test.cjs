@@ -22,7 +22,7 @@ const selection = { vehicleId: 'vehicle', siteId: 'site', requestedSlotId: '9178
 const quoteSelection = { licensePlate: '51A12345', requestedSlotId: selection.requestedSlotId, start: selection.start, end: selection.end, paymentMethod: 'PAYOS' };
 const quoteIntent = { ...quoteSelection, quoteId: '90411434-635c-4526-b579-434d826ed2f8' };
 const quote = { ...quoteIntent, canonicalPlate: quoteSelection.licensePlate, siteId: selection.siteId,
-  validUntil: '2099-01-01T00:00:00Z', bookedAmount: 40000, depositAmount: 20000, currency: 'VND',
+  validUntil: '2099-01-01T00:00:00Z', isCovered: false, bookedAmount: 40000, coveredAmount: 0, depositAmount: 20000, currency: 'VND',
   disclosure: 'Reviewed quote', operationalPolicy: { values: {} } };
 
 test('reservation adapter sends the reviewed intent and stable idempotency key to Operations', async () => {
@@ -81,6 +81,9 @@ test('booking shows a newly registered car and preserves it when a pending list 
     '../data/paymentOptions': {},
     '../../../lib/driverReservationApi': {},
     './ReservationCheckout': {}, './reservation-checkout.css': {},
+    './bookingEntry': load('roles/driver/booking/bookingEntry.ts', {
+      '../../../lib/parkingApi': {}, '../../../lib/driverSlotMapping': {},
+    }),
     './BookingDateTimePicker': {},
     '../../../components/ui/RoundedSelect': {RoundedSelect:'select'},
     '../../../components/VehicleImageInput': {}, '../../../components/ui/PageHeader': {},
@@ -124,7 +127,8 @@ function checkout(api = {}, storage = new Map()) {
     },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' },
     '../../../lib/authApi': { getSessionGeneration: () => generation },
-    '../../../lib/reservationsApi': { reservationsApi: { reviewQuote: api.review ?? (async () => quote), submitQuote: api.submit } },
+    '../../../lib/reservationsApi': { reservationsApi: { reviewQuote: api.review ?? (async () => quote), submitQuote: api.submit, booking: api.booking } },
+    '../../../lib/reservationConfirmationToast': { announceReservationConfirmation() {} },
     '../../../lib/reservationProgress': { useReservationProgress: id => { subscribed = id; return { snapshot, checkout: financial, connected: true }; } },
     '../../../lib/formatStatus': { formatStatus: value => value },
     '../../../components/icon/UntitledIcon': { UntitledIcon: 'UntitledIcon' },
@@ -135,7 +139,7 @@ function checkout(api = {}, storage = new Map()) {
     window: { dispatchEvent() {}, setInterval() {} }, Event: class {},
   }).ReservationCheckout;
   let tree;
-  function render() { index = 0; tree = component({ selection: quoteSelection, storageKey: 'driver-account', onDone() {} }); return tree; }
+  function render() { index = 0; tree = component({ selection: quoteSelection, selectedSlotLabel: 'A-12', storageKey: 'driver-account', onDone() {} }); return tree; }
   function walk(node) {
     if (Array.isArray(node)) return node.flatMap(walk);
     if (!node || typeof node !== 'object') return [];
@@ -194,6 +198,36 @@ test('happy path waits for a real order and never treats HOLD_CREATED as CONFIRM
   assert.equal(f.button('Done'), undefined);
   f.progress({ ...booking, reservationState: 'CONFIRMED' });
   assert.ok(f.button('Done'));
+});
+
+test('pass review and zero confirmation show the reserved space and linkage without payable checkout', async () => {
+  const reservationId = 'confirmed-booking';
+  const booking = {requestId: receiptId, admissionState: 'CONFIRMED', reservationId, reservationState: 'CONFIRMED',
+    orderId: null, holdExpiresAt: null, bookedAmount: 40000, depositAmount: 0, currency: 'VND',
+    checks: {account:'SUCCEEDED', vehicle:'SUCCEEDED', facility:'SUCCEEDED', booking:'SUCCEEDED'}};
+  const f = checkout({
+    review: async () => ({...quote, isCovered: true, coveredAmount: 40000, depositAmount: 0}),
+    submit: async intent => {
+      assert.equal(intent.quoteId, quote.quoteId);
+      return {requestId: receiptId, state: 'CHECKING'};
+    },
+    booking: async id => ({reservationId: id, requestedSlotId: selection.requestedSlotId, zeroReceiptId: null}),
+  });
+  await f.settle();
+  assert.ok(f.nodes().find(node => node.type === 'dt' && node.props.children === 'Parking pass deduction'));
+  assert.ok(f.nodes().find(node => node.type === 'dd' && node.props.children === '0 VND'));
+  await f.accept();
+  f.progress(booking);
+  await f.settle();
+  assert.ok(f.button('Done'));
+  assert.match(JSON.stringify(f.nodes()), /Confirmed space.*A-12/);
+  assert.match(JSON.stringify(f.nodes()), /when it is linked/);
+  f.payment({state: 'PAID', orderId: 'zero-order'});
+  f.progress({...booking, orderId: 'zero-order'});
+  await f.settle();
+  assert.match(JSON.stringify(f.nodes()), /receipt is linked/);
+  assert.equal(f.nodes().some(node => node.type === 'PaymentCheckout'), false);
+  assert.doesNotMatch(JSON.stringify(f.nodes()), /Payment deadline|Deposit paid|Payment received/);
 });
 
 test('ambiguous submission survives remount and retries exactly the same intent/key', async () => {
@@ -378,6 +412,9 @@ test('payment return schedules status checks only for standalone orders', async 
       '../../../context/AppContext': {useApp: () => ({authReady:true, user:{id:'me',role:'driver'}})},
       '../../../lib/authApi': {getSessionGeneration: () => 1}, '../../../lib/formatStatus': {formatStatus: v => v},
       './payment-checkout.css': {},
+      './MonthlyPassCheckoutReturn': {},
+      '../../../lib/monthlyPassConfirmation': {readMonthlyPassReturn: () => null},
+      '../../../lib/reservationConfirmationToast': {announceReservationConfirmation() {}},
       '../../../lib/reservationsApi': {reservationsApi:{requestForOrder:async id => {
         operationsReads++;
         assert.equal(id, order);

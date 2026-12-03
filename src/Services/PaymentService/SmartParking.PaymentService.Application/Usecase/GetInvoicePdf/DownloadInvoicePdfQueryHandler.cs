@@ -2,7 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using SmartParking.PaymentService.Application.Common.Interfaces;
 using SmartParking.PaymentService.Application.Common.Interfaces.Persistence;
-using SmartParking.PaymentService.Application.Common.Mappings;
+using SmartParking.PaymentService.Application.Common.Interfaces.Ports;
 using SmartParking.PaymentService.Application.DTOs.Invoices;
 using SmartParking.PaymentService.Application.Usecase.GetInvoice;
 using SmartParking.PaymentService.Domain.Exceptions;
@@ -16,13 +16,14 @@ public sealed class DownloadInvoicePdfQueryHandler : IRequestHandler<DownloadInv
     private readonly ICurrentActor _currentActor;
     private readonly ILogger<DownloadInvoicePdfQueryHandler> _logger;
     private readonly IPaymentOrderRepository? _orderRepository;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public DownloadInvoicePdfQueryHandler(
         IInvoiceRepository invoiceRepository,
         IPdfInvoiceGenerator pdfGenerator,
         ICurrentActor currentActor,
         ILogger<DownloadInvoicePdfQueryHandler> logger)
-        : this(invoiceRepository, pdfGenerator, currentActor, logger, null)
+        : this(invoiceRepository, pdfGenerator, currentActor, logger, null, null)
     {
     }
 
@@ -31,13 +32,15 @@ public sealed class DownloadInvoicePdfQueryHandler : IRequestHandler<DownloadInv
         IPdfInvoiceGenerator pdfGenerator,
         ICurrentActor currentActor,
         ILogger<DownloadInvoicePdfQueryHandler> logger,
-        IPaymentOrderRepository? orderRepository)
+        IPaymentOrderRepository? orderRepository,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _invoiceRepository = invoiceRepository;
         _pdfGenerator = pdfGenerator;
         _currentActor = currentActor;
         _logger = logger;
         _orderRepository = orderRepository;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<InvoicePdfResultDto> Handle(DownloadInvoicePdfQuery request, CancellationToken cancellationToken)
@@ -58,7 +61,7 @@ public sealed class DownloadInvoicePdfQueryHandler : IRequestHandler<DownloadInv
         // Enforce settlement guardrail (PAID only -> 422 if unsettled) and role-based ownership (403 if unauthorized)
         InvoiceAuthorizationValidator.ValidateAccess(invoice, order, _currentActor);
 
-        var invoiceDto = InvoiceDtoMapper.MapToDto(invoice, order);
+        var invoiceDto = await InvoiceCustomerDisplayResolver.MapWithDisplayNameAsync(invoice, order, _userIdentityPort, cancellationToken);
         var pdfBytes = await _pdfGenerator.GenerateInvoicePdfAsync(invoiceDto, cancellationToken);
 
         var fileName = string.IsNullOrWhiteSpace(invoice.InvoiceNumber)

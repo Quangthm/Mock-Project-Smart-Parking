@@ -65,6 +65,28 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 Initializer tạo JWT/PFX/TLS riêng dưới `.cache/assistant-docker` và giữ cấu hình knowledge hiện có. Docker local/QA có sẵn cặp 0.4.1 trong repo. Bật Guest release và chat đăng nhập theo hướng dẫn bên dưới sau khi kiểm cặp đã duyệt. Máy đã có User signing key trong root `.env` nhưng chưa có Assistant/User TLS dùng `./scripts/setup-assistant-docker.ps1 -Initialize -UseExistingSigningKey` để giữ private key, xuất đúng public key và tạo PFX/keyring/TLS riêng. Nếu key chỉ ở user-secrets, chuyển đúng key sang file private và cấu hình root `.env` trước. Với máy đã có bộ Assistant/TLS, giữ bộ hiện có; runner tự thêm các biến Assistant còn thiếu sau preflight, không ghi đè cấu hình cũ.
 
 
+### Existing MVP environment after SPARK-272 integration
+
+Keep the seeded databases and existing credentials. Do not repeat setup/database initialization, seed, migration or reset for this integration. The environment owner must add the following values manually to the actual `.env`; the integration does not edit it:
+
+```dotenv
+# Existing optional development bootstrap; blank preserves the old pending account.
+DevelopmentOperator__Email=
+# Development service-to-service HTTP only; Assistant reads still require HTTPS.
+SMARTPARK_RESERVATION_FACILITY_ALLOW_HTTP=true
+SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PATH=<approved-existing-PFX-path>
+SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PASSWORD=<matching-existing-password>
+SMARTPARK_ASSISTANT_DOCKER_OPERATIONS_CA_PATH=<matching-public-CA-path>
+Assistant__Reads__Operations__Origin=https://operation-service:8443
+Assistant__Reads__Search__Origin=https://operation-service:8443
+```
+
+Use the already verified Operations PFX/password/CA, and retain User TLS, User JWT signing/public trust, Operations signing/public-key mounts and restricted broker identities. Choose approved certificate paths that survive container recreation; no old container or cache wrapper is consulted by the standard runner. Assistant receives only the public CA. An explicitly blank `DevelopmentOperator__Email` skips optional development bootstrap only; it does not activate, modify or reassign the old Operator. Use the existing MVP fixture accounts. Omit the key to retain the original bootstrap default. Setup user-secrets and the host runner honor the same precedence.
+
+After separate runtime approval and manual configuration, run `powershell.exe -NoProfile -File scripts/check-assistant-setup.ps1 -EnvPath .env`, then `powershell.exe -NoProfile -File scripts/run-app-service.ps1 -Service All -NoLogWindow`. Keep the default build behavior so the Assistant image is built from the integrated source; restarting an existing image or using `-NoBuild` does not verify the new source. Record source revision/worktree manifest, resulting image ID and deployed container image ID for acceptance. These commands have NOT been executed against the real environment in the `96db96aa` integration step.
+
+The SPARK-272/SPARK-244 realtime implementation and normal configuration are reused. Do not add polling or hide warning banners. Owner capacity remains a Facility/FE contract verification item. PostgreSQL pricing, public API, authenticated widget and realtime need fresh runtime acceptance after approval; previous live evidence belongs to the earlier source revision.
+
 #### Discovery and reservation
 
 Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.

@@ -367,6 +367,30 @@ foreach ($choice in @('', 'K', 'A', 'O')) {
 }
 Write-Output 'PASS: JWT placeholder, scoped secrets, inherited aliases, host service aliases, public trust, Keep/Enter/Abort/Overwrite backup.'
 
+# Explicit empty ASP.NET override must reach all supported User launch paths.
+$operatorFixture = New-Fixture 'operator-bootstrap'
+Invoke-Fixture $operatorFixture
+$operatorEnv = Join-Path $operatorFixture '.env'
+$operatorSettings = & (Join-Path $operatorFixture 'scripts/load-env.ps1') -EnvPath $operatorEnv -NoExport
+$originalOperator = $operatorSettings['SMARTPARK_OPERATOR_EMAIL']
+Assert-Setup ($global:setupTestSecretMaps['User']['DevelopmentOperator:Email'] -ceq $originalOperator) 'Absent Operator override changed bootstrap default.'
+[IO.File]::AppendAllText($operatorEnv, "`nDevelopmentOperator__Email=`n")
+Invoke-Fixture $operatorFixture
+$operatorSettings = & (Join-Path $operatorFixture 'scripts/load-env.ps1') -EnvPath $operatorEnv -NoExport
+Assert-Setup ($operatorSettings.ContainsKey('DevelopmentOperator__Email') -and $operatorSettings['DevelopmentOperator__Email'] -ceq '') 'Loader lost explicit empty Operator override.'
+Assert-Setup ($global:setupTestSecretMaps['User']['DevelopmentOperator:Email'] -ceq '') 'Setup did not preserve explicit empty Operator bootstrap setting.'
+Assert-Setup ($operatorSettings['SMARTPARK_OPERATOR_EMAIL'] -ceq $originalOperator) 'Optional override rewrote the existing Operator identity.'
+$env:DevelopmentOperator__Email = 'synthetic-stale-bootstrap@example.test'
+& (Join-Path $operatorFixture 'scripts/run-schema-service.ps1') -Service User
+Assert-Setup ($global:runnerEnvironment.ContainsKey('DevelopmentOperator__Email') -and [string]::IsNullOrWhiteSpace($global:runnerEnvironment['DevelopmentOperator__Email'])) 'User host inherited stale Operator bootstrap despite explicit empty override.'
+$operatorLines = @([IO.File]::ReadAllLines($operatorEnv) | Where-Object { $_ -notmatch '^DevelopmentOperator__Email=' })
+[IO.File]::WriteAllLines($operatorEnv, $operatorLines, [Text.UTF8Encoding]::new($false))
+Invoke-Fixture $operatorFixture
+Assert-Setup ($global:setupTestSecretMaps['User']['DevelopmentOperator:Email'] -ceq $originalOperator) 'Removing the override did not restore normal Operator bootstrap configuration.'
+& (Join-Path $operatorFixture 'scripts/run-schema-service.ps1') -Service User
+Assert-Setup ($global:runnerEnvironment['DevelopmentOperator__Email'] -ceq $originalOperator) 'User host did not restore configured Operator bootstrap after override removal.'
+Write-Output 'PASS: explicit optional Operator bootstrap override, setup/host precedence, stale override prevention and default restoration (synthetic only).'
+
 $global:setupTestSecretMaps = @{}
 $mediaFixture = New-Fixture 'media'
 Invoke-Fixture $mediaFixture
@@ -405,6 +429,43 @@ foreach ($service in @('Facility','Parking','Operation','Reservation','Payment',
     if ($service -eq 'User') { Assert-Setup ($global:runnerEnvironment['MediaStorage__Enabled'] -eq 'true') 'User media opt-in missing.' }
     else { Assert-Setup (!$global:runnerEnvironment.ContainsKey('MediaStorage__Enabled') -and !$global:runnerEnvironment.ContainsKey('SMARTPARK_USER_MEDIA_ENABLED')) 'Media switch reached a non-owner host.' }
 }
+# Preserve absent versus explicit false/true media switches in the launching shell.
+# The non-User child must receive neither switch, and the runner must restore the
+# prior shell state after it exits (including on PowerShell 7 / .NET 10).
+$mediaSwitchNames = @('MediaStorage__Enabled','SMARTPARK_USER_MEDIA_ENABLED')
+$priorMediaSwitches = @{}
+foreach ($name in $mediaSwitchNames) { $priorMediaSwitches[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+try {
+    foreach ($baseline in @('absent','false','true')) {
+        foreach ($name in $mediaSwitchNames) {
+            if ($baseline -eq 'absent') {
+                [Environment]::SetEnvironmentVariable($name, [Management.Automation.Language.NullString]::Value, 'Process')
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $baseline, 'Process')
+            }
+        }
+        & (Join-Path $mediaFixture 'scripts/run-schema-service.ps1') -Service Payment
+        foreach ($name in $mediaSwitchNames) {
+            Assert-Setup (!$global:runnerEnvironment.ContainsKey($name)) 'Non-User child received a media switch.'
+            $currentEnvironment = [Environment]::GetEnvironmentVariables('Process')
+            if ($baseline -eq 'absent') {
+                Assert-Setup (!$currentEnvironment.Contains($name)) 'Absent media switch became an empty shell override.'
+            } else {
+                Assert-Setup ($currentEnvironment.Contains($name) -and $currentEnvironment[$name] -ceq $baseline) 'Explicit media switch was not restored.'
+            }
+        }
+    }
+} finally {
+    foreach ($name in $mediaSwitchNames) {
+        if ($null -eq $priorMediaSwitches[$name]) {
+            [Environment]::SetEnvironmentVariable($name, [Management.Automation.Language.NullString]::Value, 'Process')
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $priorMediaSwitches[$name], 'Process')
+        }
+    }
+}
+Write-Host 'PASS: absent/false/true media switches are isolated from non-User children and restored exactly.'
+
 # Removed and blank input must both erase stale mapped and raw credentials.
 foreach ($removalMode in @('missing','blank')) {
     $mediaLines = @([IO.File]::ReadAllLines($mediaEnv) | Where-Object { $_ -notmatch '^SMARTPARK_(CLOUDINARY_|USER_MEDIA_ENABLED)' })

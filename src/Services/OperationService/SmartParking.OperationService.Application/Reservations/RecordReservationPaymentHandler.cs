@@ -8,7 +8,7 @@ namespace SmartParking.OperationService.Application.Reservations;
 
 public sealed class RecordReservationPaymentHandler(IReservationBookingRepository bookings, IMediator mediator,
     IUnitOfWork work, IStructureRepository structure, IReservationPolicyRepository policies, IReservationFactsPublisher facts,
-    ILogger<RecordReservationPaymentHandler> logger)
+    ILogger<RecordReservationPaymentHandler> logger, IReservationRequestRepository? requests = null)
     : IRequestHandler<RecordReservationPaymentCommand>
 {
     public async Task Handle(RecordReservationPaymentCommand command, CancellationToken ct)
@@ -36,8 +36,11 @@ public sealed class RecordReservationPaymentHandler(IReservationBookingRepositor
         var timely = row.Status == "PENDING_PAYMENT" && at < row.HoldExpiresAt;
         if (denial is null)
         {
+            var userId = row.RequestId is { } reqId && requests is not null
+                ? (await requests.FindForWorkerAsync(reqId, ct))?.UserId
+                : null;
             row.ConfirmPaid(at);
-            await facts.ConfirmedAsync(new(row.ConfirmationEffectId!.Value, row.Id, row.AccountId, row.TenantId, row.SiteId, at), ct);
+            await facts.ConfirmedAsync(new(row.ConfirmationEffectId!.Value, row.Id, row.AccountId, row.TenantId, row.SiteId, at, userId), ct);
         }
         else
         {

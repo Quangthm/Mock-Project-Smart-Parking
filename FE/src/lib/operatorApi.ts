@@ -8,10 +8,19 @@ import {
   type Structure,
   type Unit,
 } from "./parkingApi"
-import { isSlotBookable } from "./operationalLayout"
-import { ALLOWED_PARKING_MODELS, inferLotType } from "./3d/parking3DConfig"
+import {
+  isSlotBookable,
+  mapPrivateResourceToSlotAxes,
+  resolveLayoutAvailability,
+} from "./operationalLayout"
+import {
+  ALLOWED_PARKING_MODELS,
+  PARKING_MODEL_ASSET_REVISIONS,
+  inferLotType,
+} from "./3d/parking3DConfig"
 import type {
   OperationalLayoutProjection,
+  OperationalServiceAvailability,
   PhysicalState,
   ReservationState,
 } from "./operationalLayout"
@@ -138,9 +147,13 @@ export interface OperatorSite {
   } | null
   modelUrl?: string
   modelFileName?: string
+  modelAssetRevision?: string | null
+  registeredMappingRevision?: string | null
   lotType?: LotType
   operationalLayout?: OperationalLayoutProjection | null
   layout?: OperationalLayoutProjection | null
+  /** Read-only service availability projected by the backend for this site. */
+  serviceAvailability?: OperationalServiceAvailability | null
   slots: OperatorSlot[]
   units: Structure["units"]
 }
@@ -222,6 +235,37 @@ export interface OperatorAuditEvent {
   timestamp: string
 }
 
+export type EmergencyRestrictionMode = "EMERGENCY" | "FORCED_MAINTENANCE"
+
+export type EmergencyRestrictionScope = "SITE" | "UNIT" | "SLOT"
+
+export interface EmergencyRestriction {
+  id: string
+  tenantId: string
+  siteId: string
+  mode: EmergencyRestrictionMode
+  scope: EmergencyRestrictionScope
+  unitId: string | null
+  slotId: string | null
+  affectedSlotIds: string[]
+  reason: string
+  effectiveFrom: string
+  effectiveUntil: string | null
+  createdBy: string
+  createdAt: string
+  releasedAt: string | null
+  releasedBy: string | null
+}
+
+export interface CreateEmergencyRestrictionInput {
+  mode: EmergencyRestrictionMode
+  scope: EmergencyRestrictionScope
+  unitId?: string | null
+  slotId?: string | null
+  reason: string
+  effectiveUntil?: string | null
+}
+
 function siteFromStructure(structure: Structure): OperatorSite {
   const ownerModel = store.getLots().find(lot => lot.id === structure.site.id)
   const floorUnits = structure.units.filter((unit) => unit.type === "FLOOR")
@@ -287,7 +331,7 @@ function siteFromStructure(structure: Structure): OperatorSite {
  * The projection's freshness triple is carried through so the screen never has to
  * fetch a second response just to decide staleness.
  */
-function siteFromOperationalLayout(
+export function siteFromOperationalLayout(
   projection: OperationalLayoutProjection,
   tenantId: string,
 ): OperatorSite {
@@ -324,6 +368,14 @@ function siteFromOperationalLayout(
     units,
   })
 
+  const modelFileName = ALLOWED_PARKING_MODELS[inferredType]?.fileName
+  const expectedModelAssetRevision = modelFileName
+    ? PARKING_MODEL_ASSET_REVISIONS?.[modelFileName] ?? null
+    : null
+  const resolvedAvailability = resolveLayoutAvailability(projection, {
+    expectedModelAssetRevision,
+  })
+
   return {
     id: projection.siteId,
     tenantId,
@@ -346,14 +398,62 @@ function siteFromOperationalLayout(
     lotType: inferredType,
     operationalLayout: projection,
     layout: projection,
+    serviceAvailability: projection.serviceAvailability ?? null,
     modelUrl: ALLOWED_PARKING_MODELS[inferredType]?.path,
-    modelFileName: ALLOWED_PARKING_MODELS[inferredType]?.fileName,
+    modelFileName,
+    modelAssetRevision:
+      expectedModelAssetRevision ??
+      projection.privateAvailability?.binding?.modelAssetRevision ??
+      null,
+    registeredMappingRevision:
+      projection.privateAvailability?.binding?.registeredMappingRevision ?? null,
     units,
     slots: projection.slots.map((slot) => {
       const floor = floorById.get(slot.floorId)
       const zoneId = slot.zoneCode
         ? zoneUnitIds.get(`${slot.floorId}:${slot.zoneCode}`)
         : undefined
+
+      if (resolvedAvailability) {
+        if (resolvedAvailability.isNeutral) {
+          const neutralPhysical: PhysicalState =
+            slot.physicalState === "MAINTENANCE" || slot.physicalState === "UNAVAILABLE"
+              ? slot.physicalState
+              : "UNKNOWN"
+          return {
+            id: slot.slotId,
+            unitId: zoneId ?? slot.floorId,
+            number: slot.slotCode,
+            floor: floor?.level ?? floorIndex.get(slot.floorId) ?? 1,
+            status: neutralPhysical === "MAINTENANCE" ? "maintenance" : "disabled",
+            vehicleType: slot.supportedVehicleType,
+            operationalStatus: neutralPhysical,
+            isPhysicallyOccupied: false,
+            reservationState: "UNRESERVED",
+            physicalState: neutralPhysical,
+            isBookable: false,
+          }
+        }
+
+        // Strict SlotId join only — never join by slotCode, array index, or GLB filename.
+        const resource = resolvedAvailability.resourcesBySlotId.get(slot.slotId)
+        const axes = mapPrivateResourceToSlotAxes(resource, slot.physicalState)
+        const reservationState = axes.reservationState ?? "UNRESERVED"
+
+        return {
+          id: slot.slotId,
+          unitId: zoneId ?? slot.floorId,
+          number: slot.slotCode,
+          floor: floor?.level ?? floorIndex.get(slot.floorId) ?? 1,
+          status: derivedSlotStatus(axes.physicalState, reservationState),
+          vehicleType: slot.supportedVehicleType,
+          operationalStatus: LEGACY_OPERATIONAL_STATUS[axes.physicalState] || "UNKNOWN",
+          isPhysicallyOccupied: axes.physicalState === "OCCUPIED",
+          reservationState,
+          physicalState: axes.physicalState,
+          isBookable: resource?.calculation?.generallyAvailable === true,
+        }
+      }
 
       return {
         id: slot.slotId,
@@ -459,7 +559,7 @@ export async function refreshOperatorSite(site: OperatorSite): Promise<OperatorS
   return { ...updated, modelUrl: site.modelUrl ?? updated.modelUrl }
 }
 
-async function readAssignedOperatorSite(assignment: { siteId: string; tenantId: string }): Promise<OperatorSite> {
+export async function readAssignedOperatorSite(assignment: { siteId: string; tenantId: string }): Promise<OperatorSite> {
       const projection = await readOperatorLayout(() => parkingApi.operationalLayout(assignment.siteId))
       if (projection?.siteId && projection.siteId !== assignment.siteId) {
         throw new Error("The parking service returned a layout for a different site.")
@@ -494,6 +594,7 @@ function toBooking(reservation: GateReservation): Booking {
     status: reservation.status,
     paymentStatus: reservation.paymentStatus ?? undefined,
     completedAt: reservation.exitTime ?? undefined,
+    entryTime: reservation.entryTime ?? undefined,
     entryImageUrl: reservation.entryImageUrl,
     exitImageUrl: reservation.exitImageUrl,
     paymentMethod,
@@ -847,5 +948,18 @@ export const operatorOperationsApi = {
       siteId,
       `/notifications/${encodeURIComponent(notificationId)}/read`,
       "PATCH",
+    ),
+
+  listEmergencyRestrictions: (siteId: string) =>
+    operationsRequest<EmergencyRestriction[]>(siteId, "/emergency-restrictions"),
+
+  createEmergencyRestriction: (siteId: string, body: CreateEmergencyRestrictionInput) =>
+    operationsRequest<EmergencyRestriction>(siteId, "/emergency-restrictions", "POST", body),
+
+  releaseEmergencyRestriction: (siteId: string, restrictionId: string) =>
+    operationsRequest<EmergencyRestriction>(
+      siteId,
+      `/emergency-restrictions/${encodeURIComponent(restrictionId)}`,
+      "DELETE",
     ),
 }

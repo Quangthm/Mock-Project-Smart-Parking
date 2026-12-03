@@ -1,5 +1,15 @@
 # AI Chatbot — Hướng dẫn setup và test case cho tester
 
+**Cập nhật sau review media PS7 (03/12/2026):** Failure media được ghi trong checkpoint96 bên dưới là lịch sử. Probe đã xác nhận empty boolean có thể lỗi binder trong lần chạy UserService trực tiếp sau đó, nên đã sửa tối thiểu null/absent environment restoration bằng NullString trong host runner. Full mock setup hiện PASS trên PowerShell7.6.9 và5.1; log `media-envfix-setup-ps7.log`/`media-envfix-setup-ps51.log`. Không chạy setup thật, seed, migration hoặc nghiệm thu runtime. Baseline demo tiếp theo được chốt `1b2ff1cd`; hiện vẫn chờ duyệt commit merge96 trước khi tích hợp bước đó.
+
+## Checkpoint integration `96db96aa` — 03/12/2026
+
+Source integration is reviewed separately from installed acceptance. The only approved intermediate commit is `ae331052`; final merge target is `96db96aa64f267f950343824923929572fb5ed75` and remains uncommitted. [Normal runner configuration](../../LOCAL-SETUP.md#existing-mvp-environment-after-spark-272-integration) lists the exact owner-managed keys and the optional Operator bootstrap override. Do not use the cache wrapper or infer PFX credentials from an old container.
+
+Controlled verification: restored backend build 0 errors/38 warnings; targeted Payment23/Operations101/Assistant101 tests pass; frontend affected80 pass; desktop/mobile Guest/Driver Playwright14 groups pass with synthetic API; TLS20PS7/17PS5.1 pass; Assistant offline suite pass. Full setup fixture on PS5.1 passes. On PS7 the new bootstrap group passes but the full setup fixture FAILS at the existing media `ContainsKey` assertion because .NET10 retains an empty process environment variable after null restoration. This remains visible; it is not reported as an all-PASS setup result. No production media behavior was changed.
+
+Payment JSONB/tariff precedence, Driver discovery/lowerBound, realtime/departure/checkout and monthly-pass coverage come from upstream. Payment InMemory tests and source review do not prove PostgreSQL22P02 is fixed in the installed environment. After separate runtime approval, verify public search current/interval first, then the chatbot widget, Driver AccountA/B and booking navigation; verify the newly built Assistant image matches integrated source. Keep existing MVP data. No live seed, migration, DB reset, container start/recreate or API calls were performed during this integration step. Old live evidence and83-failure inventory remain historical with their original scope; no whole-solution test replay was done.
+
 **Bắt đầu tại mục 2:** máy chưa chạy SmartParking làm **2.2**; máy đã chạy hệ thống và chỉ thêm chatbot làm **2.3**. Sau đó bật AI trong **2.5**, xác minh pipeline LLM ở **2.8**, tạo dữ liệu ở **3** rồi chạy test ở **4**.
 
 Bộ **80 câu hỏi nguyên văn theo role** nằm ở **4.6**; kết quả rà parser và câu chưa hỗ trợ nằm ở **4.7**. Muốn gọi API trực tiếp bằng Postman xem **2.6**.

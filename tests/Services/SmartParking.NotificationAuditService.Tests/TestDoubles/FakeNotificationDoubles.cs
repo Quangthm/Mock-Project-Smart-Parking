@@ -29,6 +29,27 @@ public class FakeNotificationRepository : INotificationRepository
         return Task.FromResult<IReadOnlyList<DurableNotification>>(list);
     }
 
+    public Task<IReadOnlyList<DurableNotification>> GetInAppByRecipientIdAsync(
+        Guid recipientId,
+        NotificationStatus? status,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var query = Notifications
+            .Where(n => n.RecipientId == recipientId && n.Channel == NotificationChannel.IN_APP);
+
+        if (status.HasValue)
+        {
+            query = query.Where(n => n.Status == status.Value);
+        }
+
+        var list = query
+            .OrderByDescending(n => n.CreatedAt)
+            .Take(limit)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<DurableNotification>>(list);
+    }
+
     public Task<IReadOnlyList<DurableNotification>> GetPendingDispatchAsync(int limit, CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;

@@ -128,6 +128,37 @@ Content-Type: application/json
   "vehicleType": "CAR"
 }
 
+### D1. Driver Get Eligible Financial Appeal Targets (Happy Path - 200 OK)
+GET {{baseUrl}}/api/v1/me/appeals/eligible-targets
+Authorization: Bearer {{driverToken}}
+Accept: application/json
+
+### D2. Driver Submit Financial Appeal (Happy Path - 201 Created / Idempotent Replay - 200 OK)
+POST {{baseUrl}}/api/v1/me/appeals
+Authorization: Bearer {{driverToken}}
+Idempotency-Key: appeal-req-001
+Content-Type: application/json
+
+{
+  "targetType": "ISSUED_UNPAID_FINE",
+  "targetId": "{{sessionFineId}}",
+  "sessionFineId": "{{sessionFineId}}",
+  "reason": "Camera misread exit timestamp before grace period ended.",
+  "evidenceUrl": "https://example.com/evidence/exit-photo.jpg",
+  "requestedAdjustmentAmount": 20000
+}
+
+### D3. Error - Invalid Appeal Reason Too Short (400 VALIDATION_ERROR)
+POST {{baseUrl}}/api/v1/me/appeals
+Authorization: Bearer {{driverToken}}
+Content-Type: application/json
+
+{
+  "targetType": "PAID_PARKING_FEE",
+  "targetId": "{{paymentOrderId}}",
+  "reason": "no"
+}
+
 ### B2. Error - X-Service-Key Forbidden / Missing Service JWT (401 UNAUTHENTICATED)
 POST {{baseUrl}}/internal/pass-plans/validate-and-freeze
 X-Service-Key: local-dev-service-key

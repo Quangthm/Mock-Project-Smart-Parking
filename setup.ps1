@@ -786,7 +786,9 @@ if (!$SkipUserSecrets) { foreach ($service in @('User','Parking','Reservation','
         $desired['DevelopmentAdmin:Password'] = $settings['SMARTPARK_ADMIN_PASSWORD']
         $desired['DevelopmentOwner:Email'] = $settings['SMARTPARK_OWNER_EMAIL']
         $desired['DevelopmentOwner:Password'] = $settings['SMARTPARK_OWNER_PASSWORD']
-        $desired['DevelopmentOperator:Email'] = $settings['SMARTPARK_OPERATOR_EMAIL']
+        $desired['DevelopmentOperator:Email'] = if ($settings.ContainsKey('DevelopmentOperator__Email')) {
+            [string]$settings['DevelopmentOperator__Email']
+        } else { $settings['SMARTPARK_OPERATOR_EMAIL'] }
         $desired['DevelopmentOperator:Password'] = $settings['SMARTPARK_OPERATOR_PASSWORD']
         $keyDirectory = $settings['SMARTPARK_WORKFLOW_KEY_DIRECTORY']
         if (!$keyDirectory) { $keyDirectory = '.cache/workflow-keys' }

@@ -2,6 +2,7 @@ import { AuthApiError, getSessionGeneration } from "../../../lib/authApi"
 import { RoundedSelect } from "../../../components/ui/RoundedSelect"
 import { VehicleImageInput } from "../../../components/VehicleImageInput"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { bookingLocalTime, validBookingTimes, type BookingEntryIntent, type BookingSite } from "./bookingEntry"
 
 import { useApp } from "../../../context/AppContext"
 import { PageHeader } from "../../../components/ui/PageHeader"
@@ -15,7 +16,6 @@ import type {
   ParkingSlot,
 } from "../../../lib/types"
 
-import { qrLogo } from "../data/paymentOptions"
 import type { ReviewedReservationSelection } from "../../../lib/reservationsApi"
 import { driverReservationApi } from "../../../lib/driverReservationApi"
 import { readReservationAttempt, ReservationCheckout } from "./ReservationCheckout"
@@ -61,7 +61,7 @@ function isAvailable(slot: ParkingSlot) {
 // Owner-created lots can be persisted with `slots: []` while the real bays live
 // in FacilityService, so a populated record always wins over an empty one and a
 // populated incoming lot is never clobbered by an empty store record.
-function preferPopulatedLot(stored: ParkingLot | undefined, fallback: ParkingLot): ParkingLot {
+function preferPopulatedLot(stored: ParkingLot | undefined, fallback: BookingSite): BookingSite {
   return stored && Array.isArray(stored.slots) && stored.slots.length > 0 ? stored : fallback
 }
 
@@ -74,9 +74,10 @@ function formatDuration(hours: number) {
 }
 
 type BookingFlowProps = {
-  lot: ParkingLot
+  lot: BookingSite
   onDone: () => void
   resumeBooking?: Booking
+  entryIntent?: BookingEntryIntent
 }
 
 export function BookingFlow(props: BookingFlowProps) {
@@ -84,19 +85,20 @@ export function BookingFlow(props: BookingFlowProps) {
   return user ? <AccountBookingFlow key={getSessionGeneration()} {...props} /> : null
 }
 
-function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
+function AccountBookingFlow({ lot, onDone, resumeBooking, entryIntent }: BookingFlowProps) {
   const { user } = useApp()
   const storageKey = `sp_reservation_attempt:${user?.id}:${lot.id}`
   const [step, setStep] = useState<Step>(() => readReservationAttempt(storageKey) ? "qr" : resumeBooking ? "payment" : "slot")
   const [preview, setPreview] = useState<{ key: string; text: string } | null>(null)
 
-  const [viewMode, setViewMode] = useState<"3d" | "grid">("3d")
+  const [prefillTimes] = useState(() => validBookingTimes(entryIntent?.startAt, entryIntent?.endAt))
 
   const [activeFloor3D, setActiveFloor3D] = useState<number | "all">("all")
 
   const [lotSnapshot, setLotSnapshot] = useState(
-    () => preferPopulatedLot(store.getLots().find((item) => item.id === lot.id), lot),
+    () => entryIntent ? lot : preferPopulatedLot(store.getLots().find((item) => item.id === lot.id), lot),
   )
+  const [viewMode, setViewMode] = useState<"3d" | "grid">(() => lotSnapshot.type ? "3d" : "grid")
 
   const [selectedSlot, setSelectedSlot] = useState<ParkingSlot | null>(() =>
     resumeBooking
@@ -122,11 +124,11 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
   })
 
   const [startTime, setStartTime] = useState(
-    resumeBooking?.startTime.slice(0, 16) ?? "",
+    resumeBooking?.startTime.slice(0, 16) ?? bookingLocalTime(prefillTimes?.startAt),
   )
 
   const [endTime, setEndTime] = useState(
-    resumeBooking?.endTime.slice(0, 16) ?? "",
+    resumeBooking?.endTime.slice(0, 16) ?? bookingLocalTime(prefillTimes?.endAt),
   )
 
   const bookingId = resumeBooking?.id ?? ""
@@ -167,7 +169,9 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
         const items = latest.filter(item => item.vehicleType === "CAR")
         setVehicles(latest)
         setSelectedVehicleId((current) =>
-          items.some(item => item.id === current) ? current : items[0]?.id ?? "",
+          items.some(item => item.id === current) ? current
+            : entryIntent?.vehicleId ? items.find(item => item.id === entryIntent.vehicleId)?.id ?? ""
+              : items[0]?.id ?? "",
         )
       })
       .catch((error) => {
@@ -185,9 +189,10 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
         if (active) setVehicleLoading(false)
       })
     return () => { active = false; stop() }
-  }, [user?.id, vehicleReload])
+  }, [user?.id, vehicleReload, entryIntent?.vehicleId])
 
   useEffect(() => {
+    if (entryIntent) return
     function refreshLots(event: StorageEvent) {
       if (!event.key || event.key === "sp_lots") {
         setLotSnapshot(
@@ -199,7 +204,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
     window.addEventListener("storage", refreshLots)
 
     return () => window.removeEventListener("storage", refreshLots)
-  }, [lot])
+  }, [lot, entryIntent])
 
   const hours =
     startTime && endTime
@@ -252,7 +257,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
   )
 
   function chooseSlot(slot: ParkingSlot) {
-    const latest = preferPopulatedLot(
+    const latest = entryIntent ? lot : preferPopulatedLot(
       store.getLots().find((item) => item.id === lot.id),
       lotSnapshot,
     )
@@ -283,7 +288,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
   function continueToDetails() {
     if (!selectedSlot) return
 
-    const latest = preferPopulatedLot(
+    const latest = entryIntent ? lot : preferPopulatedLot(
       store.getLots().find((item) => item.id === lot.id),
       lotSnapshot,
     )
@@ -485,7 +490,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
             </div>
 
             {/* View mode toggle */}
-            <div
+            {lotSnapshot.type && <div
               style={{
                 display: "flex",
                 gap: "0.25rem",
@@ -497,6 +502,8 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
             >
               <button
                 type="button"
+                disabled={!lotSnapshot.type}
+                title={!lotSnapshot.type ? "A 3D model is unavailable for this parking lot." : undefined}
                 onClick={() => setViewMode("3d")}
                 style={{
                   padding: "0.35rem 0.75rem",
@@ -547,11 +554,11 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
               >
                 <UntitledIcon name="grid" size={16} /> Grid View
               </button>
-            </div>
+            </div>}
           </div>
 
           {/* 3D Mode */}
-          {viewMode === "3d" && (
+          {viewMode === "3d" && lotSnapshot.type && (
             <div style={{ marginBottom: "1rem" }}>
               {lotSnapshot.floors > 1 && (
                 <div
@@ -755,7 +762,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
           {step === "slot" && <aside className="card booking-summary-panel" aria-label="Selected slot and booking information">
             <span className="find-parking-eyebrow">Your booking</span>
             <h3>{lotSnapshot.name}</h3>
-            <p className="booking-summary-address">{lotSnapshot.address}</p>
+            {lotSnapshot.address && <p className="booking-summary-address">{lotSnapshot.address}</p>}
             {selectedSlot && (
               <div className="booking-selected-slot" aria-label={`Selected slot ${selectedSlot.number}, floor ${selectedSlot.floor}, available`}>
                 <span className="booking-selected-slot-name"><strong>Slot {selectedSlot.number}</strong><small>Floor {selectedSlot.floor}</small></span>
@@ -766,7 +773,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
               <div><dt>Vehicle</dt><dd>{selectedVehicle ? `${selectedVehicle.vehicleType === "CAR" ? "Car" : "Motorcycle"} · ${formatVietnamesePlate(selectedVehicle)}` : vehicleLoading ? "Loading vehicles…" : "Choose in the next step"}</dd></div>
               <div><dt>Arrival</dt><dd>{startTime ? new Date(startTime).toLocaleString("vi-VN") : "Choose in the next step"}</dd></div>
               <div><dt>Duration</dt><dd>{hours > 0 ? formatDuration(hours) : "Choose in the next step"}</dd></div>
-              <div><dt>Estimated price</dt><dd>{hours > 0 ? priceLabel : "Available after choosing time"}</dd></div>
+              <div><dt>Tariff estimate</dt><dd>{hours > 0 ? priceLabel : "Available after choosing time"}</dd></div>
             </dl>
             {!selectedSlot && <p className="booking-summary-empty">Select an available space in the model or grid to continue.</p>}
           {message && (
@@ -952,7 +959,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
                 fontSize: "0.82rem",
               }}
             >
-              Estimated total:{" "}
+              Tariff estimate:{" "}
               <strong style={{ color: "var(--fg)" }}>
                 {priceLabel}
               </strong>
@@ -995,20 +1002,13 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
       {step === "payment" && (
         <section className="card booking-stage-right booking-qr-stage" aria-labelledby="booking-qr-title">
           <header>
-            <h3 id="booking-qr-title">Pay by QR</h3>
-            <p>Review the final price and booking terms before a payment QR is generated.</p>
+            <h3 id="booking-qr-title">Reservation price and terms</h3>
+            <p>Review the final price, any applicable pass coverage, and the booking terms.</p>
           </header>
 
           <div className="booking-qr-summary">
-            <div className="booking-qr-provider">
-              <span className="booking-payment-icon" aria-hidden="true"><img src={qrLogo} alt="" /></span>
-              <div>
-                <strong>payOS VietQR</strong>
-                <span>Scan with your banking app</span>
-              </div>
-            </div>
             <dl className="booking-qr-total">
-              <dt>Estimated total</dt>
+              <dt>Tariff estimate</dt>
               <dd aria-live="polite">{priceLabel}</dd>
             </dl>
           </div>
@@ -1020,7 +1020,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
           <div className="booking-qr-actions">
             <button type="button" className="btn-outline" onClick={cancelHold}>Back</button>
             <button type="button" className="btn-primary" disabled={!reservationSelection} onClick={continueToPayment}>
-              Continue with QR <UntitledIcon name="arrow-right" size={16} />
+              Review reservation <UntitledIcon name="arrow-right" size={16} />
             </button>
           </div>
         </section>
@@ -1029,7 +1029,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
       {step === "qr" && user && (
         <div className="booking-stage-right booking-payment-checkout">
           <ReservationCheckout key={storageKey} storageKey={storageKey} onDone={onDone}
-            selection={reservationSelection} onBack={() => setStep("payment")} />
+            selection={reservationSelection} selectedSlotLabel={selectedSlot?.number} onBack={() => setStep("payment")} />
         </div>
       )}
 
@@ -1037,7 +1037,7 @@ function AccountBookingFlow({ lot, onDone, resumeBooking }: BookingFlowProps) {
 
       {showPolicyModal && (
         <LotPolicyModal
-          lot={lotSnapshot}
+          lot={store.getLots().find(item => item.id === lot.id)}
           onClose={() => setShowPolicyModal(false)}
         />
       )}

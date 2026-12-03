@@ -1,5 +1,25 @@
 # Session Review — 2026-12-02
 
+## Final MVP integration checkpoint · 3 December 2026
+
+The continuation started clean on `feature/SPARK-272-operations-local-parking-simulation` at published `4a41a09716315a46d59d882c2345893a07935188`, aligned with the configured upstream and 13 commits ahead of published develop `e9b66203fd992f3d42c8ac2f74259e4209b43d08`. HEAD contains the three-file follow-up to merge `288717a5a`. PR #136, PR #129 and the accepted Discovery/Reservation retirement are present.
+
+Facility retains owner-local guarded structure, audit and authoritative outbox commits. Operations retains occupancy, session identity, candidate compatibility, bodyless Scan, CAR W/B, allocation release and scoped realtime. The earlier open owner-local approval concern is superseded by the Technical Lead's explicit direction. Avoid destructive changes to occupied or committed bays for the demo. Full SPARK-402 and AV-30.1 are deferred.
+
+Driver discovery now renders exact, lower-bound and unknown availability from the six-field response. A certified zero minimum does not mark a site full. Payment prefers a valid applicable SITE revision over wider fallback and only checks effective wider scopes for sites lacking a local revision. The JSONB-safe projection, authenticated site attribution and supported Owner tariff terms remain in use.
+
+First paid departure still saves fine settlement, applicable allocation release and scoped refresh together. A matching Payment event replay resumes only outstanding post-cutoff appeal refunds. Missing collection evidence uses existing consumer retries. The Payment request key remains appeal-specific. Refund response and status event writers reload under the same Operations site guard so an older response cannot roll status back. The unused Driver payment preview and its unresolved Modal reference were removed.
+
+**Installed appeal limitation.** The separate existing issued-unpaid-fine appeal decision handler calls vehicle and site guards that require a current database transaction, but it does not open one and has no ambient transaction from the controller or MediatR registration. The in-memory cutoff test uses guards that do not enforce this prerequisite. That decision path also falls through to an outstanding adjustment if it reads an already settled session but Payment supplies no collection match. If the original settlement event has already been handled, the pending adjustment has no automatic trigger. The approved replay change does not qualify live acceptance of that route. If a settlement-triggered refund remains undelivered after configured retries, existing manual investigation/replay is required. No new recovery mechanism was added.
+
+### Controlled verification
+
+- `dotnet build SmartParking.slnx --no-restore --nologo -m:1 -v:minimal` completed with zero errors. The affected Operations projects were rebuilt for the final filtered test run. The frontend production command `npm run build` from `FE` passed with existing bundle-size and dynamic-import warnings.
+- `node --test tests/frontend/driver-discovery.test.cjs tests/frontend/reservation-happy-path.test.cjs tests/frontend/payment-checkout.test.cjs` discovered and executed 38 tests. All 38 passed, including covered zero confirmation and ordinary payable checkout.
+- `dotnet test tests/Services/SmartParking.FacilityService.Tests --no-build --no-restore --nologo --filter 'FullyQualifiedName~ExecuteStructureOperationCommandHandler_CommitsOwnerLocallyWithoutPlannerOrRemoteHold' --logger 'console;verbosity=normal'` passed one of one outside the sandbox. The first sandbox attempt aborted before execution at the 15-second testhost connection timeout. The installed Facility and Operations candidate and Scan suites were left at their retained evidence levels.
+- `dotnet test tests/Services/SmartParking.PaymentService.Tests --no-build --no-restore --nologo --filter 'FullyQualifiedName~DiscoveryPriceHttpTests|FullyQualifiedName~LateZeroOrderInvoiceAndReceiptShareTheCommitAndAreIdempotent|FullyQualifiedName~ZeroValueReceiptDispositionIsProviderIndependentAndIdempotent|FullyQualifiedName~EnsureReservationDepositOrderCommandHandlerTests|FullyQualifiedName~AppealRefundsAndCoveredCheckoutTests' --logger 'console;verbosity=normal'` reported 25 cases, with 23 executed and passed, zero failures and two PostgreSQL fixture skips. The command refuses to run if the database fixture connection is configured. Tariffs were exercised through a synthetic TestServer and in-memory persistence.
+- Retained evidence is recorded separately below. The earlier retirement, Scan, bounded-read and PR #136 results were not rerun as full suites. The latest PR #134 frontend and direct backend counts remain historical.
+
 **3 December 2026 · SPARK-272 configuration cutover.** Operations forwards a bounded batch of site/tenant pairs to Payment with its signed `discovery:prices:read` permission. CAR search uses fresh Facility candidate evidence. For other sites Operations reads active local structure state. A site with no usable attribution causes a dependency error. A scoped site without a tariff returns `not_configured`. Discovery and reservation run with the normal application services. Configure the existing Operations signing key, its matching Facility/Payment public key, User JWT/JWKS trust and the three restricted reservation broker identities. Bind the durable audit queues before starting the services. The Development Compose network uses the explicit local HTTP transport settings. Use HTTPS outside Development.
 
 ## DC-R1 closure for Technical Lead review · 3 December 2026
@@ -551,6 +571,41 @@ The reviewed source is `aedc543aa479dbcf92b61b80f75e5b280c09f68a` on `feature/SP
 Scan keeps the Facility structural read inside the vehicle and site guards so a coordinated structure edit cannot interleave with placement. That read now shares discovery's five-second deadline and links it to caller cancellation. The Facility client carries the token through response headers and body buffering. On expiry Scan returns HTTP 504 `DEPENDENCY_TIMEOUT`. Caller cancellation propagates. Both paths unwind before any placement, allocation or refresh write. Disposing the uncommitted EF transaction releases its transaction-scoped PostgreSQL advisory locks.
 
 Focused verification used `dotnet test tests/Services/SmartParking.FacilityService.Tests/SmartParking.FacilityService.Tests.csproj --no-restore --filter FullyQualifiedName~BlockedFacilityReadDisposesScanTransactionWithoutPlacement`. Both cases passed. The stalled Facility case took five seconds and returned the timeout code. The caller-cancelled case propagated cancellation. Both verified plate-before-site ordering, transaction disposal, unchanged session location/version and reserved allocation, and zero save, refresh or commit calls. These are controlled handler tests. Live PostgreSQL lock release remains an integration check. The 80 earlier revision passes were retained without rerunning them.
+
+## 13. Updated develop merge · 3 December 2026
+
+**Status:** Working-tree conflict resolution complete. Manual staging, review and merge commit remain pending. Functional integration and demo readiness are [UNVERIFIED].
+
+The active branch is feature/SPARK-272-operations-local-parking-simulation. HEAD, upstream and ORIG_HEAD are 610c9f4d1dbf9fefce2e3c1f17dc42a1d5cb8748. MERGE_HEAD, develop and locally cached origin/develop are e9b66203fd992f3d42c8ac2f74259e4209b43d08. The merge base is 27c29ecf7799735b8b328abe02e57e140d425bbe. PR #136 is an ancestor of the incoming tip. The previous merge is committed as b4cd7602a and its structural-contract and messaging follow-up is 610c9f4d1. The incoming first-parent change is PR #134, which brings frontend, checkout, appeals, support, notification and reporting changes. Preflight found 321 automatically staged paths, five content conflicts, one delete/modify conflict and zero unrelated local edits.
+
+| Path | Resolution |
+|---|---|
+| compose.discovery.yml | Kept the DC-R1 deletion. The incoming entrypoint fix supported retired manual pricing bindings. |
+| IParkingSessionRepository.cs | Preserved Scan uncertainty and vacancy methods alongside incoming session ID and account reads for appeals. |
+| ParkingSessionRepository.cs | Preserved the Scan queries and incoming no-tracking appeal reads. |
+| SimulatePaidGateDepartureCommandHandler.cs | Kept incoming fine settlement and post-cutoff refund handling. Preserved guarded Operations departure, allocation release, and a single refresh in the settlement transaction. Actual departure invalidates bookings, layout and capacity. Settlement without a new departure invalidates bookings. Removed the Facility release dependency and duplicate save and commit. |
+| InfrastructureDependencyInjection.cs | Kept incoming Payment and User appeal adapters, appeal notifications and the Operations refresh worker. Removed the retired projection publisher call. |
+| ReservationMessaging.cs | Kept required reservations, cancellation, deadlines, audit and durable outbox. Registered the incoming refund sync consumer and queue once, alongside the existing payment consumer and optional Facility layout relay. |
+
+The automatically merged CheckInOut.tsx called a history setter removed by the prior merge. It now uses the existing session invalidation path when the parent does not supply a refresh callback. Incoming estimate review, monthly coverage, and cash/PayOS handling were retained. CheckoutRealtimeTests.cs checks that a paid departure requests layout and capacity refresh in the existing transaction. The bodyless Scan, its Facility producer and Operations candidate consumer, the canonical W/B engine, and the Facility operational layout reader have no source diff in this merge.
+
+### Verification
+
+- Historical evidence remains scoped to its original source. Sections 11 and 12 record 80 controlled Scan-related passes and two bounded-read cases. DC-R1 records 108 controlled passes and seven installed PostgreSQL skips. Relevant unchanged source was inspected without rerunning those checks. The prior checkout, realtime and frontend results do not qualify the new PR #134 paths.
+- Frontend production build passed. The build still reports a large bundle and an ineffective dynamic import. The focused command node --test tests/frontend/driver-discovery.test.cjs passed all seven cases on the incoming exact-only UI contract. The focused command node --test tests/frontend/reservation-happy-path.test.cjs passed all twelve cases.
+- Operations test-project and Payment persistence compilation passed. Standard VSTest aborted after a 90-second test-host connection timeout. A temporary in-process runner directly invoked the four selected test cases against the compiled assembly. Both paid-departure cases, the checkout cutoff and monthly coverage case, and the checkout preparation replay case passed. This provides focused in-memory evidence. The frontend checkout component test was not run because the local Vitest launcher is absent.
+- Working-tree git diff --check passed. Git's complete staged check flags incoming Markdown hard breaks in the appeals contract and a blank line at EOF in useRevenueReport.ts. Searches found no remaining conflict markers in the affected code and no runtime references to the retired worker, remote slot claim/release, disabled reservation publisher, or legacy checkout refresh setter.
+- The index retains all six unmerged paths. No Git history or installed environment changes were made.
+
+### Integration handoff
+
+**OPEN.** Owner-local structural edits still load without Operations commitments. Existing occupied/protected bays and races with Scan require a Lead decision and focused qualification. Preserve the committed Operations occupation during structural changes.
+
+**OPEN.** The Operations public contract still emits exact, lower-bound and unknown results. PR #134's driver UI consumes the four-field exact-only presentation and shows lower-bound-only results as unknown. Coordinate consumer, chatbot and acceptance updates for the six-field feature contract. Qualify Payment's incoming JSONB-safe tariff projection with authenticated tenant scope and live Owner tariff revisions.
+
+**OPEN.** In installed integration, prove browser check-in, Scan and both free and paid departure through the Operations outbox and SignalR layout/session refresh. Check checkout estimate versus final amount, cash, PayOS, monthly coverage, fines, appeal refund replay and out-of-order refund status delivery. Required rollout inputs include aligned Facility and Operations revisions, active CAR publications, signed owner credentials, schema and outbox upgrades reviewed separately, and RabbitMQ topology and permissions for the reservation, Facility, Payment and appeal events. Private availability remains gated.
+
+**DEFERRED.** Full motorcycle availability, SPARK-402, AV-30.1, live readiness and performance qualification remain separate. Keep this session active for the next checkpoint. Review the working tree and manually stage and commit after resolving any release decisions.
 
 [guide]: ../../../docs/06-research-and-reference/SmartParking-Availability-Calculation-Guide.md
 

@@ -298,11 +298,9 @@ button[aria-label="Show password"], button[aria-label="Hide password"] { width: 
 .dark table tbody tr:hover td { background: var(--raised) !important; }
 .dashboard-theme table { font-variant-numeric: tabular-nums; }
 .dashboard-theme th[class*="text-right"], .dashboard-theme td[class*="text-right"] { text-align: right; }
-.admin-overview-charts { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-.admin-overview-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 700px) {
-  .admin-overview-charts, .admin-overview-details { grid-template-columns: minmax(0, 1fr); }
-  .admin-overview-charts .card, .admin-overview-details .card { min-width: 0; }
+.admin-overview-details { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+@media (max-width: 800px) {
+  .admin-overview-details { grid-template-columns: minmax(0, 1fr); }
 }
 .owner-kpi-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
 .owner-kpi { min-width: 0; padding: 20px; }
@@ -340,7 +338,7 @@ button[aria-label="Show password"], button[aria-label="Hide password"] { width: 
 .operator-progress-segment[data-status="maintenance"], .operator-legend-dot[data-status="maintenance"] { background: var(--maintenance); }
 .operator-legend-dot[data-status="available"] { background: var(--available); }
 .operator-legend-dot { display: inline-block; width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
-.admin-kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.admin-kpi-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
 .admin-kpi { min-width: 0; padding: 18px; border-right: 1px solid var(--border); }
 .admin-kpi:last-child { border-right: 0; }
 .admin-kpi > div:nth-child(2) { font-variant-numeric: tabular-nums; }
@@ -444,6 +442,7 @@ button[aria-label="Show password"], button[aria-label="Hide password"] { width: 
   .admin-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-kpi:nth-child(2) { border-right: 0; }
   .admin-kpi:nth-child(n+3) { border-top: 1px solid var(--border); }
+  .admin-kpi:nth-child(3) { grid-column: 1 / -1; }
   .operator-kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .operator-kpi:nth-child(3n) { border-right: 0; }
   .operator-kpi:nth-child(n+4) { border-top: 1px solid var(--border); }

@@ -54,7 +54,7 @@ test('B04 UTC search times convert to +07:00 without shifting the instant or los
 });
 
 // Reuse the existing node:test hook/JSX fixture approach; no browser packages.
-async function fixture({ callback, category = 'CAR' } = {}) {
+async function fixture({ callback, onOpenBooking, category = 'CAR' } = {}) {
   let slots = [], effects = [], cursor = 0, tree, generation = 1, now = baseTime;
   const requests = [], events = [], sent = [], listeners = new Map();
   let focusCount = 0;
@@ -118,6 +118,8 @@ async function fixture({ callback, category = 'CAR' } = {}) {
   });
   const render = () => { cursor = 0; tree = component.DriverChatbot(callback ? {
     openBookingEntry: async intent => { sent.push(JSON.parse(JSON.stringify(intent))); return callback(intent); },
+  } : onOpenBooking ? {
+    onOpenBooking: async intent => { sent.push(JSON.parse(JSON.stringify(intent))); return onOpenBooking(intent); },
   } : {}); effects.splice(0).forEach(effect => effect()); return tree; };
   const nodes = (node, out = []) => { if (Array.isArray(node)) node.forEach(n => nodes(n, out));
     else if (node && typeof node === 'object') { out.push(node); nodes(node.props?.children, out); } return out; };
@@ -175,6 +177,32 @@ test('B01/B06 callback mock receives only explicitly selected CAR IDs and times,
     assert.deepEqual(f.sent, [{ siteId: uuid, vehicleType: 'CAR', vehicleId, startAt, endAt }]);
     assert.deepEqual(f.requests, []); assert.match(f.text(), /Chưa tạo đặt chỗ/);
     assert.match(f.text(), /chọn hoặc nhập lại trường tương ứng/);
+  } finally { await f.dispose(); }
+});
+
+test('Booking FE void callback receives the reviewed intent and uses neutral handoff guidance', async () => {
+  const f = await fixture({ onOpenBooking: async () => undefined });
+  try {
+    await f.click('Chọn xe Synthetic car');
+    await f.click('Mở form đặt chỗ');
+    assert.deepEqual(f.sent, [{ siteId: uuid, vehicleType: 'CAR', vehicleId, startAt, endAt }]);
+    assert.match(f.text(), /Yêu cầu đã được chuyển tới màn hình đặt chỗ/);
+    assert.match(f.text(), /xem kết quả hoặc cảnh báo/);
+    assert.match(f.text(), /Chat chưa tạo đặt chỗ/);
+    assert.doesNotMatch(f.text(), /Chưa xác nhận được form đã mở|Đã mở form đặt chỗ|Không tìm thấy bãi|Chưa đọc được bãi/);
+    assert.deepEqual(f.requests, []);
+  } finally { await f.dispose(); }
+});
+
+test('Booking FE callback rejection remains retryable without disclosing its exception', async () => {
+  const f = await fixture({ onOpenBooking: async () => { throw Error('synthetic-private-credential'); } });
+  try {
+    await f.click('Mở form đặt chỗ');
+    assert.match(f.text(), /Chưa đọc được bãi đã chọn/);
+    assert.doesNotMatch(f.text(), /synthetic-private-credential|Yêu cầu đã được chuyển/);
+    await f.click('Mở form đặt chỗ');
+    assert.deepEqual(f.sent[1], f.sent[0]);
+    assert.deepEqual(f.requests, []);
   } finally { await f.dispose(); }
 });
 

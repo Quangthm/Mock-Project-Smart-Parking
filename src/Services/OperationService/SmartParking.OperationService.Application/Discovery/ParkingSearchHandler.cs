@@ -198,22 +198,18 @@ public sealed class ParkingSearchHandler(IDiscoveryOwners owners, IDiscoveryCurs
                     item.Slots is null) throw DiscoveryFailure.Unavailable();
                 if (Fresh(evidence.AsOf, clock.GetUtcNow())) tenants.Add(site.SiteId, item.TenantId);
                 foreach (var slot in item.Slots)
-                    if (slot is null || slot.SlotId == Guid.Empty || !registeredSlots.Add(slot.SlotId) || ++slotsInBatch > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch ||
-                        slot.SlotUpdatedAt == default || slot.PhysicalState is not ("AVAILABLE" or "OCCUPIED" or "UNKNOWN" or "MAINTENANCE" or "UNAVAILABLE") ||
-                        slot.Outcome is not ("ELIGIBLE" or "INELIGIBLE" or "DEPENDENCY_UNAVAILABLE") ||
-                        slot.Outcome == "DEPENDENCY_UNAVAILABLE" && item.Complete ||
-                        slot.Outcome == "ELIGIBLE" && slot.PhysicalState is not ("AVAILABLE" or "OCCUPIED"))
+                    if (slot is null || slot.SlotId == Guid.Empty || !registeredSlots.Add(slot.SlotId) || ++slotsInBatch > DiscoveryCapacityScope.MaxRegisteredIdsPerBatch)
                         throw DiscoveryFailure.Unavailable();
                 facilityTimes.Add(site.SiteId, evidence.AsOf);
                 var fresh = Fresh(evidence.AsOf, clock.GetUtcNow());
-                if (!item.Complete || !fresh)
+                if (!item.RegisteredMembershipComplete || !fresh)
                 {
                     counts.Add(site.SiteId, Availability.Unknown(kind, null, fresh ? "unknown" : "stale"));
                     continue;
                 }
-                var eligible = item.Slots.Where(s => s.Outcome == "ELIGIBLE").ToArray();
                 scopes.Add(new(item.TenantId, site.SiteId, version, evidence.AsOf,
-                    eligible.Select(s => new NamedCapacityResource(s.SlotId, ["CAR"], true, filter.StartAt.HasValue ? true : null)).ToArray(),
+                    item.Slots.Select(slot => new NamedCapacityResource(slot.SlotId, ["CAR"],
+                        slot.Eligible, filter.StartAt.HasValue ? slot.Eligible : null, slot.FixedBackup)).ToArray(),
                     PointStockComplete: filter.StartAt is null, StayStockComplete: filter.StartAt.HasValue));
             }
             if (scopes.Count == 0) return counts;

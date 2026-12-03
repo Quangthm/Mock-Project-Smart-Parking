@@ -52,7 +52,11 @@ public sealed class CheckoutPaymentClient(
         string plateNumber,
         Guid? accountId,
         CancellationToken ct,
-        decimal? developmentTestAmount = null)
+        decimal? developmentTestAmount = null,
+        decimal penaltyAmount = 0m,
+        string? penaltyReason = null,
+        bool baseFeeCovered = false,
+        string? fineAttributionJson = null)
     {
         // Keep the existing departure retry key, including for reservation-originated visits.
         var checkoutKey = reservationId.HasValue ? $"checkout:reservation:{reservationId:N}" : $"checkout:parking_session:{sessionId:N}";
@@ -71,8 +75,10 @@ public sealed class CheckoutPaymentClient(
                 pricingCutoffAt,
                 plateNumber,
                 accountId,
-                penaltyAmount = 0,
-                penaltyReason = (string?)null,
+                penaltyAmount,
+                penaltyReason,
+                baseFeeCovered,
+                fineAttributionJson,
                 idempotencyKey = developmentTestAmount.HasValue ? checkoutKey + ":development-test-2000" : checkoutKey,
                 developmentTestAmount
             },

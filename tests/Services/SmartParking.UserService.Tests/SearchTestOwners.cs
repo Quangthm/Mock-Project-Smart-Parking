@@ -53,10 +53,10 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             {
                 siteId = mode == "scope" ? Guid.NewGuid() : s.GetProperty("siteId").GetGuid(),
                 tenantId = mode == "tenant" ? Guid.Empty : ProtectionTenant, configurationVersion = ParkingSearchHttpTests.FirstVersion,
-                complete = mode is not (null or "partial" or "coverage") &&
+                registeredMembershipComplete = mode is not (null or "partial" or "coverage") &&
                     (day.ValueKind == JsonValueKind.Null || day.GetDateTimeOffset() < clock.Now.AddDays(1)),
                 slots = slots.Select(id => new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
-                    physicalState = mode == "contradiction" ? "UNKNOWN" : id == OccupiedSlot ? "OCCUPIED" : "AVAILABLE", outcome = "ELIGIBLE", slotUpdatedAt = clock.Now })
+                    eligible = mode == "contradiction" ? (object)"invalid" : true, fixedBackup = false })
             });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data = new
                 { items, at = query.GetProperty("at"), startAt = day, endAt = query.GetProperty("endAt"),

@@ -89,13 +89,15 @@ describe("CheckInOut walk-in cash checkout", () => {
       .mockResolvedValueOnce([completedHistoryEntry])
     vi.spyOn(reservationApi, "lookup").mockRejectedValue(new AuthApiError("Not found", 404))
     vi.spyOn(reservationApi, "walkInLookup").mockResolvedValue(walkInSession)
+    const pricing = {
+      finalAmountVnd: 35000,
+      currency: "VND",
+      totalParkedMinutes: 60,
+      isFreeStay: false,
+    }
+    vi.spyOn(paymentApi, "calculate").mockResolvedValue(pricing)
     vi.spyOn(paymentApi, "prepare").mockResolvedValue({
-      pricing: {
-        finalAmountVnd: 35000,
-        currency: "VND",
-        totalParkedMinutes: 60,
-        isFreeStay: false,
-      },
+      pricing,
       order: {
         orderId: "order-1",
         orderCode: "1001",

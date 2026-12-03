@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MassTransit;
 using SmartParking.OperationService.Domain.Reservations;
 using SmartParking.OperationService.Domain.Entities;
+using SmartParking.OperationService.Domain.Incidents;
 using SmartParking.OperationService.Domain.PassPlans;
 using SmartParking.OperationService.Persistence.Entities;
 
@@ -17,6 +18,7 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
     public DbSet<StructureSiteStateRow> StructureSiteStates => Set<StructureSiteStateRow>();
     public DbSet<StructureReleaseReceiptRow> StructureReleaseReceipts => Set<StructureReleaseReceiptRow>();
     public DbSet<ReservationRequest> ReservationRequests => Set<ReservationRequest>();
+    public DbSet<ReservationCancellationRequest> ReservationCancellationRequests => Set<ReservationCancellationRequest>();
     public DbSet<OperationalPolicyDraftRow> OperationalPolicyDrafts => Set<OperationalPolicyDraftRow>();
     public DbSet<OutboxEventRow> OutboxEvents => Set<OutboxEventRow>();
     public DbSet<ParkingPassPlanRow> ParkingPassPlans => Set<ParkingPassPlanRow>();
@@ -24,6 +26,15 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
     public DbSet<SubscribedVehicleRow> SubscribedVehicles => Set<SubscribedVehicleRow>();
     public DbSet<PassSubscriptionRequest> PassSubscriptionRequests => Set<PassSubscriptionRequest>();
     public DbSet<SearchFacilityProjectionRow> SearchFacilityProjections => Set<SearchFacilityProjectionRow>();
+    public DbSet<SessionFine> SessionFines => Set<SessionFine>();
+    public DbSet<SessionCheckoutPreparation> SessionCheckoutPreparations => Set<SessionCheckoutPreparation>();
+    public DbSet<FinancialAppeal> FinancialAppeals => Set<FinancialAppeal>();
+    public DbSet<FinancialAppealHistory> FinancialAppealHistory => Set<FinancialAppealHistory>();
+    public DbSet<OperationalIncident> OperationalIncidents => Set<OperationalIncident>();
+    public DbSet<OperationalIncidentHistoryEntry> OperationalIncidentHistory => Set<OperationalIncidentHistoryEntry>();
+    public DbSet<ViolationFinding> ViolationFindings => Set<ViolationFinding>();
+    public DbSet<SlotOverrideAudit> SlotOverrideAudits => Set<SlotOverrideAudit>();
+    public DbSet<ConflictRecoveryRecord> ConflictRecoveryRecords => Set<ConflictRecoveryRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +59,12 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
         modelBuilder.Entity<ReservationRow>().Property(x => x.AcceptedOperationalPolicySnapshot).HasColumnType("jsonb");
         modelBuilder.Entity<ReservationRequest>().Property(x => x.IntentJson).HasColumnType("jsonb");
         modelBuilder.Entity<ReservationRequest>().HasIndex(x => new { x.AccountId, x.Operation, x.IdempotencyKey }).IsUnique();
+        modelBuilder.Entity<ReservationCancellationState>().HasKey(x => x.CorrelationId);
+        Map<ReservationCancellationState>(modelBuilder, "reservation_cancellation_sagas");
+        Map<ReservationCancellationRequest>(modelBuilder, "reservation_cancellation_requests");
+        modelBuilder.Entity<ReservationCancellationRequest>()
+            .HasIndex(x => new { x.AccountId, x.ReservationId, x.IdempotencyKey })
+            .IsUnique();
         Map<ReservationRow>(modelBuilder, "reservations");
         modelBuilder.Entity<ReservationRow>().HasIndex(x => x.QuoteId).IsUnique();
         modelBuilder.Entity<ReservationRow>().Property(x => x.Version).IsConcurrencyToken();
@@ -102,6 +119,71 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
 
         Map<SearchFacilityProjectionRow>(modelBuilder, "search_facility_projections");
         modelBuilder.Entity<SearchFacilityProjectionRow>().HasKey(x => x.SiteId);
+
+        Map<SessionFine>(modelBuilder, "session_fines");
+        modelBuilder.Entity<SessionFine>().Property(x => x.Version).IsConcurrencyToken();
+
+        Map<SessionCheckoutPreparation>(modelBuilder, "session_checkout_preparations");
+        modelBuilder.Entity<SessionCheckoutPreparation>().Property(x => x.FrozenFineSnapshot).HasColumnType("jsonb");
+
+        Map<FinancialAppeal>(modelBuilder, "financial_appeals");
+        modelBuilder.Entity<FinancialAppeal>().Property(x => x.Version).IsConcurrencyToken();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => x.AppealNumber).IsUnique();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => new { x.DriverAccountId, x.TargetType, x.TargetId }).IsUnique();
+        modelBuilder.Entity<FinancialAppeal>().HasIndex(x => new { x.DriverAccountId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+
+        Map<FinancialAppealHistory>(modelBuilder, "financial_appeal_history");
+
+        Map<OperationalIncident>(modelBuilder, "operational_incidents");
+        modelBuilder.Entity<OperationalIncident>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<OperationalIncident>().Property(x => x.Version).IsConcurrencyToken();
+        modelBuilder.Entity<OperationalIncident>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+
+        Map<OperationalIncidentHistoryEntry>(modelBuilder, "operational_incident_history");
+        modelBuilder.Entity<OperationalIncidentHistoryEntry>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<OperationalIncidentHistoryEntry>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+
+        Map<ViolationFinding>(modelBuilder, "violation_findings");
+        modelBuilder.Entity<ViolationFinding>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<ViolationFinding>().Property(x => x.AllocationHistorySnapshot).HasColumnType("jsonb");
+        modelBuilder.Entity<ViolationFinding>().Property(x => x.Version).IsConcurrencyToken();
+        modelBuilder.Entity<ViolationFinding>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+        modelBuilder.Entity<ViolationFinding>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+
+        Map<SlotOverrideAudit>(modelBuilder, "slot_override_audits");
+        modelBuilder.Entity<SlotOverrideAudit>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<SlotOverrideAudit>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+        modelBuilder.Entity<SlotOverrideAudit>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+
+        Map<ConflictRecoveryRecord>(modelBuilder, "conflict_recovery_records");
+        modelBuilder.Entity<ConflictRecoveryRecord>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<ConflictRecoveryRecord>().HasIndex(x => new { x.SiteId, x.IdempotencyKey }).IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
+        modelBuilder.Entity<ConflictRecoveryRecord>()
+            .HasOne<OperationalIncident>()
+            .WithMany()
+            .HasForeignKey(x => x.IncidentId);
+        modelBuilder.Entity<ConflictRecoveryRecord>()
+            .HasOne<SlotAllocationRow>()
+            .WithMany()
+            .HasForeignKey(x => x.ResultingAllocationId);
+        modelBuilder.Entity<ConflictRecoveryRecord>()
+            .HasOne<ReservationRow>()
+            .WithMany()
+            .HasForeignKey(x => x.ReservationId);
     }
 
     private static void Map<TEntity>(ModelBuilder modelBuilder, string table) where TEntity : class
