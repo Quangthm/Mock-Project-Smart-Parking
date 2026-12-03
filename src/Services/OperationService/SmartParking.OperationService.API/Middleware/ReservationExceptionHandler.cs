@@ -47,6 +47,11 @@ public sealed class ReservationExceptionHandler(ILogger<ReservationExceptionHand
                 var passPlan = (SmartParking.OperationService.Domain.PassPlans.PassPlanException)error;
                 return (passPlan.StatusCode, passPlan.Code, passPlan.Message);
             },
+            [typeof(SmartParking.OperationService.Domain.Incidents.IncidentDomainException)] = error =>
+            {
+                var incident = (SmartParking.OperationService.Domain.Incidents.IncidentDomainException)error;
+                return (incident.StatusCode, incident.Code, incident.Message);
+            },
             [typeof(SmartParking.OperationService.Infrastructure.Authentication.JwksUnavailableException)] = _ =>
                 (503, "AUTHENTICATION_KEYS_UNAVAILABLE", "Authentication is temporarily unavailable.")
         };

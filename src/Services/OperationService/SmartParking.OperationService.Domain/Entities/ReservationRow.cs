@@ -14,6 +14,26 @@ public sealed partial class ReservationRow
         ActiveClaimSlotId = null;
     }
 
+    public void ReassignClaimSlot(Guid newSlotId)
+    {
+        if (newSlotId == Guid.Empty)
+            throw new GateTransitionException("INVALID_SLOT", "A valid alternative slot is required.");
+        if (Status is not ("CONFIRMED" or "ALLOCATED"))
+            throw new GateTransitionException("INVALID_RESERVATION_STATE", "Only confirmed or allocated reservations can be reassigned during conflict recovery.");
+        // Preserve TargetSlotId (original requested preference) per UC-RES-02.
+        ActiveClaimSlotId = newSlotId;
+        if (Status == "CONFIRMED")
+            Status = "ALLOCATED";
+    }
+
+    public void CancelForFacilityFailure()
+    {
+        if (Status is not ("CONFIRMED" or "ALLOCATED"))
+            throw new GateTransitionException("INVALID_RESERVATION_STATE", "Only unstarted confirmed or allocated reservations can fail due to facility conflict.");
+        Status = "CANCELLED";
+        ActiveClaimSlotId = null;
+    }
+
     // Historical first-confirmation capture only. This timestamp does NOT establish D4c commit evidence.
     public void RecordFirstConfirmation(DateTimeOffset observedAt)
     {

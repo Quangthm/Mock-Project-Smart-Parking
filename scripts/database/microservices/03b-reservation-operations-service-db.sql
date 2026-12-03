@@ -521,28 +521,145 @@ CREATE INDEX IF NOT EXISTS idx_pass_subscription_requests_due
 ALTER TABLE pass_subscription_requests
     ADD COLUMN IF NOT EXISTS demo_purchase BOOLEAN NOT NULL DEFAULT FALSE;
 
--- 9. BẢNG SỰ CỐ VẬN HÀNH (OPERATIONAL INCIDENTS)
+-- 9. BẢNG SỰ CỐ VẬN HÀNH, VI PHẠM, OVERRIDE & CONFLICT RECOVERY (SPARK-334 / US-O05)
 CREATE TABLE IF NOT EXISTS operational_incidents (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     tenant_id UUID NOT NULL,
     site_id UUID NOT NULL,
-    incident_type VARCHAR(50) NOT NULL CHECK (incident_type IN ('LOST_TICKET', 'UNKNOWN_SLOT_STATE', 'CHECKOUT_MISMATCH', 'OTHER')),
+    incident_type VARCHAR(50) NOT NULL CHECK (incident_type IN (
+        'WRONG_SLOT', 'LOST_TICKET', 'UNKNOWN_SLOT_STATE', 'CHECKOUT_MISMATCH',
+        'RESERVATION_CONFLICT', 'OUTAGE_RECONCILIATION', 'OTHER')),
     reference_id UUID,
+    slot_id UUID,
+    device_id UUID,
+    session_id UUID REFERENCES parking_sessions(id) ON DELETE SET NULL,
+    reservation_id UUID REFERENCES reservations(id) ON DELETE SET NULL,
     description TEXT,
+    evidence_available BOOLEAN NOT NULL DEFAULT FALSE,
     evidence_url VARCHAR(500),
+    observation_time TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    receipt_time TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_offline_outage_report BOOLEAN NOT NULL DEFAULT FALSE,
     reported_by UUID,
     assigned_to UUID,
-    status VARCHAR(50) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED')),
+    appeal_id UUID,
+    status VARCHAR(50) NOT NULL DEFAULT 'REPORTED' CHECK (status IN ('REPORTED', 'IN_REVIEW', 'RESOLVED', 'CLOSED')),
     resolved_at TIMESTAMPTZ,
     resolution_notes TEXT,
+    idempotency_key VARCHAR(128),
+    version INT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_incident_resolved_state CHECK (
-        (status IN ('OPEN', 'IN_PROGRESS') AND resolved_at IS NULL) OR
+        (status IN ('REPORTED', 'IN_REVIEW') AND resolved_at IS NULL) OR
         (status IN ('RESOLVED', 'CLOSED') AND resolved_at IS NOT NULL)
     )
 );
-CREATE INDEX IF NOT EXISTS idx_operational_incidents_site ON operational_incidents(site_id, status);
+CREATE INDEX IF NOT EXISTS idx_operational_incidents_site ON operational_incidents(site_id, status, receipt_time DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_operational_incidents_idempotency
+    ON operational_incidents(site_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS operational_incident_history (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    incident_id UUID NOT NULL REFERENCES operational_incidents(id) ON DELETE CASCADE,
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    from_status VARCHAR(50),
+    to_status VARCHAR(50) NOT NULL CHECK (to_status IN ('REPORTED', 'IN_REVIEW', 'RESOLVED', 'CLOSED')),
+    actor_user_id UUID NOT NULL,
+    action VARCHAR(80) NOT NULL,
+    reason TEXT,
+    evidence_available BOOLEAN NOT NULL DEFAULT FALSE,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_operational_incident_history_incident
+    ON operational_incident_history(incident_id, occurred_at ASC);
+
+CREATE TABLE IF NOT EXISTS violation_findings (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    incident_id UUID REFERENCES operational_incidents(id) ON DELETE SET NULL,
+    session_id UUID REFERENCES parking_sessions(id) ON DELETE SET NULL,
+    reservation_id UUID REFERENCES reservations(id) ON DELETE SET NULL,
+    observed_slot_id UUID NOT NULL,
+    expected_slot_id UUID,
+    actual_allocation_id UUID REFERENCES slot_allocations(id) ON DELETE SET NULL,
+    violation_category VARCHAR(60) NOT NULL CHECK (violation_category IN (
+        'WRONG_SLOT_PARKING', 'IDENTITY_MISMATCH', 'OVERSTAY_OBSERVATION', 'OTHER')),
+    status VARCHAR(30) NOT NULL DEFAULT 'SUSPECTED' CHECK (status IN ('SUSPECTED', 'IN_REVIEW', 'CONFIRMED', 'DISMISSED')),
+    observation_time TIMESTAMPTZ NOT NULL,
+    receipt_time TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    evidence_available BOOLEAN NOT NULL DEFAULT FALSE,
+    lpr_confidence NUMERIC(5,4),
+    notes TEXT,
+    reported_by UUID NOT NULL,
+    reviewed_by UUID,
+    reviewed_at TIMESTAMPTZ,
+    decision_reason TEXT,
+    permitted_consequence VARCHAR(50) NOT NULL DEFAULT 'NONE' CHECK (permitted_consequence IN (
+        'NONE', 'ASSISTANCE_PROVIDED', 'DOCUMENTED_CORRECTION', 'PUBLISHED_OBLIGATION_APPLIED')),
+    published_obligation_ref VARCHAR(120),
+    allocation_history_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+    idempotency_key VARCHAR(128),
+    version INT NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_violation_findings_site
+    ON violation_findings(site_id, status, receipt_time DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_violation_findings_idempotency
+    ON violation_findings(site_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS slot_override_audits (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    incident_id UUID REFERENCES operational_incidents(id) ON DELETE SET NULL,
+    reservation_id UUID REFERENCES reservations(id) ON DELETE SET NULL,
+    session_id UUID REFERENCES parking_sessions(id) ON DELETE SET NULL,
+    slot_id UUID NOT NULL,
+    previous_slot_id UUID,
+    actor_user_id UUID NOT NULL,
+    approved_condition VARCHAR(60) NOT NULL CHECK (approved_condition IN (
+        'ALLOCATION_CONFLICT', 'UNKNOWN_SLOT_RECOVERY', 'EMERGENCY_CORRECTION', 'GATE_MISMATCH_RECOVERY')),
+    reason TEXT NOT NULL,
+    previous_state VARCHAR(60) NOT NULL,
+    resulting_effect VARCHAR(120) NOT NULL,
+    override_status VARCHAR(30) NOT NULL DEFAULT 'APPLIED',
+    idempotency_key VARCHAR(128),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_slot_override_audits_site
+    ON slot_override_audits(site_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_slot_override_audits_idempotency
+    ON slot_override_audits(site_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS conflict_recovery_records (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenant_id UUID NOT NULL,
+    site_id UUID NOT NULL,
+    reservation_id UUID NOT NULL REFERENCES reservations(id) ON DELETE CASCADE,
+    incident_id UUID REFERENCES operational_incidents(id) ON DELETE SET NULL,
+    original_slot_id UUID,
+    candidate_slot_id UUID,
+    recovery_action VARCHAR(50) NOT NULL CHECK (recovery_action IN (
+        'ASSIGN_ALTERNATIVE', 'ESCALATE_FACILITY_FAILURE', 'RECORD_TIE_PENDING')),
+    actor_user_id UUID NOT NULL,
+    reason TEXT NOT NULL,
+    prior_allocation_revision INT NOT NULL DEFAULT 1,
+    resulting_allocation_id UUID REFERENCES slot_allocations(id) ON DELETE SET NULL,
+    idempotency_key VARCHAR(128),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_conflict_recovery_records_site
+    ON conflict_recovery_records(site_id, reservation_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_conflict_recovery_records_idempotency
+    ON conflict_recovery_records(site_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
 
 -- 10. BẢNG CHIẾU TÌM KIẾM BÃI XE (SEARCH & DISCOVERY PROJECTIONS)
 CREATE TABLE IF NOT EXISTS search_facility_projections (

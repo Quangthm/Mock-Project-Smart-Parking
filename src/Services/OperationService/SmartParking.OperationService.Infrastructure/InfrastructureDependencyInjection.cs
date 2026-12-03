@@ -112,6 +112,14 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<ICheckoutPaymentClient>(provider =>
             provider.GetRequiredService<CheckoutPaymentClient>());
 
+        services.AddHttpClient<FacilitySlotStatusReader>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Facility"] ?? configuration["Services:Parking"] ?? "http://localhost:5045/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<ISiteSlotStatusReader>(provider =>
+            provider.GetRequiredService<FacilitySlotStatusReader>());
+
         services.AddScoped<Application.Policies.Ports.ISiteOwnershipValidator, Policies.SiteOwnershipValidator>();
 
         services.Configure<PassPlanDefaultsOptions>(configuration.GetSection(PassPlanDefaultsOptions.SectionName));
