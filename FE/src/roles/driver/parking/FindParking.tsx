@@ -608,51 +608,72 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true, guest
           <div className="find-parking-search-heading">
             <PageHeader title="Search Parking" variant="compact" />
             <div className="find-parking-search-tools">
-              <button type="button" className="find-parking-location" onClick={() => findMyLocation()} aria-label={locating ? "Locating your position" : "Use my location"} title={locating ? "Locating…" : "Use my location"} disabled={locating}><UntitledIcon name="map-pin" size={18} /></button>
               <button type="button" className="find-parking-location" onClick={collapseSearch} aria-label="Collapse parking search" title="Collapse parking search"><span className="find-parking-collapse-icon"><UntitledIcon name="chevron-down" size={18} /></span></button>
             </div>
           </div>
           <div className="find-parking-search-controls" role="group" aria-label="Parking search options">
             <form className="find-parking-location-form" onSubmit={event => { event.preventDefault(); void searchByManualOrigin() }}>
-              <input aria-label="Address or landmark" className="input sp-search-input min-w-0 flex-1" value={manualOrigin} onChange={event => setManualOrigin(event.target.value)} placeholder="Address or landmark" />
-              <button className="btn-outline" type="submit" disabled={manualLoading || !manualOrigin.trim()}>{manualLoading ? "Locating…" : "Locate"}</button>
+              <input aria-label="Address or landmark" className="input sp-search-input" value={manualOrigin} onChange={event => setManualOrigin(event.target.value)} placeholder="Address or landmark" />
+              <button className="find-parking-address-submit" type="submit" disabled={manualLoading || !manualOrigin.trim()}
+                aria-label={manualLoading ? "Locating address" : "Locate address"} title="Locate address">
+                <UntitledIcon name="map-pin" size={18} />
+              </button>
             </form>
             <div className="find-parking-search-selects">
               <RoundedSelect className="min-w-0 w-full" aria-label="Vehicle type" value={vehicleType} onChange={event => setVehicleType(event.target.value as DiscoveryVehicleType)}>
-                <option value="" disabled>Select vehicle type</option><option value="CAR">Car</option><option value="MOTORCYCLE">Motorcycle</option>
+                <option value="" disabled>Vehicle type</option><option value="CAR">Car</option><option value="MOTORCYCLE">Motorcycle</option>
               </RoundedSelect>
-              <RoundedSelect aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>
-                {[5, 10, 20, 50].map(km => <option key={km} value={km}>{km} km</option>)}
-              </RoundedSelect>
+              <button type="button" className="find-parking-filter-toggle" aria-expanded={filtersOpen} aria-controls="find-parking-filter-options" onClick={() => setFiltersOpen(open => !open)}>
+                <UntitledIcon name="filter" size={16} /><span>Filters · {radiusKm} km</span><UntitledIcon name="chevron-down" size={15} />
+              </button>
             </div>
-            <input aria-label="Search by parking name" className="input sp-search-input" value={query} maxLength={100} onChange={event => { setQuery(event.target.value); setResultsOpen(true) }} placeholder="Search by parking name" />
-            <button type="button" className="find-parking-filter-toggle" aria-expanded={filtersOpen} aria-controls="find-parking-filter-options" onClick={() => setFiltersOpen(open => !open)}>
-              <UntitledIcon name="filter" size={16} />Filters<UntitledIcon name="chevron-down" size={15} />
-            </button>
-            {filtersOpen && <div id="find-parking-filter-options" className="find-parking-filters !flex !flex-wrap gap-2" aria-label="Parking filters">
-              <button type="button" className={availableOnly ? "is-active" : ""} aria-pressed={availableOnly} onClick={() => setAvailableOnly(value => !value)}>Available only</button>
-              <RoundedSelect aria-label="Sort parking" value={sort} onChange={event => setSort(event.target.value as DiscoverySort)}>
-                <option value="distance">Nearest</option><option value="price">Lowest price</option><option value="availability">Most available</option>
-              </RoundedSelect>
-              <RoundedSelect aria-label="Parking type" value={lotType} onChange={event => setLotType(event.target.value as DiscoveryLotType | "all")}>
-                <option value="all">All parking types</option>
-                {Object.entries(lotTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </RoundedSelect>
-              <RoundedSelect aria-label="Availability mode" value={stay.mode} onChange={event => setStay(value => ({ ...value, mode: event.target.value }))}>
-                <option value="current">Current availability</option><option value="interval">Choose a stay</option>
-              </RoundedSelect>
-              {stay.mode === "interval" && <div className="grid w-full min-w-0 gap-2">
+            {filtersOpen && <div id="find-parking-filter-options" className="find-parking-filters" role="group" aria-label="Parking filters">
+              <div className="find-parking-filter-field">
+                <span>Search radius</span>
+                <RoundedSelect aria-label="Search radius" value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))}>
+                  {[5, 10, 20, 50].map(km => <option key={km} value={km}>{km} km</option>)}
+                </RoundedSelect>
+              </div>
+              <div className="find-parking-filter-field">
+                <span>Sort by</span>
+                <RoundedSelect aria-label="Sort parking" value={sort} onChange={event => setSort(event.target.value as DiscoverySort)}>
+                  <option value="distance">Nearest</option><option value="price">Lowest price</option><option value="availability">Most available</option>
+                </RoundedSelect>
+              </div>
+              <div className="find-parking-filter-field col-span-full">
+                <span>Parking type</span>
+                <RoundedSelect aria-label="Parking type" value={lotType} onChange={event => setLotType(event.target.value as DiscoveryLotType | "all")}>
+                  <option value="all">All parking types</option>
+                  {Object.entries(lotTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </RoundedSelect>
+              </div>
+              <div className="find-parking-filter-field col-span-full">
+                <span>Availability</span>
+                <RoundedSelect aria-label="Availability mode" value={stay.mode} onChange={event => setStay(value => ({ ...value, mode: event.target.value }))}>
+                  <option value="current">Current availability</option><option value="interval">Choose a stay</option>
+                </RoundedSelect>
+              </div>
+              {stay.mode === "interval" && <div className="col-span-full grid min-w-0 gap-2">
                 <label>Arrival<input type="datetime-local" className="input w-full min-w-0" value={stay.start} onChange={event => setStay(value => ({ ...value, start: event.target.value }))} /></label>
                 <label>Departure<input type="datetime-local" className="input w-full min-w-0" value={stay.end} onChange={event => setStay(value => ({ ...value, end: event.target.value }))} /></label>
                 <label>Minimum total (VND)<input inputMode="numeric" className="input w-full" value={stay.minPrice} onChange={event => setStay(value => ({ ...value, minPrice: event.target.value.replace(/[^0-9]/g, "") }))} /></label>
                 <label>Maximum total (VND)<input inputMode="numeric" className="input w-full" value={stay.maxPrice} onChange={event => setStay(value => ({ ...value, maxPrice: event.target.value.replace(/[^0-9]/g, "") }))} /></label>
               </div>}
+              <div className="find-parking-filter-actions col-span-full">
+                <label>
+                  <input type="checkbox" checked={availableOnly} onChange={event => setAvailableOnly(event.target.checked)} />
+                  Available only
+                </label>
+                <button type="button" className="find-parking-filter-location" onClick={() => findMyLocation()} disabled={locating}>
+                  <UntitledIcon name="target" size={16} />{locating ? "Locating…" : "Use my location"}
+                </button>
+              </div>
             </div>}
+            {manualLoading && <p role="status">Locating address…</p>}
             {locating && <p role="status">Finding a search location…</p>}
             {origin && <div className="find-parking-search-scope">
               <span aria-hidden="true"><UntitledIcon name="map-pin" size={17} /></span>
               <span><span>Search center</span><strong>{origin.label}</strong></span>
-              <span><span>Radius</span><strong>{radiusKm} km</strong></span>
             </div>}
             {(locationError || manualError) && <p className="find-parking-location-error" role="status">{manualError || locationError}</p>}
             {!vehicleType && <p className="text-sm text-[var(--muted)]">Select a vehicle type to see nearby parking.</p>}
@@ -668,17 +689,24 @@ export function FindParking({ onBook, onDetailsOpenChange, visible = true, guest
             <span>{searchLoading ? "Searching…" : lots.length + (lots.length === 1 ? " parking lot" : " parking lots")}</span>
             <UntitledIcon name="chevron-down" size={16} />
           </button>
-          <div id="find-parking-result-list" className="find-parking-result-list" aria-live="polite" hidden={!resultsOpen}>
-            {lots.map(lot => <button key={lot.id} type="button" className={selected?.id === lot.id ? "find-parking-result is-selected" : "find-parking-result"} onClick={() => { selectLot(lot); setResultsOpen(false) }}>
-              <span className="find-parking-result-top"><strong>{lot.name}</strong><span>{(lot.distanceMeters / 1000).toFixed(1)} km</span></span>
-              <span className="find-parking-address">{lot.address}</span>
-              <span className="find-parking-result-bottom">
-                <span><span>Availability</span><strong>{discoveryAvailabilityLabel(lot)}</strong></span>
-                <span><span>Pricing</span><strong>{discoveryPriceLabel(lot)}</strong></span>
-              </span>
-            </button>)}
-            {searched && !searchLoading && !searchError && !lots.length && <p className="find-parking-empty">{availableOnly ? "No confirmed available parking found." : "No parking lots match this search."}</p>}
-            {cursor && <button type="button" className="btn-outline" onClick={loadMore} disabled={searchLoading || query.trim() !== keyword}>Load more</button>}
+          <div id="find-parking-result-list" className="find-parking-result-list" hidden={!resultsOpen}>
+            <label className="find-parking-result-search">
+              <span aria-hidden="true"><UntitledIcon name="search" size={17} /></span>
+              <input aria-label="Search by parking name" className="input sp-search-input" value={query} maxLength={100}
+                onChange={event => setQuery(event.target.value)} placeholder="Search by parking name" />
+            </label>
+            <div className="grid gap-2" aria-live="polite">
+              {lots.map(lot => <button key={lot.id} type="button" className={selected?.id === lot.id ? "find-parking-result is-selected" : "find-parking-result"} onClick={() => { selectLot(lot); setResultsOpen(false) }}>
+                <span className="find-parking-result-top"><strong>{lot.name}</strong><span>{(lot.distanceMeters / 1000).toFixed(1)} km</span></span>
+                <span className="find-parking-address">{lot.address}</span>
+                <span className="find-parking-result-bottom">
+                  <span><span>Availability</span><strong>{discoveryAvailabilityLabel(lot)}</strong></span>
+                  <span><span>Pricing</span><strong>{discoveryPriceLabel(lot)}</strong></span>
+                </span>
+              </button>)}
+              {searched && !searchLoading && !searchError && !lots.length && <p className="find-parking-empty">{availableOnly ? "No confirmed available parking found." : "No parking lots match this search."}</p>}
+              {cursor && <button type="button" className="btn-outline" onClick={loadMore} disabled={searchLoading || query.trim() !== keyword}>Load more</button>}
+            </div>
           </div>
         </div>
       </aside>
