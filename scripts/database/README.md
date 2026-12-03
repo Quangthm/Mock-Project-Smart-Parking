@@ -15,6 +15,48 @@ will disagree in ways that look like application bugs.
 
 ## 1. Canonical (use this)
 
+### Consolidated initialization and existing-volume upgrades (2026-12-03)
+
+Six service databases use **seven** canonical SQL files: Facility loads both `02` and
+`03a`. Fresh Compose initialization mounts only `microservices/*.sql`:
+
+- `02-facility-service-db.sql` includes SPARK-244 projection ledgers, MassTransit
+  inbox/outbox (including preflight/post-verification), and discovery publication
+  tables/functions/triggers. No existing site is automatically published.
+- `03b-reservation-operations-service-db.sql` includes the realtime event outbox,
+  lease column/indexes and per-site sequence allocator.
+- `06-iot-recognition-service-db.sql` declares the final Assistant management,
+  connection-test, Account-owned conversation/message/request and current-chat schema.
+
+For an initialized supported base, `apply-workflow-migrations.ps1` skips the full
+base and reuses bounded, rerunnable canonical sections for Facility projection/outbox
+and Operations realtime outbox. Facility outbox runs in a transaction with a five-second
+lock timeout, verifies column/constraint/index compatibility, and aborts on conflict.
+The quoted MassTransit relation probes use SQL stdin for Windows PowerShell 5.1.
+Do not reset volumes to repair an incompatible schema or erase pending messages.
+
+Discovery and Assistant **existing-data upgrades remain manually reviewed**. Their
+historical scripts in `migrations/` remain available, as do standalone SPARK-244
+integration migrations used for older deployments and replay regression checks.
+Do not reapply discovery's one-time CREATE migration after initializing the consolidated
+Facility base. Do not replay S05 to infer Account ownership or clear credentials/history.
+The Assistant runner still verifies its actual datasource before startup; the IoT base
+sentinel alone does not prove an existing Assistant schema is current.
+
+Offline checks (no Docker/database access):
+
+```powershell
+.\scripts\test-canonical-database-setup.ps1
+.\scripts\test-assistant-migration-plan.ps1
+```
+
+The first check intercepts Docker calls to exercise empty/current/legacy/error runner
+paths and compares consolidated DDL with the reviewed migration sources. It does not
+execute PostgreSQL. Once an isolated Docker environment is available, the existing
+Facility/PostgreSQL tests and `scripts/test-assistant-postgres.ps1` verify real DDL,
+replay, legacy conversion and application persistence. These integration checks must
+not be run against shared development databases.
+
 ### User image upgrade and rollback (SPARK-373)
 
 - Fresh UserDb base SQL includes media assets/holds and nullable avatar/vehicle asset FKs. For an initialized supported UserDb, use the reviewed `scripts/apply-workflow-migrations.ps1` path: existing session/outbox preflight, rerunnable the bounded media section of `microservices/01-user-access-service-db.sql`, then `test/verify-user-media-schema.sql` and existing verification. Do not use the media post-check to reject a pre-media database before applying its media section.

@@ -24,7 +24,6 @@ namespace SmartParking.FacilityService.Tests;
 
 public sealed class DiscoverySlotCandidateTests
 {
-    private const string PublicationSchema = "scripts/database/migrations/20261106_facility_discovery_publication.sql";
     private static readonly DateTimeOffset At = new(2026, 11, 27, 8, 0, 0, TimeSpan.Zero);
     private static async Task<ReadDiscoverySlotCandidatesQuery> Publish(FacilityDiscoveryFixture f)
     {
@@ -40,7 +39,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task MaintenanceAtCheckoutAllowsStayWhileBufferedConflictBlocksBothOperationsPaths()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var end = At.AddHours(1);
         var query = (await Publish(f)) with { StartAt = At, EndAt = end };
         await f.ExecuteAsync($"""
@@ -72,7 +71,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task BatchReturnsEmptySitesAndCompleteCompatibleRegisteredSlotsInTrustedScope()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var empty = Guid.NewGuid();
         var version = Guid.NewGuid();
@@ -109,7 +108,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task IntervalAndInstantApplyHalfOpenMaintenanceAndScopeOnlyToAffectedSlots()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
         var other = Guid.NewGuid();
@@ -151,7 +150,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task UnknownEvidenceAndBrokenAncestryNeverLookLikeEmptyCapacity()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
         async Task Check(bool complete, bool? eligible, bool? fixedBackup)
@@ -176,7 +175,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task RejectsStalePublicationConflictingTenantAndOversizedInventory()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         var reader = new DiscoverySlotCandidateReader(f.DataSource);
         async Task Reject(ReadDiscoverySlotCandidatesQuery request, string code) =>
@@ -197,7 +196,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task PrivateEndpointRequiresOperationsJwtWithOnlyTheDiscoveryPermissionNeeded()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var query = await Publish(f);
         using var rsa = RSA.Create(2048);
         await using var host = FacilityHost.Build([], builder =>
@@ -254,7 +253,7 @@ public sealed class DiscoverySlotCandidateTests
     [StructurePostgresFact]
     public async Task ScanResolvesCurrentPublicationAndIgnoresLegacyOccupation()
     {
-        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync();
         var published = await Publish(f);
         await f.ExecuteAsync($"UPDATE parking_slots SET physical_state='OCCUPIED',reservation_state='BACKUP' WHERE id='{f.SlotId}'");
         var result = await new DiscoverySlotCandidateReader(f.DataSource).ReadAsync(
