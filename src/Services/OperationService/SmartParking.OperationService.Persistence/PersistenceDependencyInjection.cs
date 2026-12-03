@@ -26,6 +26,7 @@ public static class PersistenceDependencyInjection
         services.AddScoped<ISlotAllocationRepository, SlotAllocationRepository>();
         services.TryAddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<Application.Reservations.IReservationRequestRepository, ReservationRequestRepository>();
+        services.AddScoped<Application.Reservations.IReservationCancellationRequestRepository, ReservationCancellationRequestRepository>();
         services.AddScoped<Application.Reservations.IReservationWorkflowConcurrency, ReservationWorkflowConcurrency>();
         services.AddScoped<Application.Reservations.IReservationPolicyRepository, ReservationPolicyRepository>();
         services.AddScoped<Application.Reservations.IReservationAvailabilityRepository, ReservationAvailabilityRepository>();

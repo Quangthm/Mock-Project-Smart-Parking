@@ -18,6 +18,7 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
     public DbSet<StructureSiteStateRow> StructureSiteStates => Set<StructureSiteStateRow>();
     public DbSet<StructureReleaseReceiptRow> StructureReleaseReceipts => Set<StructureReleaseReceiptRow>();
     public DbSet<ReservationRequest> ReservationRequests => Set<ReservationRequest>();
+    public DbSet<ReservationCancellationRequest> ReservationCancellationRequests => Set<ReservationCancellationRequest>();
     public DbSet<OperationalPolicyDraftRow> OperationalPolicyDrafts => Set<OperationalPolicyDraftRow>();
     public DbSet<OutboxEventRow> OutboxEvents => Set<OutboxEventRow>();
     public DbSet<ParkingPassPlanRow> ParkingPassPlans => Set<ParkingPassPlanRow>();
@@ -54,6 +55,12 @@ public sealed class ReservationDbContext(DbContextOptions<ReservationDbContext> 
         modelBuilder.Entity<ReservationRow>().Property(x => x.AcceptedOperationalPolicySnapshot).HasColumnType("jsonb");
         modelBuilder.Entity<ReservationRequest>().Property(x => x.IntentJson).HasColumnType("jsonb");
         modelBuilder.Entity<ReservationRequest>().HasIndex(x => new { x.AccountId, x.Operation, x.IdempotencyKey }).IsUnique();
+        modelBuilder.Entity<ReservationCancellationState>().HasKey(x => x.CorrelationId);
+        Map<ReservationCancellationState>(modelBuilder, "reservation_cancellation_sagas");
+        Map<ReservationCancellationRequest>(modelBuilder, "reservation_cancellation_requests");
+        modelBuilder.Entity<ReservationCancellationRequest>()
+            .HasIndex(x => new { x.AccountId, x.ReservationId, x.IdempotencyKey })
+            .IsUnique();
         Map<ReservationRow>(modelBuilder, "reservations");
         modelBuilder.Entity<ReservationRow>().HasIndex(x => x.QuoteId).IsUnique();
         modelBuilder.Entity<ReservationRow>().Property(x => x.Version).IsConcurrencyToken();

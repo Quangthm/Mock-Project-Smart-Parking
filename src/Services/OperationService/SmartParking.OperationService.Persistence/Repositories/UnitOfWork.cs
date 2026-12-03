@@ -151,6 +151,11 @@ public sealed class UnitOfWork(
                 if (entry.State == EntityState.Modified) request.AdvanceProgressVersion();
                 changes.Add((request.Id, request.AccountId));
             }
+            else if (entry.Entity is SmartParking.OperationService.Domain.Reservations.ReservationCancellationRequest cancelRequest)
+            {
+                if (entry.State == EntityState.Modified) cancelRequest.AdvanceProgressVersion();
+                changes.Add((cancelRequest.Id, cancelRequest.AccountId));
+            }
             else if (entry.Entity is ReservationRow { RequestId: Guid id } booking)
                 changes.Add((id, booking.AccountId));
         }
