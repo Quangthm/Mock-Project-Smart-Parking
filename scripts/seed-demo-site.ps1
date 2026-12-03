@@ -319,9 +319,14 @@ WHERE tenant_id = :'tenant_id'::uuid AND site_id = :'site_id'::uuid AND deleted_
         for ($i = 0; $i -lt $slotParts.Count; $i++) {
             $ids["history_slot$($i + 1)"] = ([guid]$slotParts[$i]).ToString()
         }
-        Invoke-SeedFile -Service 'operations-db' -DatabaseUser 'smartpark_operations' -DatabaseName 'smartpark_operations' -Path (Join-Path $demoDir '06-reservation-history.sql')
-        $driverHistorySeeded = $true
-        Write-Host "      OK (reservation history for $driverEmail)" -ForegroundColor DarkGray
+        $historyResult = Invoke-SeedFile -Service 'operations-db' -DatabaseUser 'smartpark_operations' -DatabaseName 'smartpark_operations' -Path (Join-Path $demoDir '06-reservation-history.sql')
+        if ($historyResult -contains 'DEFERRED_PLATFORM_POLICY') {
+            Write-Host '      DEFERRED (rerun after Platform Policy initialization)' -ForegroundColor DarkGray
+        }
+        else {
+            $driverHistorySeeded = $true
+            Write-Host "      OK (reservation history for $driverEmail)" -ForegroundColor DarkGray
+        }
     }
 }
 
@@ -332,7 +337,7 @@ Write-Host "      Operator: $operatorEmail (password: SMARTPARK_OPERATOR_PASSWOR
 if ($seedDriverFixtures) {
     Write-Host "      Driver: $driverEmail (existing account; password unchanged); vehicle 51A-123.45"
     if (!$driverHistorySeeded) {
-        Write-Warning 'Optional reservation history was not seeded. Check the Driver account and rerun if needed.'
+        Write-Host '      Optional reservation history was skipped. See step 6 for the reason.'
     }
 }
 else {

@@ -51,29 +51,11 @@ VALUES
     (:'tenant_id'::uuid, :'site_id'::uuid, 'MOTORCYCLE', 2)
 ON CONFLICT (tenant_id, site_id, vehicle_type) DO NOTHING;
 
--- Preserve existing policy revisions and their activation windows on reruns.
-INSERT INTO operational_policies (
-    tenant_id, site_id,
-    arrival_late_tolerance_minutes,
-    payment_hold_duration_minutes,
-    min_reservation_duration_minutes,
-    max_reservation_duration_hours,
-    reservation_protection_window_hours,
-    allocation_lead_time_minutes,
-    occupancy_validity_timespan_hours,
-    is_active
-)
-SELECT
-    :'tenant_id'::uuid,
-    :'site_id'::uuid,
-    15,
-    15,
-    15,
-    24,
-    4,
-    60,
-    4,
-    TRUE
+-- Same inheritance as 05-site-reservation-policy.sql: all numerical overrides are NULL.
+-- DEMO-HQ uses the enabled cutoff (including its SPARK-286 no-show fixture).
+-- Leave first Platform Policy initialization and its effective date to the platform seed.
+INSERT INTO operational_policies (tenant_id, site_id, arrival_late_tolerance_enabled)
+SELECT :'tenant_id'::uuid, :'site_id'::uuid, TRUE
 WHERE NOT EXISTS (
     SELECT 1
     FROM operational_policies
