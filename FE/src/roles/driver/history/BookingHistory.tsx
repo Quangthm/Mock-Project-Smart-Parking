@@ -78,6 +78,31 @@ export function BookingHistory() {
         : history.detail.error ? <div role="alert" className="reservation-history-error"><p>{history.detail.error}</p><button type="button" className="btn-outline" onClick={history.retryDetails}>Retry details</button></div>
         : detail && <div className="reservation-history-detail">
           <header className="reservation-history-detail-header"><div><p>Reservation</p><h3>{siteName(detail, detailSite)}</h3><span>{detail.siteAddress || "Address unavailable"}</span></div><Badge tone={tone(detail.state)}>{labels(detail.state)}</Badge></header>
+          {detail.cancellationReason && (
+            <section
+              aria-labelledby="reservation-history-cancellation"
+              className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-sm space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="reservation-history-cancellation" className="text-sm font-semibold text-[var(--fg)]">
+                  {detail.cancellationReason === "FACILITY_FAILURE"
+                    ? "Cancelled due to parking facility issue"
+                    : "Cancellation reason"}
+                </h3>
+                <span className="inline-flex items-center rounded-full border-0 bg-[#FDE68A] px-3 py-1 text-sm font-semibold text-[#78350F]">
+                  {detail.cancellationReason}
+                </span>
+              </div>
+              <p className="text-sm text-[var(--muted)]">
+                {detail.cancellationReason === "FACILITY_FAILURE"
+                  ? "This reservation was cancelled because of a parking-lot disruption or scheduled maintenance. Compensation rights remain preserved and you do not need to submit a support ticket or appeal."
+                  : `Recorded cancellation reason: ${labels(detail.cancellationReason)}.`}
+              </p>
+              {detail.cancelledAt && (
+                <p className="text-sm text-[var(--muted)]">Cancelled at: {date(detail.cancelledAt)}</p>
+              )}
+            </section>
+          )}
           <section aria-labelledby="reservation-history-booking"><h3 id="reservation-history-booking">Booking information</h3><Fields values={[
             ["License plate", detail.licensePlate || "Unavailable"], ["Reservation ID", detail.reservationId],
             ["Scheduled start", date(detail.start)], ["Scheduled end", date(detail.end)],

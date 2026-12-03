@@ -62,3 +62,27 @@ Accept: application/json
 GET {{baseUrl}}/api/v1/notifications?status=INVALID_STATUS_VALUE
 Accept: application/json
 Authorization: Bearer {{jwtToken}}
+
+### 11. Driver Create General Support Ticket (Part D - Happy Path - 201 Created)
+POST {{baseUrl}}/api/v1/support-tickets
+Authorization: Bearer {{jwtToken}}
+Idempotency-Key: support-ticket-demo-1
+Content-Type: application/json
+
+{
+  "category": "GENERAL_INQUIRY",
+  "subject": "Barrier scanner response timing question",
+  "description": "Could you confirm whether QR works at Gate B during maintenance?",
+  "priority": "MEDIUM"
+}
+
+### 12. Error - Unsupported Support Ticket Category (Expect 400 VALIDATION_ERROR)
+POST {{baseUrl}}/api/v1/support-tickets
+Authorization: Bearer {{jwtToken}}
+Content-Type: application/json
+
+{
+  "category": "UNKNOWN_CATEGORY",
+  "subject": "Bad request test",
+  "description": "Validation check payload"
+}

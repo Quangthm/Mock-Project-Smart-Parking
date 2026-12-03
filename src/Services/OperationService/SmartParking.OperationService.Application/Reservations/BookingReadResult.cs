@@ -7,5 +7,6 @@ public sealed record BookingReadResult(
     Guid? AllocatedSlotId,
     string? AllocationStatus,
     Guid? ParkingSessionId,
-    string? PhysicalSessionState = null,
-    string? CancellationReason = null);
+    string? CancellationReason = null,
+    DateTimeOffset? CancelledAt = null,
+    string? PhysicalSessionState = null);

@@ -154,6 +154,37 @@ public class ProcessPayOsWebhookCommandHandlerTests
         Assert.Equal(1, _uow.SaveCount);
     }
     [Fact]
+    public async Task Handle_MonthlyPassSettlement_CreatesOneInvoiceEvenOnReplay()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var order = new PaymentOrder
+        {
+            Id = Guid.NewGuid(), AccountId = Guid.NewGuid(), SiteId = Guid.NewGuid(),
+            ReferenceId = Guid.NewGuid(), OrderCode = "123456", FinalAmount = 25000,
+            ReferenceType = ReferenceType.MONTHLY_PASS, OrderType = OrderType.MONTHLY_PASS_FEE,
+            Status = PaymentOrderStatus.PENDING, ExpiresAt = now.AddMinutes(5),
+            PlateNumber = "51F86688"
+        };
+        _orderRepo.Orders.Add(order);
+        _gatewayPort.CallbackResult = new(true, 123456, 25000, "LINK-123", "REF-123", "SUCCESS", now, "{}");
+        var handler = CreateHandler();
+        var command = new ProcessPayOsWebhookCommand("{}", "valid-sig");
+
+        Assert.True((await handler.Handle(command, default)).Success);
+        Assert.True((await handler.Handle(command, default)).Success);
+
+        var invoice = Assert.Single(_invoiceRepo.Invoices);
+        Assert.Equal(order.Id, invoice.PaymentOrderId);
+        Assert.Equal(order.AccountId, invoice.PricingSnapshot.AccountId);
+        Assert.Equal(ReferenceType.MONTHLY_PASS, invoice.ReferenceType);
+        Assert.Null(invoice.SessionId);
+        Assert.Equal(25000m, invoice.FinalAmount);
+        Assert.True(invoice.PricingSnapshot.IsSettled);
+        Assert.Equal("MONTHLY_PASS_FEE", Assert.Single(invoice.PricingSnapshot.LineItems).ItemType);
+        Assert.Single(_eventPublisher.PublishedEvents);
+    }
+
+    [Fact]
     public async Task Handle_AmountMismatch_ReturnsFailureAndSavesWebhook()
     {
         var order = new PaymentOrder

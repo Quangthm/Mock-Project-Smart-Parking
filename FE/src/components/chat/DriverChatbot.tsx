@@ -3,6 +3,7 @@ import { assistantApi, assistantConfigured, type ChatMessage, type Conversation 
 import { interpretBookingTurn, type BookingTurn } from "../../lib/assistantBookingPreview"
 import { AuthApiError, getAuthSessionGeneration, subscribeAuthSession } from "../../lib/authApi"
 import { UntitledIcon } from "../icon/UntitledIcon"
+import type { BookingEntryIntent } from "../../roles/driver/booking/bookingEntry"
 
 const suggestions = ["SmartPark là gì?", "Cách tìm bãi?", "Cách đặt chỗ?"]
 
@@ -29,7 +30,13 @@ function date(value: unknown) {
   const time = Date.parse(label(value))
   return Number.isFinite(time) ? new Date(time).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "Chưa xác định"
 }
-function MessageCards({ message, detail, disabled }: { message: ChatMessage; detail: (id: string) => void; disabled: boolean }) {
+function MessageCards({ message, detail, disabled, onOpenBooking, bookingBusy }: {
+  message: ChatMessage
+  detail: (id: string) => void
+  disabled: boolean
+  onOpenBooking?: (intent: BookingEntryIntent) => void
+  bookingBusy?: boolean
+}) {
   const allowed = new Set(message.actions.map(record).filter(action => action.type === "view_reservation")
     .map(action => label(action.reservationId)).filter(id => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)))
   return message.cards.slice(0, 20).map((value, index) => {
@@ -55,6 +62,13 @@ function MessageCards({ message, detail, disabled }: { message: ChatMessage; det
       <p>Chỗ trống: {typeof availability.availableCount === "number" && Number.isSafeInteger(availability.availableCount) && availability.availableCount >= 0 ? availability.availableCount : "Chưa xác định"}</p>
       <p>Giá: {typeof price.amountVnd === "number" && Number.isFinite(price.amountVnd) ? `${price.amountVnd.toLocaleString("vi-VN")} ₫ · ${label(price.billingUnit)}` : "Chưa xác định"}</p>
       <p>Dữ liệu lúc {date(card.asOf)}</p>
+      {onOpenBooking && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(label(parking.siteId)) &&
+        Array.isArray(parking.supportedVehicleTypes) && parking.supportedVehicleTypes.includes("CAR") &&
+        availability.reason !== "closed" &&
+        <button type="button" className="min-h-11 underline disabled:opacity-50" disabled={disabled || bookingBusy}
+          onClick={() => onOpenBooking({ siteId: label(parking.siteId), vehicleType: "CAR" })}>
+          Mở form đặt chỗ
+        </button>}
     </div>
     return null
   })
@@ -64,6 +78,8 @@ type DriverChatbotProps = {
   pendingQuestion?: string
   onUseQuestion?: () => void
   allowBookingPreview?: boolean
+  onOpenBooking?: (intent: BookingEntryIntent) => void
+  bookingBusy?: boolean
 }
 
 export function DriverChatbot(props: DriverChatbotProps) {
@@ -72,7 +88,7 @@ export function DriverChatbot(props: DriverChatbotProps) {
   return <DriverChatSession key={generation} generation={generation} {...props} />
 }
 
-function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBookingPreview }: DriverChatbotProps & { generation: number }) {
+function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBookingPreview, onOpenBooking, bookingBusy }: DriverChatbotProps & { generation: number }) {
   const [open, setOpen] = useState(false)
   const [enabled, setEnabled] = useState(false)
   const [hasSavedChat, setHasSavedChat] = useState(false)
@@ -383,7 +399,8 @@ function DriverChatSession({ generation, pendingQuestion, onUseQuestion, allowBo
               <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--card)] text-[var(--primary)]"><UntitledIcon name="sparkles" size={15} /></span>
               <div className="min-w-0 max-w-[86%] space-y-2 break-words rounded-2xl rounded-tl-sm bg-[var(--card)] px-3.5 py-2.5 leading-relaxed">
                 <p className="whitespace-pre-wrap break-words">{message.content}</p>
-                <MessageCards message={message} disabled={!enabled || busy || Boolean(pending)} detail={id => send(`reservation details ${id}`)} />
+                <MessageCards message={message} disabled={!enabled || busy || Boolean(pending)} detail={id => send(`reservation details ${id}`)}
+                  onOpenBooking={onOpenBooking} bookingBusy={bookingBusy} />
                 {message.sources.map(record).filter(source => source.status !== "withdrawn" && typeof source.excerpt === "string").map((source, index) =>
                   <details key={index}><summary>{label(source.title)}</summary><p className="whitespace-pre-wrap break-words">{label(source.excerpt)}</p></details>)}
               </div>

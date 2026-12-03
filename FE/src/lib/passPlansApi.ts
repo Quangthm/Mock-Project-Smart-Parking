@@ -56,9 +56,30 @@ export interface PassOffer {
   ordinaryCoverageRules: Coverage
 }
 
-async function call<T>(server: string, path: string, method = "GET", body?: unknown, key?: string) {
+interface MonthlyPassRevenueSummary {
+  siteId: string
+  currency: string
+  collectedAmount: number
+  pendingRefundAmount: number
+  refundedAmount: number
+}
+
+export type RevenuePeriod = { from: string; to: string }
+
+export function revenuePeriodQuery(period: RevenuePeriod) {
+  const query = new URLSearchParams()
+  if (period.from) query.set("from", new Date(`${period.from}T00:00:00+07:00`).toISOString())
+  if (period.to) {
+    const end = new Date(`${period.to}T23:59:59.999+07:00`).toISOString()
+    query.set("to", end.replace(".999Z", ".999999Z"))
+  }
+  return query
+}
+
+async function call<T>(server: string, path: string, method = "GET", body?: unknown, key?: string, signal?: AbortSignal) {
   const result = await request<{ success: boolean; data: T }>(
     path, method, body, "/api/v1", server.replace(/\/$/, ""), key ? { "Idempotency-Key": key } : undefined,
+    signal ? { signal } : "json",
   )
   if (!result?.success || result.data == null) throw new Error("Pass service returned no result.")
   return result.data
@@ -67,6 +88,20 @@ async function call<T>(server: string, path: string, method = "GET", body?: unkn
 const plansPath = (siteId: string) => `/lots/${encodeURIComponent(siteId)}/pass-plans`
 
 export const passPlansApi = {
+  monthlyRevenue: async (siteId: string, period: RevenuePeriod, signal: AbortSignal) => {
+    const query = revenuePeriodQuery(period)
+    query.set("productType", "MONTHLY")
+    const result = await call<MonthlyPassRevenueSummary>(
+      paymentUrl, `/payments/owners/lots/${encodeURIComponent(siteId)}/pass-revenue-summary?${query}`,
+      "GET", undefined, undefined, signal,
+    )
+    if (typeof result.siteId !== "string" || result.siteId.toLowerCase() !== siteId.toLowerCase() ||
+      typeof result.currency !== "string" || !/^[A-Z]{3}$/.test(result.currency) ||
+      ![result.collectedAmount, result.pendingRefundAmount, result.refundedAmount].every(Number.isFinite)) {
+      throw new Error("Payment Service returned an invalid revenue summary.")
+    }
+    return result
+  },
   list: (siteId: string) => call<{ plans: PassPlan[] }>(operationsUrl, plansPath(siteId)),
   saveDraft: (siteId: string, product: PassProductType, draft: PassDraft) =>
     call(operationsUrl, `${plansPath(siteId)}/${product}/draft`, "PUT", draft),

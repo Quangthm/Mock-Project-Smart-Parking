@@ -26,6 +26,7 @@ internal static class BookingContracts
         AllocationStatus = result.AllocationStatus,
         ParkingSessionId = result.ParkingSessionId,
         PhysicalSessionState = result.PhysicalSessionState,
-        CancellationReason = result.CancellationReason
+        CancellationReason = result.CancellationReason,
+        CancelledAt = result.CancelledAt ?? result.Reservation.CancelledAt
     };
 }

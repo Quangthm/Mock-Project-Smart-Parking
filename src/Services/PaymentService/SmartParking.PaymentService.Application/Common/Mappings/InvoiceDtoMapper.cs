@@ -6,7 +6,7 @@ namespace SmartParking.PaymentService.Application.Common.Mappings;
 
 public static class InvoiceDtoMapper
 {
-    public static CustomerInvoiceResponseDto MapToDto(Invoice invoice, PaymentOrder? order = null)
+    public static CustomerInvoiceResponseDto MapToDto(Invoice invoice, PaymentOrder? order = null, string? displayNameOverride = null)
     {
         var snapshot = invoice.PricingSnapshot ?? new InvoicePricingSnapshot();
         var orderCode = !string.IsNullOrEmpty(snapshot.OrderCode) ? snapshot.OrderCode : order?.OrderCode ?? string.Empty;
@@ -14,6 +14,7 @@ public static class InvoiceDtoMapper
         var status = isSettled ? "PAID" : snapshot.Status;
         var paidAt = snapshot.PaidAt ?? (isSettled ? order?.UpdatedAt : null);
         var pdfUrl = $"/api/v1/payments/invoices/{invoice.Id}/download";
+        var displayName = !string.IsNullOrWhiteSpace(displayNameOverride) ? displayNameOverride : snapshot.DisplayName;
 
         return new CustomerInvoiceResponseDto(
             InvoiceIdentity: new InvoiceIdentityDto(
@@ -27,7 +28,7 @@ public static class InvoiceDtoMapper
             CustomerReference: new CustomerReferenceDto(
                 AccountId: snapshot.AccountId,
                 CustomerType: snapshot.CustomerType,
-                DisplayName: snapshot.DisplayName
+                DisplayName: displayName
             ),
             ParkingSessionReference: new ParkingSessionReferenceDto(
                 SessionId: invoice.SessionId ?? invoice.ReferenceId,

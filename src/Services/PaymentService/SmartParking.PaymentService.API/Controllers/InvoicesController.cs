@@ -83,7 +83,7 @@ public class InvoicesController : ControllerBase
     /// Authoritative Customer Invoice PDF Download: Tải file hóa đơn điện tử PDF chính thức
     /// </summary>
     [HttpGet("{invoiceId:guid}/download")]
-    [Authorize(Roles = "DRIVER,CUSTOMER,OPERATOR,ADMIN")]
+    [Authorize(Roles = "DRIVER,driver,CUSTOMER,OPERATOR,ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -101,7 +101,7 @@ public class InvoicesController : ControllerBase
     /// Driver Invoice History: Tra cứu lịch sử hóa đơn của tài xế hiện tại kèm lọc và phân trang
     /// </summary>
     [HttpGet("my-history")]
-    [Authorize(Roles = "DRIVER,CUSTOMER")]
+    [Authorize(Roles = "DRIVER,driver,CUSTOMER")]
     [ProducesResponseType(typeof(PagedResult<CustomerInvoiceResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

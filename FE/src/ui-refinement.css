@@ -172,11 +172,11 @@
 .management-site-copy small, .management-site-number small { color: var(--muted); font-size: .75rem; }
 .management-site-number { display: grid; justify-items: end; color: var(--fg); font-weight: 750; font-variant-numeric: tabular-nums; }
 .management-empty { padding: 24px 0; color: var(--muted); }
-.dashboard-theme .management-dashboard .admin-kpi-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dashboard-theme .management-dashboard .admin-kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .dashboard-theme .management-dashboard .admin-kpi { min-height: 150px; padding: var(--ui-gap-4) !important; justify-content: space-between; }
 .dashboard-theme .management-dashboard .admin-kpi > div:nth-child(2) { font-size: clamp(1.25rem, 1.8vw, 1.75rem) !important; overflow-wrap: anywhere; }
 .dashboard-theme .management-dashboard .admin-kpi > div:last-child,
-.dashboard-theme .management-dashboard :is(.admin-overview-charts, .admin-overview-details) p { font-size: .875rem !important; line-height: 1.5; }
+.dashboard-theme .management-dashboard .admin-overview-details p { font-size: .875rem !important; line-height: 1.5; }
 
 /* Keep form actions visibly separated in every workspace. */
 .settings-form-actions,
@@ -240,9 +240,9 @@
 .owner-recovery-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; }
 .owner-recovery-actions > button { min-height: 44px; }
 .dashboard-theme .management-dashboard .recharts-text { font-size: .75rem; }
-.dashboard-theme .management-dashboard :is(.admin-overview-charts, .admin-overview-details) { gap: var(--ui-gap-4) !important; }
-.dashboard-theme .management-dashboard :is(.admin-overview-charts, .admin-overview-details) > .card { padding: var(--ui-gap-4) !important; }
-.dashboard-theme .management-dashboard :is(.admin-overview-charts, .admin-overview-details) h3 { font-size: 1.0625rem !important; }
+.dashboard-theme .management-dashboard .admin-overview-details { gap: var(--ui-gap-4) !important; }
+.dashboard-theme .management-dashboard .admin-overview-details .card { padding: var(--ui-gap-4) !important; }
+.dashboard-theme .management-dashboard .admin-overview-details h3 { font-size: 1.0625rem !important; }
 
 /* Keep each footer column together and provide a predictable bottom rhythm. */
 .site-footer { margin-top: 0 !important; }
@@ -371,6 +371,56 @@
   border-radius: 999px;
 }
 .dashboard-theme.driver-theme .find-parking-result-count { margin: 6px 8px 8px; width: calc(100% - 16px); padding-inline: 14px; border: 1px solid var(--border); }
+.dashboard-theme.driver-theme .find-parking-panel { overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
+.dashboard-theme.driver-theme .find-parking-search-controls {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg);
+}
+.find-parking-location-form, .find-parking-search-selects { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.dashboard-theme .find-parking-search-controls .find-parking-filter-toggle { justify-self: start; margin: 0; }
+.dashboard-theme .find-parking-search-controls .find-parking-filters { margin: 0; max-height: none; }
+.dashboard-theme .find-parking-search-controls > p { margin: 0; }
+.find-parking-search-scope {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--raised);
+}
+.find-parking-search-scope > :first-child { display: grid; color: var(--primary); }
+.find-parking-search-scope > :last-child { text-align: right; white-space: nowrap; }
+.find-parking-search-scope span span, .find-parking-result-bottom span span {
+  display: block;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.find-parking-search-scope strong, .find-parking-result-bottom strong {
+  display: block;
+  color: var(--fg);
+  font-size: .875rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dashboard-theme.driver-theme .find-parking-results,
+.dashboard-theme.driver-theme .find-parking-results.is-open { max-height: none; overflow: visible; }
+.dashboard-theme.driver-theme .find-parking-result-list { display: grid; gap: 8px; padding: 0 12px 12px; }
+.dashboard-theme.driver-theme .find-parking-result-list[hidden] { display: none; }
+.dashboard-theme.driver-theme .find-parking-result,
+.dashboard-theme.driver-theme .find-parking-result:last-child { border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+.dashboard-theme.driver-theme .find-parking-result:hover,
+.dashboard-theme.driver-theme .find-parking-result.is-selected { border-color: var(--primary); background: var(--raised); }
+.dashboard-theme.driver-theme .find-parking-result:focus-visible { outline: 2px solid var(--focus-ink, var(--focus)); outline-offset: -3px; }
+.find-parking-result-top { align-items: baseline; }
+.find-parking-result-top strong { min-width: 0; font-size: .9375rem; overflow-wrap: anywhere; }
+.find-parking-result-top > span { white-space: nowrap; font-size: .8125rem; }
+.find-parking-address { margin: 6px 0 10px; font-size: .875rem; overflow-wrap: anywhere; }
+.find-parking-result-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .dashboard-theme.driver-theme .find-parking-history { gap: 4px; }
 .dashboard-theme.driver-theme .find-parking-history button { padding-inline: 14px; }
 .dashboard-theme .find-parking-history-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -417,7 +467,6 @@
     min-height: 0;
   }
   .dashboard-theme.driver-theme .find-parking-panel { max-height: min(calc(100% - 24px), 610px); }
-  .dashboard-theme.driver-theme .find-parking-results.is-open { max-height: min(30dvh, 270px); }
   .dashboard-theme.driver-theme .find-parking-map-menu-list { max-height: min(320px, 45dvh); overflow-y: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -604,6 +653,14 @@
 .sp-rounded-select-menu button:focus-visible { outline: 3px solid var(--sp-select-focus, var(--focus)); outline-offset: -3px; }
 .sp-rounded-select-menu button:disabled { opacity: .5; cursor: not-allowed; }
 .sp-rounded-select-check { flex: none; width: 18px; text-align: center; }
+.sp-rounded-select-group + .sp-rounded-select-group { border-top: 1px solid var(--sp-select-border, var(--border)); }
+.sp-rounded-select-group-label {
+  padding: 8px 12px 4px;
+  color: var(--sp-select-muted, var(--muted));
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
 .parking-history-select .sp-rounded-select { max-width: 180px; }
 .parking-history-select .sp-rounded-select-trigger { min-height: 40px; padding-inline: 0 2px; border: 0; background: transparent; }
 .parking-history-select .sp-rounded-select-trigger:hover,
@@ -661,6 +718,7 @@
 @media (max-width: 640px) {
   .dashboard-theme .find-parking:not(.is-search-collapsed) .find-parking-panel {
     top: 70px;
+    height: auto;
     max-height: min(60dvh, calc(100% - 86px));
   }
 }

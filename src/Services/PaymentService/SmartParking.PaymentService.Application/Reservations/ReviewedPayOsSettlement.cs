@@ -15,7 +15,10 @@ public sealed class ReviewedPayOsSettlement(
     IRefundRequestRepository refundRepository,
     IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
-    ILogger<ReviewedPayOsSettlement> logger)
+    ILogger<ReviewedPayOsSettlement> logger,
+    IInvoiceRepository? invoiceRepository = null,
+    IReservationQuoteRepository? quoteRepository = null,
+    IUserIdentityLookupPort? userIdentityPort = null)
 {
     public async Task<ProcessPayOsWebhookResult> RecordAsync(Guid orderId, ReviewedPayOsTransfer transfer, CancellationToken ct)
     {
@@ -109,7 +112,12 @@ public sealed class ReviewedPayOsSettlement(
 
         if (settlesOrder)
         {
+            var userIdentity = order.AccountId.HasValue && userIdentityPort is not null
+                ? await userIdentityPort.GetByAccountIdAsync(order.AccountId.Value, ct)
+                : null;
+
             order.MarkPaid(verifiedAt);
+            await EnsureDepositInvoiceAsync(order, tx, transfer.PaymentLinkId, verifiedAt, userIdentity?.FullName, ct);
             await eventPublisher.PublishAsync(new PaymentSucceededV1
             {
                 EventId = tx.Id, OccurredAt = transferTime, CorrelationId = order.OrderCode,
@@ -117,7 +125,8 @@ public sealed class ReviewedPayOsSettlement(
                 PaymentOrderId = order.Id, PaymentTransactionId = tx.Id, PaymentMethod = order.ReviewedMethod!,
                 GatewayReference = transfer.PaymentLinkId, TenantId = order.TenantId, SiteId = order.SiteId,
                 ReferenceType = order.ReferenceType.ToString(), ReferenceId = order.ReferenceId, PlateNumber = order.PlateNumber,
-                AccountId = order.AccountId, Amount = tx.Amount, ParkingFee = order.FinalAmount, Currency = order.ReviewedCurrency!
+                AccountId = order.AccountId, UserId = userIdentity?.UserId,
+                Amount = tx.Amount, ParkingFee = order.FinalAmount, Currency = order.ReviewedCurrency!
             }, ct);
             logger.LogInformation("Reviewed PaymentSucceededV1 staged. EventId {EventId}, PaymentOrderId {PaymentOrderId}, ReservationId {ReservationId}",
                 tx.Id, order.Id, order.ReferenceId);
@@ -138,5 +147,125 @@ public sealed class ReviewedPayOsSettlement(
         }
         await unitOfWork.SaveChangesAsync(ct);
         return new(true, "Verified transfer recorded.") { RecordedTransactionId = tx.Id, SettledOrder = settlesOrder };
+    }
+
+    private async Task EnsureDepositInvoiceAsync(
+        PaymentOrder order,
+        PaymentTransaction tx,
+        string paymentLinkId,
+        DateTimeOffset verifiedAt,
+        string? fullName,
+        CancellationToken ct)
+    {
+        if (invoiceRepository is null)
+        {
+            return;
+        }
+
+        var existingInvoice = await invoiceRepository.GetByPaymentOrderIdAsync(order.Id, ct);
+        if (existingInvoice is not null)
+        {
+            if (string.IsNullOrWhiteSpace(existingInvoice.PricingSnapshot.DisplayName) &&
+                !string.IsNullOrWhiteSpace(fullName))
+            {
+                existingInvoice.PricingSnapshot.DisplayName = fullName;
+                invoiceRepository.Update(existingInvoice);
+            }
+
+            return;
+        }
+
+        var quote = order.QuoteId.HasValue && quoteRepository is not null
+            ? await quoteRepository.GetByIdAsync(order.QuoteId.Value, ct)
+            : null;
+
+        var tariffId = quote?.TariffId ?? Guid.Empty;
+        var tariffVersion = 0;
+        var policyName = "Đặt cọc giữ chỗ";
+
+        if (!string.IsNullOrWhiteSpace(quote?.ReviewedEvidence))
+        {
+            try
+            {
+                var proof = ReviewedQuoteProof.From(quote);
+                tariffId = proof.Breakdown.AppliedTariffId;
+                tariffVersion = proof.Breakdown.AppliedPolicyVersion;
+                if (!string.IsNullOrWhiteSpace(proof.Breakdown.AppliedTariffName))
+                {
+                    policyName = proof.Breakdown.AppliedTariffName;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // Preserve fallback tariff metadata when a minimal quote is used in isolated tests.
+            }
+        }
+
+        var entryTime = quote?.StartTime ?? verifiedAt;
+        var endTime = quote?.EndTime ?? verifiedAt;
+        var durationMinutes = endTime > entryTime
+            ? Math.Max(0, (int)Math.Round((endTime - entryTime).TotalMinutes))
+            : 0;
+
+        var depositInvoice = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            TenantId = order.TenantId,
+            PaymentOrderId = order.Id,
+            SiteId = order.SiteId,
+            ReferenceType = order.ReferenceType,
+            ReferenceId = order.ReferenceId,
+            SessionId = null,
+            InvoiceNumber = $"INV-R-{order.Id:N}",
+            TotalParkedMinutes = durationMinutes,
+            BaseParkingFee = quote?.BookedAmount ?? order.FinalAmount,
+            OverstayPenaltyFee = 0m,
+            FinalAmount = order.FinalAmount,
+            CreatedAt = verifiedAt,
+            PricingSnapshot = new InvoicePricingSnapshot
+            {
+                OrderCode = order.OrderCode,
+                AccountId = order.AccountId,
+                CustomerType = order.AccountId.HasValue ? "REGISTERED_DRIVER" : "GUEST_DRIVER",
+                DisplayName = fullName,
+                VehicleType = "CAR",
+                PlateNumber = order.PlateNumber,
+                EntryTime = entryTime,
+                PricingCutoffAt = endTime,
+                TotalDurationMinutes = durationMinutes,
+                BillableDurationMinutes = durationMinutes,
+                TariffId = tariffId,
+                TariffVersion = tariffVersion,
+                PolicyName = policyName,
+                Currency = order.ReviewedCurrency ?? "VND",
+                SubtotalParkingFee = quote?.BookedAmount ?? order.FinalAmount,
+                DepositAmount = order.FinalAmount,
+                FinalTotalAmount = order.FinalAmount,
+                Status = "PAID",
+                IsSettled = true,
+                PaidAt = verifiedAt,
+                PaymentMethod = order.ReviewedMethod,
+                TransactionReference = tx.Id.ToString(),
+                GatewayTransactionId = paymentLinkId,
+                LineItems =
+                [
+                    new InvoiceLineItem
+                    {
+                        ItemType = "RESERVATION_DEPOSIT",
+                        Description = "Tiền đặt cọc giữ chỗ đỗ xe",
+                        StartTime = quote?.StartTime,
+                        EndTime = quote?.EndTime,
+                        DurationMinutes = durationMinutes,
+                        CoveredMinutes = 0,
+                        ChargeableMinutes = durationMinutes,
+                        UnitRate = order.FinalAmount,
+                        Unit = "RESERVATION_DEPOSIT",
+                        Amount = order.FinalAmount
+                    }
+                ]
+            }
+        };
+
+        await invoiceRepository.AddAsync(depositInvoice, ct);
     }
 }

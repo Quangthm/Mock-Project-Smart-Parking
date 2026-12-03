@@ -610,6 +610,7 @@ function toBooking(reservation: GateReservation): Booking {
     status: reservation.status,
     paymentStatus: reservation.paymentStatus ?? undefined,
     completedAt: reservation.exitTime ?? undefined,
+    entryTime: reservation.entryTime ?? undefined,
     entryImageUrl: reservation.entryImageUrl,
     exitImageUrl: reservation.exitImageUrl,
     paymentMethod,

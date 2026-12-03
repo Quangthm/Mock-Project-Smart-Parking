@@ -123,6 +123,7 @@ public static class ReservationMessaging
             if (gateCheckoutEnabled)
             {
                 registration.AddConsumer<PaymentSucceededConsumer>();
+                registration.AddConsumer<Infrastructure.Messaging.AppealRefundStatusSyncedConsumer>();
             }
             if (layoutRelayEnabled)
             {
@@ -154,6 +155,10 @@ public static class ReservationMessaging
                         });
                 }
                 bus.Message<PaymentSucceededV1>(message => message.SetEntityName("smartpark.payment.payment-succeeded.v1"));
+                bus.Message<Application.Contracts.Appeals.AppealStatusChangedV1>(message =>
+                    message.SetEntityName(Application.Contracts.Appeals.AppealNotificationEndpoints.AppealStatusChangedExchange));
+                bus.Message<Infrastructure.Messaging.RefundStatusChangedV1>(message =>
+                    message.SetEntityName(Application.Contracts.Appeals.AppealNotificationEndpoints.RefundStatusChangedExchange));
                 bus.Message<FacilityLayoutInvalidatedMessage>(message => message.SetEntityName(FacilityLayoutInvalidationTopology.ExchangeName));
                 if (gateCheckoutEnabled)
                 {
@@ -162,6 +167,12 @@ public static class ReservationMessaging
                         endpoint.UseMessageRetry(retry => retry.Intervals(
                             TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
                         endpoint.ConfigureConsumer<PaymentSucceededConsumer>(context);
+                    });
+                    bus.ReceiveEndpoint(Application.Contracts.Appeals.AppealNotificationEndpoints.OperationsRefundSyncQueue, endpoint =>
+                    {
+                        endpoint.UseMessageRetry(retry => retry.Intervals(
+                            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
+                        endpoint.ConfigureConsumer<Infrastructure.Messaging.AppealRefundStatusSyncedConsumer>(context);
                     });
                 }
                 if (layoutRelayEnabled)

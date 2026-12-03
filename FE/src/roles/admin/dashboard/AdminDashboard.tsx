@@ -124,7 +124,7 @@ export function AdminDashboard() {
     >
       <div className="admin-workspace-main" style={{ padding: "1.75rem", overflowY: "auto" }}>
         <div key={tab} className="animate-in">
-          {tab === "overview" && <Overview />}
+          {tab === "overview" && <Overview onOpenAudit={() => setTab("audit")} />}
           {tab === "applications" && <Applications />}
           {tab === "drivers" && <Users />}
           {tab === "audit" && <AuditLogView />}

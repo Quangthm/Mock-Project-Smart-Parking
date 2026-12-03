@@ -81,6 +81,9 @@ test('booking shows a newly registered car and preserves it when a pending list 
     '../data/paymentOptions': {},
     '../../../lib/driverReservationApi': {},
     './ReservationCheckout': {}, './reservation-checkout.css': {},
+    './bookingEntry': load('roles/driver/booking/bookingEntry.ts', {
+      '../../../lib/parkingApi': {}, '../../../lib/driverSlotMapping': {},
+    }),
     './BookingDateTimePicker': {},
     '../../../components/ui/RoundedSelect': {RoundedSelect:'select'},
     '../../../components/VehicleImageInput': {}, '../../../components/ui/PageHeader': {},
@@ -125,6 +128,7 @@ function checkout(api = {}, storage = new Map()) {
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' },
     '../../../lib/authApi': { getSessionGeneration: () => generation },
     '../../../lib/reservationsApi': { reservationsApi: { reviewQuote: api.review ?? (async () => quote), submitQuote: api.submit } },
+    '../../../lib/reservationConfirmationToast': { announceReservationConfirmation() {} },
     '../../../lib/reservationProgress': { useReservationProgress: id => { subscribed = id; return { snapshot, checkout: financial, connected: true }; } },
     '../../../lib/formatStatus': { formatStatus: value => value },
     '../../../components/icon/UntitledIcon': { UntitledIcon: 'UntitledIcon' },
@@ -378,6 +382,9 @@ test('payment return schedules status checks only for standalone orders', async 
       '../../../context/AppContext': {useApp: () => ({authReady:true, user:{id:'me',role:'driver'}})},
       '../../../lib/authApi': {getSessionGeneration: () => 1}, '../../../lib/formatStatus': {formatStatus: v => v},
       './payment-checkout.css': {},
+      './MonthlyPassCheckoutReturn': {},
+      '../../../lib/monthlyPassConfirmation': {readMonthlyPassReturn: () => null},
+      '../../../lib/reservationConfirmationToast': {announceReservationConfirmation() {}},
       '../../../lib/reservationsApi': {reservationsApi:{requestForOrder:async id => {
         operationsReads++;
         assert.equal(id, order);

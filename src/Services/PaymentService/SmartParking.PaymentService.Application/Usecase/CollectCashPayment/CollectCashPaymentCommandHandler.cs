@@ -22,6 +22,7 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
     private readonly ICurrentActor _currentActor;
     private readonly IPaymentGatewayPort _paymentGateway;
     private readonly ILogger<CollectCashPaymentCommandHandler> _logger;
+    private readonly IUserIdentityLookupPort? _userIdentityPort;
 
     public CollectCashPaymentCommandHandler(
         IPaymentOrderRepository orderRepository,
@@ -31,7 +32,8 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
         IEventPublisher eventPublisher,
         ICurrentActor currentActor,
         IPaymentGatewayPort paymentGateway,
-        ILogger<CollectCashPaymentCommandHandler> logger)
+        ILogger<CollectCashPaymentCommandHandler> logger,
+        IUserIdentityLookupPort? userIdentityPort = null)
     {
         _orderRepository = orderRepository;
         _transactionRepository = transactionRepository;
@@ -41,6 +43,7 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
         _currentActor = currentActor;
         _paymentGateway = paymentGateway;
         _logger = logger;
+        _userIdentityPort = userIdentityPort;
     }
 
     public async Task<CustomerInvoiceResponseDto> Handle(CollectCashPaymentCommand request, CancellationToken cancellationToken)
@@ -105,10 +108,13 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
                                    transaction.PaymentMethod == PaymentMethod.CASH);
                 if (successfulCashTransaction is not null)
                 {
+                    var replayIdentity = order.AccountId.HasValue && _userIdentityPort is not null
+                        ? await _userIdentityPort.GetByAccountIdAsync(order.AccountId.Value, cancellationToken)
+                        : null;
                     await PublishCashPaymentSucceededAsync(
-                        order, invoice, successfulCashTransaction, cancellationToken);
+                        order, invoice, successfulCashTransaction, replayIdentity?.UserId, cancellationToken);
                     await _unitOfWork.SaveChangesAsync(cancellationToken);
-                    return InvoiceDtoMapper.MapToDto(invoice, order);
+                    return InvoiceDtoMapper.MapToDto(invoice, order, replayIdentity?.FullName);
                 }
 
                 throw new PaymentDomainException(
@@ -189,6 +195,15 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
         await _transactionRepository.AddAsync(transaction, cancellationToken);
         _orderRepository.Update(order);
 
+        var userIdentity = order.AccountId.HasValue && _userIdentityPort is not null
+            ? await _userIdentityPort.GetByAccountIdAsync(order.AccountId.Value, cancellationToken)
+            : null;
+
+        if (string.IsNullOrWhiteSpace(invoice.PricingSnapshot.DisplayName) &&
+            !string.IsNullOrWhiteSpace(userIdentity?.FullName))
+        {
+            invoice.PricingSnapshot.DisplayName = userIdentity.FullName;
+        }
         invoice.PricingSnapshot.Status = "PAID";
         invoice.PricingSnapshot.IsSettled = true;
         invoice.PricingSnapshot.PaidAt = now;
@@ -198,7 +213,7 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
         _invoiceRepository.Update(invoice);
 
         // Stage PaymentSucceededV1 before SaveChangesAsync so it commits with the payment.
-        await PublishCashPaymentSucceededAsync(order, invoice, transaction, cancellationToken);
+        await PublishCashPaymentSucceededAsync(order, invoice, transaction, userIdentity?.UserId, cancellationToken);
 
         // Atomic DB Commit: order + transaction + invoice + outboxMessage in one transaction
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -212,6 +227,7 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
         PaymentOrder order,
         Invoice invoice,
         PaymentTransaction transaction,
+        Guid? userId,
         CancellationToken cancellationToken)
     {
         var snapshot = invoice.PricingSnapshot;
@@ -230,6 +246,7 @@ public sealed class CollectCashPaymentCommandHandler : IRequestHandler<CollectCa
             ReferenceId = order.ReferenceId,
             PlateNumber = snapshot.PlateNumber,
             AccountId = order.AccountId,
+            UserId = userId,
             Amount = order.FinalAmount,
             ParkingFee = invoice.BaseParkingFee > 0 ? invoice.BaseParkingFee : order.FinalAmount,
             PenaltyFee = invoice.OverstayPenaltyFee,

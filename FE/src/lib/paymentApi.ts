@@ -58,7 +58,7 @@ const paymentErrorMessages = new Map<string, string>([
 
 export interface DriverInvoice {
   invoiceIdentity: { invoiceId: string; invoiceNumber: string; issuedAt: string }
-  parkingSessionReference: { siteName: string; plateNumber: string }
+  parkingSessionReference: { siteName: string; plateNumber: string; referenceType?: string }
   financialSummary: { finalTotalAmount: number; currency: string; surplusRefund: number }
   financialStatus: { status: string; isSettled: boolean; paymentMethod: string | null }
 }
