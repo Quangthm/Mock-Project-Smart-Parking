@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SmartParking.Contracts.Facility;
@@ -19,6 +20,7 @@ public sealed class PostgresParkingStructureRepository : IParkingStructureReposi
     private readonly IFacilityMaintenancePublisher? maintenancePublisher;
     private readonly IFacilityCapacityRestrictionPublisher? restrictionPublisher;
     private readonly TimeProvider clock;
+    private readonly bool development;
 
     [ActivatorUtilitiesConstructor]
     public PostgresParkingStructureRepository(
@@ -28,7 +30,7 @@ public sealed class PostgresParkingStructureRepository : IParkingStructureReposi
         IFacilityStructurePublisher structurePublisher,
         IFacilityMaintenancePublisher maintenancePublisher,
         IFacilityCapacityRestrictionPublisher restrictionPublisher,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, IHostEnvironment? environment = null)
     {
         this.source = source ?? throw new ArgumentNullException(nameof(source));
         this.context = context ?? throw new ArgumentNullException(nameof(context));
@@ -37,11 +39,13 @@ public sealed class PostgresParkingStructureRepository : IParkingStructureReposi
         this.maintenancePublisher = maintenancePublisher ?? throw new ArgumentNullException(nameof(maintenancePublisher));
         this.restrictionPublisher = restrictionPublisher ?? throw new ArgumentNullException(nameof(restrictionPublisher));
         this.clock = clock ?? TimeProvider.System;
+        development = environment?.IsDevelopment() == true;
     }
 
     // Convenience constructor for isolated raw-DB tests without DI outbox services.
-    public PostgresParkingStructureRepository(NpgsqlDataSource source)
+    public PostgresParkingStructureRepository(NpgsqlDataSource source, IHostEnvironment? environment = null)
     {
+        development = environment?.IsDevelopment() == true;
         this.source = source ?? throw new ArgumentNullException(nameof(source));
         clock = TimeProvider.System;
     }
@@ -106,7 +110,11 @@ public sealed class PostgresParkingStructureRepository : IParkingStructureReposi
                 INSERT INTO parking_sites(id, tenant_id, site_code, name, address, latitude, longitude, lot_type, model_file_name, max_floors)
                 VALUES ($1, $2, $3, $4, $5, $6::numeric, $7::numeric, $8, $9, $10)
                 """, ct, site.Id, site.TenantId, site.Code, site.Name, site.Address, site.Latitude, site.Longitude, site.LotType, site.ModelFileName, site.MaxFloors);
-            await Execute(db, tx, "INSERT INTO structure_change_audit(id,site_id,actor_id,after_state) VALUES ($1,$2,$3,$4::jsonb)", ct, Guid.NewGuid(), site.Id, owner.UserId, AuditState(new ParkingStructure(site)));
+            // Record the environment of this authorized creation. Edits and initial onboarding never set this marker.
+            await Execute(db, tx, """
+                INSERT INTO structure_change_audit(id,site_id,actor_id,after_state)
+                VALUES ($1,$2,$3,$4::jsonb || CASE WHEN $5 THEN '{"developmentAdditionalSite":true}'::jsonb ELSE '{}'::jsonb END)
+                """, ct, Guid.NewGuid(), site.Id, owner.UserId, AuditState(new ParkingStructure(site)), development);
 
             if (structurePublisher is not null)
             {

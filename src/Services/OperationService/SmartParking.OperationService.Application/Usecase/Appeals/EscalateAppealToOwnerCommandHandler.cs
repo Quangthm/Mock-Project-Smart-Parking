@@ -16,7 +16,7 @@ public sealed class EscalateAppealToOwnerCommandHandler(
 {
     public async Task<FinancialAppealDto> Handle(EscalateAppealToOwnerCommand command, CancellationToken ct)
     {
-        var scope = await authorizer.RequireSiteAppealReviewerAsync(command.SiteId, ct);
+        var scope = await authorizer.RequireSiteAppealReviewerAsync(command.SiteId, command.AppealId, ct);
         var appeal = await appeals.GetByIdAsync(command.AppealId, ct);
         if (appeal is null || appeal.SiteId != scope.SiteId || appeal.TenantId != scope.TenantId)
             throw new ReservationGateException(404, "APPEAL_NOT_FOUND", "Financial appeal was not found for this site.");

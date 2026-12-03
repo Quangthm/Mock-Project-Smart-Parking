@@ -77,6 +77,7 @@ public sealed class ApiExceptionMapper
         Add("INVALID_PLATE", "Plate does not match the supported Vietnamese application format.", 400);
         Add("VALIDATION_FAILED", "Validation failed.", 400);
         Add("VEHICLE_NOT_FOUND", "Vehicle was not found.", 404);
+        Add("RESOURCE_NOT_FOUND", "Publication approval was not found.", 404);
         Add("PROFILE_NOT_FOUND", "Profile was not found.", 404);
         Add("VEHICLE_DEPENDENCY_UNAVAILABLE", "Vehicle identity changes are unavailable until active dependencies can be checked.", 503);
         Add("VEHICLE_RECONCILIATION_REQUIRED", "Vehicle binding requires reconciliation.", 409);

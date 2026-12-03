@@ -10,12 +10,6 @@ namespace SmartParking.OperationService.Persistence.Repositories;
 internal sealed class DiscoveryCapacityBatchReader(ReservationDbContext db, OperationsConcurrency? guards = null,
     IServiceScopeFactory? scopeFactory = null) : IDiscoveryCapacityBatchReader
 {
-    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] siteIds, CancellationToken ct)
-    {
-        if (siteIds.Length > DiscoveryCapacityScope.MaxSitesPerBatch) throw DiscoveryFailure.Unavailable();
-        return db.StructureSiteStates.AsNoTracking().Where(s => siteIds.Contains(s.SiteId) && s.Active)
-            .ToDictionaryAsync(s => s.SiteId, s => s.TenantId, ct);
-    }
 
     public async Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct)
     {

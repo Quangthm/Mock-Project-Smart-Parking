@@ -1,5 +1,133 @@
 # Session Review — 2026-12-02
 
+## NS-D01 through NS-D07 · 3 December 2026 · final source handoff for PR #139
+
+**Ready for Technical Lead source acceptance.** Branch `feature/SPARK-272-operations-local-parking-simulation`, HEAD `92f9ce8ffc1ff95d9b998e4d6ceb6c00598edad4`, 48 ahead of its local origin tracking ref. The index matches HEAD. There is no pending Git integration operation. The continuation recovered 38 tracked modifications and two new files. Recording this handoff brings the inventory to 39 tracked modifications and two added files, with zero deletions. The implementation is in the working tree. The two new files must accompany the tracked edits when the lead stages the package.
+
+### Source behavior and authority
+
+| Decision | Implemented behavior |
+| --- | --- |
+| NS-D01 | The six Owner policy paths (catalogue, read draft, save draft, publish, revisions and revision snapshot) use current UserService Owner tenant scope and Facility service-key-authenticated `POST /internal/sites/validate`. Each request names the site and up to 100 authorized tenants. Exactly one active site/tenant match across batches is required. An empty scoped response yields the same 404 for an absent, inactive or out-of-scope site. Contradictory or unavailable Facility evidence fails closed. Draft and revision attribution conflicts reject access. First configuration requires zero Operations structural, pool or policy rows for that site. |
+| NS-D02 | Site appeal listings are scoped to current authorized tenants with attributed appeals, with active-site validation for an empty listing. Start, escalate and decide bind the specific appeal. Historical fine reads bind the session and validate every fine against it. A contradictory row returns a conflict. New Owner-issued fines still require current active-site authority. The Operator branch uses current site assignment and retains the existing appeal-review permission. Financial transitions, locks, Payment calls and recovery rules keep their existing implementations. |
+| NS-D03 | Every bounded search batch obtains signed Facility candidate evidence for its exact ordered sites and publication versions before sending site/tenant pairs to Payment. Closed CAR and MOTORCYCLE candidates have authoritative pricing scope even without local site-state rows. Only eligible open CAR cohorts enter the capacity calculation. Closure remains known zero, unsupported motorcycle availability remains unknown absent closure, and missing or stale attribution fails before pricing. Facility freshness, capacity count quality, filters, ranking, v3 cursor and SITE tariff precedence retain their existing roles. |
+| Revised NS-D04 | The authorized Facility create operation verifies current Owner identity, tenant scope and active tenant. In Development the creation audit's `after_state` has `developmentAdditionalSite: true` alongside the server-generated site snapshot. The site insert, actor-attributed audit and applicable outbox work share one transaction. A failing audit insert rolls back the site. Initial onboarding and ordinary edits do not write this marker. Publication is a later explicit action. |
+
+UserService requires current Owner scope, the same user's approved initial application, review identity, review time, lot setup and tenant membership. For an additional site its Development directory adapter sends the requested site, approved tenant, Owner user ID and review time to Facility. Facility requires Development, an active undeleted site and tenant, a site distinct from its tenant's initial site, the tenant's real onboarding receipt, and no initial receipt on the additional site. It matches the audit actor, creation timestamp at or after review, empty pre-edit and operation fields, exact snapshot site and tenant IDs, and the server marker. The recognized lot type comes from the current Facility profile. Ambiguous matches yield no grant. The initial-site path still checks the original application/site identity and Facility receipt.
+
+Facility repeats the additional-site evidence check in the publication transaction with site and tenant locked. It matches the current name, address and coordinates and requires an undeleted, matching-tenant slot and spatial unit supporting each advertised category. The existing write updates publication revision and catalogue generation, and applicable profile changes invalidate publication. The audit has a persistent site foreign key. Source inspection found creation and edit inserts and no application retention job or update/delete writer for the creation row. Missing evidence fails closed. There is no retroactive approval for unmarked sites. UserService maps the reviewed `RESOURCE_NOT_FOUND`/404 pair to fixed public text.
+
+The Add Parking Site form already supports the site name, address, lot type, model and entrance, followed by structure and registered slot configuration. Policy and tariff configuration remain explicit. The MVP seed supplied Operations site-state and initial policy records for its prepared sites, masking the first-policy defect. Public pricing attribution was a separate local dependency. Reservation eligibility consumes real site policies and reservation evidence and can fail downstream when the Owner cannot create the first policy.
+
+### Verification ledger
+
+The following are executions against different source states, including overlapping cases. Earlier source tests do not qualify the installed stack. The eight retained TRX files are local, ignored evidence under `.cache/ns-d01-d07/`.
+
+| Source stage | Evidence |
+| --- | --- |
+| Earlier integrated investigation | Reported passes: 45 Driver/Assistant frontend, 15 Operations, 16 Payment and 66 UserService-project cases. |
+| First correction session | 25 focused search/UserService cases passed in the test-host output, zero failures and skips. No corresponding TRX was recovered. The filter is recorded below. |
+| First Operations qualification | Initial build failed on the appeal-list mapper method group. An explicit projection corrected it. A subsequent 48-case execution produced 47 passes and one historical-finance fixture failure. The corrected eight-case selection includes that case. |
+| Disposable Facility PostgreSQL | `AuthorizedDevelopmentCreationCanPublishOnlyAfterExplicitScopedReviewAndRealStructure` passed. It covers an audit-write rollback, pre-publication absence, active/foreign scope, Development and Production, unmarked or wrong-actor evidence, missing resources, profile mismatch, initial and additional publication, revision/generation change, profile invalidation and inactive/deleted sites. |
+| Disposable Operations PostgreSQL | `PublicCarCountUsesAcceptedProtectionAndKeepsEarlierStaysBookable` passed with real Operations persistence and controlled Facility and Payment replies. It checks current and interval CAR, lower bounds, filtering, partial coverage and stale attribution without local site-state fixtures. Attempt one failed during setup because Npgsql received psql commands (42601). Attempt two failed because the platform-policy fixture omitted mandatory values (23514). Neither reached a search assertion. |
+| Policy and historical finance | Eight passed, including six negative Facility responses, first policy with no local ownership rows, and historical financial access. One overlapping final execution exercised the fine-list handler with owned and contradictory rows. |
+| Owner rejection and publication evidence | Five negative cases passed. A final three-case overlapping execution covered the exact directory call and both pending/rejected application denials. |
+
+First 25-case console selection, relative to the repository root:
+
+```powershell
+dotnet test tests/Services/SmartParking.UserService.Tests --no-restore --filter 'FullyQualifiedName~ClosedSiteUsesFacilityTenant|FullyQualifiedName~MotorcycleReturnsCatalogue|FullyQualifiedName~InvalidOrUnavailableCapacity|FullyQualifiedName~EligibleSitesUseOneCapacityReadPerFacilityBatch|FullyQualifiedName~IntervalClosureUsesOriginalStay|FullyQualifiedName~CapacityEvidenceFlowsThroughActualSearchDi|FullyQualifiedName~PublicationEvidenceTests|DisplayName~RESOURCE_NOT_FOUND|FullyQualifiedName~DeliveryWithdrawsExpired' -v quiet -p:WarningLevel=0
+```
+
+The PostgreSQL executions used a cached PostgreSQL 16 image, an ephemeral database directory and a random loopback port. Both test commands used `dotnet test tests/Services/<project> --no-restore --filter <filter> --results-directory .cache/ns-d01-d07 --logger 'trx;LogFileName=<artifact>'`. The Facility selection was project `SmartParking.FacilityService.Tests`, filter `FullyQualifiedName~AdditionalSitePublicationTests`. The search selection was project `SmartParking.UserService.Tests`, filter `FullyQualifiedName~PublicCarCountUsesAcceptedProtection`. The prior interrupted invocation had no recoverable final console result. The subsequent retained artifacts establish the outcomes below. The cleanup check found zero remaining qualification containers.
+
+| TRX artifact | Total | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| [facility.trx](../../../.cache/ns-d01-d07/facility.trx) | 1 | 1 | 0 | 0 |
+| [historical-fines.trx](../../../.cache/ns-d01-d07/historical-fines.trx) | 1 | 1 | 0 | 0 |
+| [operations.trx](../../../.cache/ns-d01-d07/operations.trx) | 8 | 8 | 0 | 0 |
+| [owner-authorization.trx](../../../.cache/ns-d01-d07/owner-authorization.trx) | 5 | 5 | 0 | 0 |
+| [postgres-search-final.trx](../../../.cache/ns-d01-d07/postgres-search-final.trx) | 1 | 1 | 0 | 0 |
+| [postgres-search-repaired.trx](../../../.cache/ns-d01-d07/postgres-search-repaired.trx) | 1 | 0 | 1 | 0 |
+| [postgres-search.trx](../../../.cache/ns-d01-d07/postgres-search.trx) | 1 | 0 | 1 | 0 |
+| [publication-evidence-final.trx](../../../.cache/ns-d01-d07/publication-evidence-final.trx) | 3 | 3 | 0 | 0 |
+
+### Changed-file inventory
+
+Paths are relative to the repository root. Shared financial authorization required changing its consumers. Discovery removed a reader method and updated its fakes. The additional-site path spans both publication authorities because Facility repeats the approval check at commit time.
+
+**Facility production**
+
+- Modified `src/Services/FacilityService/SmartParking.FacilityService.Application/Common/Interfaces/Persistence/SiteValidation.cs`
+- Modified `src/Services/FacilityService/SmartParking.FacilityService.Application/Common/Interfaces/Persistence/ValidatedSite.cs`
+- Modified `src/Services/FacilityService/SmartParking.FacilityService.Application/DiscoveryCatalogue.cs`
+- Added `src/Services/FacilityService/SmartParking.FacilityService.Persistence/AdditionalSiteApproval.cs`
+- Modified `src/Services/FacilityService/SmartParking.FacilityService.Persistence/DiscoveryCatalogueStore.cs`
+- Modified `src/Services/FacilityService/SmartParking.FacilityService.Persistence/FacilityDirectoryStore.cs`
+- Modified `src/Services/FacilityService/SmartParking.FacilityService.Persistence/PostgresParkingStructureRepository.cs`
+
+**Operations production**
+
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Common/Interfaces/Services/ISiteAppealAuthorizer.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Discovery/IDiscoveryCapacityBatchReader.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Discovery/ParkingSearchHandler.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Usecase/Appeals/DecideFinancialAppealCommandHandler.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Usecase/Appeals/EscalateAppealToOwnerCommandHandler.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Usecase/Appeals/ListSiteAppealsQueryHandler.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Usecase/Appeals/StartAppealReviewCommandHandler.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Application/Usecase/Fines/ListSessionFinesQueryHandler.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Infrastructure/Clients/SiteAppealAuthorizer.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Infrastructure/InfrastructureDependencyInjection.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Infrastructure/Policies/SiteOwnershipValidator.cs`
+- Modified `src/Services/OperationService/SmartParking.OperationService.Persistence/Repositories/DiscoveryCapacityBatchReader.cs`
+
+**UserService production**
+
+- Modified `src/Services/UserService/SmartParking.UserService.API/Common/ApiExceptionMapper.cs`
+- Modified `src/Services/UserService/SmartParking.UserService.API/UserHost.cs`
+- Modified `src/Services/UserService/SmartParking.UserService.Application/Authorization/PublicationEvidence.cs`
+- Modified `src/Services/UserService/SmartParking.UserService.Application/Authorization/PublicationEvidenceHandler.cs`
+- Modified `src/Services/UserService/SmartParking.UserService.Application/Common/Interfaces/Services/IParkingDirectory.cs`
+- Modified `src/Services/UserService/SmartParking.UserService.Infrastructure/Services/ParkingDirectoryClient.cs`
+
+**Controlled tests and fixtures**
+
+- Added `tests/Services/SmartParking.FacilityService.Tests/AdditionalSitePublicationTests.cs`
+- Modified `tests/Services/SmartParking.FacilityService.Tests/GateTestRepositories.cs`
+- Modified `tests/Services/SmartParking.OperationService.Tests/FinancialAppealsAndCutoffTests.cs`
+- Modified `tests/Services/SmartParking.OperationService.Tests/Policies/LotPoliciesSecurityAndIntegrityTests.cs`
+- Modified `tests/Services/SmartParking.OperationService.Tests/ResourceAvailability/ResourceAvailabilityTestHost.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/ApiErrorHandlingTests.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/OwnerApprovalCoordinationTests.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/ParkingSearchHttpTests.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/ParkingSearchProtectionTests.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/PublicationEvidenceTests.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/SearchTestCapacity.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/SearchTestHost.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/SearchTestOwners.cs`
+- Modified `tests/Services/SmartParking.UserService.Tests/WorkflowTestSupport.cs`
+
+**Documentation and session record**
+
+- Modified `ai/tasks/active/TASK-SPARK-272-SESSION-20261202.md`
+- Modified `docs/03-design/api/SPARK-272-parking-search.md`
+
+### Environment and database
+
+The local root `.env` points `SMARTPARK_USER_OPERATIONS_PRIVATE_KEY_PATH` to `C:/Users/qtang/AppData/Local/SmartPark/parking-history-keys/user-service-private.pem` and `SMARTPARK_USER_OPERATIONS_PUBLIC_KEY_PATH` to `.cache/assistant-docker/user-public.pem`. The private file was materialized from the existing Driver signer and matched to the existing public verifier. Its protected ACL grants the developer account access. The final path edit corrected a transient sandbox profile reference and the configured paths resolved in the persistent profile. The Driver key and key ID were preserved. The two Compose overlays mount only the private signer into UserService and only the public verifier into Operations, read-only.
+
+Both `Assistant__Reads__Search__Enabled` and `Assistant__Reads__Operations__Enabled` are true. Both matching `Origin` entries use `https://operation-service:8443`. The six retired root inputs were already absent. Guest mode and Facility outbox settings were preserved. The frontend environment requires zero changes.
+
+The Operations PFX, password and public CA settings remain unset. Prior checks found no usable Operations bundle in the scoped local locations or matching certificate in the Windows personal stores. The workspace certificates for UserService and Assistant are unsuitable substitutes. An externally held approved bundle can still be supplied. Otherwise the lead must authorize issuance of a protected server PFX with private key, matching password, valid lifetime, DNS SAN `operation-service`, server-auth EKU and chain to the matching public CA. The repository documents owner-supplied material and provides validation/mounting, with no operational credential issuance command. Supply `SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PATH`, `SMARTPARK_OPERATION_DOCKER_TLS_CERTIFICATE_PASSWORD` and `SMARTPARK_ASSISTANT_DOCKER_OPERATIONS_CA_PATH` through the local environment. The runner validates the bundle with `scripts/operations-tls.ps1`; only the public CA is mounted into Assistant. See [LOCAL-SETUP](../../../LOCAL-SETUP.md) and the [TLS helper](../../../scripts/operations-tls.ps1).
+
+NS-D01 through NS-D04 require zero schema changes. The Development marker uses the existing audit JSON. The separate installed Assistant transition creates the partial, non-unique `ix_assistant_conversation_history` over owner, chat role, descending last-message-or-creation time and descending ID, and removes `ux_assistant_conversation_current`. Immediately before deployment, recheck the old/new index state, pristine management state (revision zero, disabled, no keys) and empty credential, receipt, connection-test, conversation, message, request and tool-run tables. If pristine, use the guarded setup transaction. If the predicate has changed, stop, back up IoT, quiesce old Assistant instances, verify the current-chat prerequisites and present the reviewed [existing-volume transaction](../../../scripts/database/migrations/20261201_iot_assistant_history.sql) before execution.
+
+### Outstanding acceptance
+
+The Technical Lead retains source acceptance and Git authority. After acceptance and TLS readiness, run the Assistant setup checker, then Docker setup with `-ValidateOnly`, then one build-enabled `scripts/run-app-service.ps1 -Service All -NoLogWindow`. Record the accepted revision and worktree state, resulting image IDs, deployed container image IDs and service readiness. No installed transition, deployment, provider setup or business transaction occurred in this qualification.
+
+Use one newly created additional site under an existing approved Owner. Record the same SiteId for one outdoor floor, zone QA-A, two ordinary CAR bays, a valid entrance, explicit late-tolerance policy, and a read-back SITE CAR tariff of 12,000 VND/hour. Establish absence before explicit publication and catalogue presence afterwards, current and one-hour search evidence, Driver marker and details, Assistant discovery once its provider is ready, and continued discovery of the five seeded sites. The historical Driver map defect remains open for installed acceptance.
+
 ## PR #138 canonical database merge · 3 December 2026
 
 **Handoff.** Working-tree resolution complete under MR138-A through MR138-D. The Technical Lead owns staging, the merge commit and publication. This entry records the integration into SPARK-272. PR #138's completed session retains its original develop results.

@@ -19,8 +19,6 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
     IOperationsAuditPublisher, IOperatorIdentityClient, IOperationsConcurrency, OperationsUnitOfWork, OperationsUnitOfWorkTransaction,
     IDiscoveryOwners, IDiscoveryCapacityBatchReader, IOccupancyOutboxStore
 {
-    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] ids, CancellationToken ct) =>
-        throw new NotSupportedException();
 
     public Guid Site { get; } = Guid.NewGuid();
     public Guid Tenant { get; } = Guid.NewGuid();

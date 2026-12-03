@@ -108,7 +108,11 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<ISiteSlotStatusReader>(provider =>
             provider.GetRequiredService<FacilitySlotStatusReader>());
 
-        services.AddScoped<Application.Policies.Ports.ISiteOwnershipValidator, Policies.SiteOwnershipValidator>();
+        services.AddHttpClient<Application.Policies.Ports.ISiteOwnershipValidator, Policies.SiteOwnershipValidator>(client =>
+        {
+            client.BaseAddress = new(configuration["Services:Facility"] ?? configuration["Services:Parking"] ?? "http://localhost:5045/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
         services.Configure<PassPlanDefaultsOptions>(configuration.GetSection(PassPlanDefaultsOptions.SectionName));
         services.AddHttpClient<PassPlanFacilityScopeAdapter>(client =>

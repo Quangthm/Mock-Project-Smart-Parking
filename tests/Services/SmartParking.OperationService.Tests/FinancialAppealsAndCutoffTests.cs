@@ -970,7 +970,13 @@ public sealed class FinancialAppealsAndCutoffTests
 
     private sealed class FakeSiteAppealAuthorizer(Guid userId, Guid tenantId, Guid siteId, string role) : ISiteAppealAuthorizer
     {
-        public Task<AppealSiteActor> RequireSiteAppealReviewerAsync(Guid requestedSiteId, CancellationToken ct = default) =>
+        public async Task<IReadOnlyList<AppealSiteActor>> ListAppealReviewerScopesAsync(Guid requestedSiteId, CancellationToken ct = default) =>
+            [await RequireSiteAppealReviewerAsync(requestedSiteId, Guid.Empty, ct)];
+
+        public Task<AppealSiteActor> RequireSessionFineReaderAsync(Guid requestedSiteId, Guid sessionId, CancellationToken ct = default) =>
+            RequireSiteOperatorOrOwnerAsync(requestedSiteId, ct);
+
+        public Task<AppealSiteActor> RequireSiteAppealReviewerAsync(Guid requestedSiteId, Guid appealId, CancellationToken ct = default) =>
             Task.FromResult(new AppealSiteActor(userId, tenantId, siteId, role));
 
         public Task<AppealSiteActor> RequireSiteOperatorOrOwnerAsync(Guid requestedSiteId, CancellationToken ct = default) =>

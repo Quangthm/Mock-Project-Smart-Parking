@@ -20,8 +20,6 @@ namespace SmartParking.OperationService.Tests.PrivateDiscovery;
 
 internal sealed class ResourceAvailabilityTestHost : IDiscoveryCapacityBatchReader, IAsyncDisposable
 {
-    public Task<Dictionary<Guid, Guid>> ReadActiveTenantsAsync(Guid[] ids, CancellationToken ct) =>
-        throw new NotSupportedException();
 
     public Task<DiscoveryCapacityResult> ReadCurrentForGuardedScanAsync(DiscoveryCapacityScope scope, string plate, CancellationToken ct) =>
         throw new NotSupportedException("This fixture exercises discovery reads only.");

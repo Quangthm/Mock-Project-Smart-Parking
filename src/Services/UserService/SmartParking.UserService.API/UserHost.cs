@@ -57,7 +57,7 @@ public static class UserHost
             client.BaseAddress = parkingUrl;
             client.Timeout = TimeSpan.FromSeconds(10);
             client.DefaultRequestHeaders.Add("X-Service-Key", serviceKey);
-        });
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddHttpClient("Otp", client => client.Timeout = TimeSpan.FromSeconds(10));
         var operationsUrl = RequireHttpUrl(
             builder.Configuration["Services:Reservation"] ?? "http://localhost:5055/",

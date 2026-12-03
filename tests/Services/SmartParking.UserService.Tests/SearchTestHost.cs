@@ -52,7 +52,7 @@ internal sealed class SearchTestHost : IAsyncDisposable
             b.Services.AddSingleton<TimeProvider>(f.Clock);
             if (operationsConnection is null)
             {
-                f.CapacitySource = new SearchTestCapacity(f.Clock, capacityMode ?? "default") { TestTenant = f.Owners.ProtectionTenant };
+                f.CapacitySource = new SearchTestCapacity(f.Clock, capacityMode ?? "default");
                 b.Host.ConfigureContainer<IServiceCollection>((_, services) => services.AddSingleton<IDiscoveryCapacityBatchReader>(f.CapacitySource));
             }
             b.Host.ConfigureContainer<IServiceCollection>((_, services) =>

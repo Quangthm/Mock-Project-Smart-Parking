@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using System.Data;
 using Npgsql;
 using NpgsqlTypes;
@@ -6,7 +7,7 @@ using SmartParking.FacilityService.Domain;
 
 namespace SmartParking.FacilityService.Persistence;
 
-public sealed class DiscoveryCatalogueStore(NpgsqlDataSource source) : ICatalogueStore
+public sealed class DiscoveryCatalogueStore(NpgsqlDataSource source, IHostEnvironment? environment = null) : ICatalogueStore
 {
     private const string InsideRadius = """
         6371000.0 * 2 * asin(sqrt(least(1.0,
@@ -85,10 +86,15 @@ public sealed class DiscoveryCatalogueStore(NpgsqlDataSource source) : ICatalogu
         await using var tx = await db.BeginTransactionAsync(ct);
         // Reviewed public fields must still match current profile. Lock site + tenant so a
         // competing edit/deactivation either precedes this check or invalidates the grant.
+        var additional = approval.AdditionalSiteOwnerId.HasValue || approval.OwnerReviewedAt.HasValue;
+        if (additional && (environment?.IsDevelopment() != true || approval.AdditionalSiteOwnerId.GetValueOrDefault() == Guid.Empty ||
+            approval.OwnerReviewedAt.GetValueOrDefault() == default))
+            throw new StructureException("FORBIDDEN", "Additional-site approval is unavailable.");
+
         await using var check = new NpgsqlCommand("""
             SELECT s.id FROM parking_sites s JOIN tenants t ON t.id=s.tenant_id
-            JOIN owner_onboarding_provisions o ON o.site_id=s.id AND o.application_id=$1
-            WHERE s.id=$1 AND s.tenant_id=$2 AND s.status='ACTIVE' AND s.deleted_at IS NULL
+            WHERE ($7 OR EXISTS (SELECT 1 FROM owner_onboarding_provisions o WHERE o.site_id=s.id AND o.application_id=$1))
+            AND s.id=$1 AND s.tenant_id=$2 AND s.status='ACTIVE' AND s.deleted_at IS NULL
               AND t.status='ACTIVE' AND t.deleted_at IS NULL
               AND s.name=$3 AND s.address=$4 AND s.latitude=$5 AND s.longitude=$6
             FOR UPDATE OF s,t
@@ -96,8 +102,30 @@ public sealed class DiscoveryCatalogueStore(NpgsqlDataSource source) : ICatalogu
         check.Parameters.AddWithValue(approval.SiteId); check.Parameters.AddWithValue(approval.TenantId);
         check.Parameters.AddWithValue(fields.Name); check.Parameters.AddWithValue(fields.Address);
         check.Parameters.AddWithValue(fields.Latitude); check.Parameters.AddWithValue(fields.Longitude);
+        check.Parameters.AddWithValue(additional);
         if (await check.ExecuteScalarAsync(ct) == null)
             throw new StructureException("STRUCTURE_CONFLICT", "Review the current site profile before publishing.");
+        if (additional)
+        {
+            var lotType = await AdditionalSiteApproval.ReadLotTypeAsync(db, tx, approval.SiteId, approval.TenantId,
+                approval.AdditionalSiteOwnerId!.Value, approval.OwnerReviewedAt!.Value, ct);
+            if (lotType != fields.LotType)
+                throw new StructureException("FORBIDDEN", "Additional-site approval does not match the current site.");
+            await using var resources = new NpgsqlCommand("""
+                SELECT NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS category(value) WHERE NOT EXISTS (
+                    SELECT 1 FROM parking_slots p JOIN spatial_units u ON u.id=p.spatial_unit_id
+                    WHERE p.site_id=$1 AND p.tenant_id=$2 AND p.deleted_at IS NULL
+                      AND u.site_id=$1 AND u.tenant_id=$2 AND u.deleted_at IS NULL
+                      AND (p.supported_vehicle_type=category.value OR EXISTS (
+                        SELECT 1 FROM slot_compatibilities c WHERE c.slot_id=p.id AND c.tenant_id=$2
+                          AND c.site_id=$1 AND c.vehicle_type=category.value))))
+                """, db, tx);
+            resources.Parameters.AddWithValue(approval.SiteId);
+            resources.Parameters.AddWithValue(approval.TenantId);
+            resources.Parameters.AddWithValue(fields.SupportedVehicleTypes);
+            if (await resources.ExecuteScalarAsync(ct) is not true)
+                throw new StructureException("STRUCTURE_CONFLICT", "Register parking resources for each published category.");
+        }
         await using var write = new NpgsqlCommand("""
             INSERT INTO facility_discovery_publications(site_id,tenant_id,lot_type,categories,window_start,window_end,window_state)
             VALUES($1,$2,$3,$4,$5,$6,$7)

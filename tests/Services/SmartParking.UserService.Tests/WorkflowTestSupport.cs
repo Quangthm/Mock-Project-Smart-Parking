@@ -70,6 +70,14 @@ internal static class ServiceSchema
 }
 internal sealed class TestParkingDirectory : IParkingDirectory
 {
+    public DirectorySite? AdditionalSite { get; set; }
+    public List<(Guid Site, Guid Tenant, Guid Owner, DateTimeOffset ReviewedAt)> AdditionalSiteReads { get; } = [];
+    public Task<DirectorySite?> ReadAdditionalSiteAsync(Guid siteId, Guid tenantId, Guid ownerId, DateTimeOffset reviewedAt, CancellationToken ct)
+    {
+        AdditionalSiteReads.Add((siteId, tenantId, ownerId, reviewedAt));
+        return Task.FromResult(AdditionalSite);
+    }
+
     public Func<Guid, string, string, string, CancellationToken, Task>? OnProvision { get; set; }
     public bool Unavailable { get; set; }
     public bool LoseProvisionResponse { get; set; }

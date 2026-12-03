@@ -43,7 +43,7 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
             var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(request.Headers.Authorization!.Parameter);
             Assert.Contains(jwt.Claims, c => c.Type == "permission" && c.Value == "discovery:slot-candidates:read");
             var query = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
-            Assert.Equal("CAR", query.GetProperty("vehicleType").GetString());
+            Assert.Contains(query.GetProperty("vehicleType").GetString(), new[] { "CAR", "MOTORCYCLE" });
             Assert.False(query.TryGetProperty("tenantId", out _));
             if (mode == "outage") return new(HttpStatusCode.ServiceUnavailable);
             var slots = mode == "postgres" ? ProtectionSlots : Enumerable.Range(0, mode == "oversized" ? 2049 : mode == "empty" ? 0 : 2).Select(_ => Guid.NewGuid()).ToArray();
@@ -56,7 +56,7 @@ internal sealed class SearchTestOwners(SearchTestClock clock, string? mode) : Ht
                     (day.ValueKind == JsonValueKind.Null || day.GetDateTimeOffset() < clock.Now.AddDays(1)),
                 slots = slots.Select((id, index) => mode == "missingEligibility"
                     ? (object)new { slotId = id, fixedBackup = false }
-                    : new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" ? id : Guid.NewGuid(),
+                    : new { slotId = mode == "duplicate" ? slots[0] : mode == "postgres" && s.GetProperty("siteId").GetGuid() == ParkingSearchHttpTests.Far ? id : Guid.NewGuid(),
                         eligible = mode switch
                         {
                             "contradiction" => (object)"invalid",

@@ -86,16 +86,16 @@ public sealed class ParkingSearchProtectionTests(ITestOutputHelper output)
             TargetSlotId = slot, VehicleType = "CAR", Status = "CONFIRMED", CreatedAt = now,
             ExpectedStartTime = now.AddHours(5), ExpectedEndTime = now.AddHours(7),
             AcceptedOperationalPolicySnapshot = """{"Values":{"RESERVATION_PROTECTION_WINDOW":240}}""" };
-        await db.Database.OpenConnectionAsync();
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(System.IO.Path.Combine(root.FullName, "SmartParking.slnx"))) root = root.Parent;
-        await using var seed = db.Database.GetDbConnection().CreateCommand();
-        seed.CommandText = await File.ReadAllTextAsync(System.IO.Path.Combine(root!.FullName, "scripts/database/seeds/03b-reservation-policy-defaults.sql"));
-        await seed.ExecuteNonQueryAsync();
-        // Closed and stale candidates need active Operations attribution for pricing.
-        db.StructureSiteStates.AddRange(
-            new StructureSiteStateRow { SiteId = site, TenantId = tenant, Active = true },
-            new StructureSiteStateRow { SiteId = ParkingSearchHttpTests.Near, TenantId = tenant, Active = true });
+        // The deployment seed contains psql commands. This fixture needs only the effective
+        // platform revision used for interval calculations in its isolated Operations database.
+        if (!await db.Set<OperationalPolicyRow>().AnyAsync(p => p.SiteId == null && p.TenantId == null))
+            db.Add(new OperationalPolicyRow { Id = Guid.NewGuid(), Version = 1, IsActive = true,
+                CreatedAt = now, UpdatedAt = now, EffectiveFrom = now, MinReservationDurationMinutes = 15,
+                MaxReservationDurationHours = 24, MaxAdvanceBookingDays = 7, InterBookingBufferMinutes = 0,
+                ReservationProtectionWindowHours = 4, OccupancyValidityTimespanHours = 4,
+                ArrivalLateToleranceMinutes = 15, PaymentHoldDurationMinutes = 5, AllocationLeadTimeMinutes = 60,
+                FacilityFailureRefundLeadMinutes = 15, RapidCancellationCount = 2, RapidCancellationWindowMinutes = 15,
+                RapidCancellationRestrictionMinutes = 180, DailyCancellationLimit = 5, CancellationTimezone = "Asia/Ho_Chi_Minh" });
         db.AddRange(local, booking);
         await db.SaveChangesAsync();
 
@@ -140,6 +140,12 @@ public sealed class ParkingSearchProtectionTests(ITestOutputHelper output)
         {
             await using var gated = await SearchTestHost.Start(capacityMode: mode, operationsConnection: connection);
             gated.Owners.ProtectionTenant = tenant;
+            if (mode == "stale")
+            {
+                await gated.Error(Path, 503);
+                Assert.Equal(0, gated.Owners.PriceCalls);
+                continue;
+            }
             var items = (await gated.Data(Path)).GetProperty("items");
             var far = items.EnumerateArray().Single(i => i.GetProperty("siteId").GetGuid() == site);
             SearchTestHost.AssertAvailability(far, "current", null, null, "unknown", null, expected, null);

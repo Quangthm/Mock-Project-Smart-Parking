@@ -11,8 +11,13 @@ public sealed class ListSiteAppealsQueryHandler(
 {
     public async Task<IReadOnlyList<FinancialAppealDto>> Handle(ListSiteAppealsQuery query, CancellationToken ct)
     {
-        var scope = await authorizer.RequireSiteAppealReviewerAsync(query.SiteId, ct);
-        var items = await appeals.ListBySiteAsync(scope.TenantId, scope.SiteId, query.Status, ct);
-        return items.Select(a => FinancialAppealMapper.ToDto(a)).ToArray();
+        var scopes = await authorizer.ListAppealReviewerScopesAsync(query.SiteId, ct);
+        var items = new List<FinancialAppealDto>();
+        foreach (var scope in scopes)
+        {
+            var records = await appeals.ListBySiteAsync(scope.TenantId, scope.SiteId, query.Status, ct);
+            items.AddRange(records.Select(a => FinancialAppealMapper.ToDto(a)));
+        }
+        return items.OrderByDescending(item => item.CreatedAt).ToArray();
     }
 }

@@ -22,7 +22,7 @@ public sealed class DecideFinancialAppealCommandHandler(
 {
     public async Task<FinancialAppealDto> Handle(DecideFinancialAppealCommand command, CancellationToken ct)
     {
-        var scope = await authorizer.RequireSiteAppealReviewerAsync(command.SiteId, ct);
+        var scope = await authorizer.RequireSiteAppealReviewerAsync(command.SiteId, command.AppealId, ct);
         var req = command.Request;
         var decision = req.Decision.Trim().ToUpperInvariant();
         var now = clock.GetUtcNow();
