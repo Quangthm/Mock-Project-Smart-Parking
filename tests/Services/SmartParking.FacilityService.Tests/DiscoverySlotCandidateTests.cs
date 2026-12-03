@@ -270,13 +270,13 @@ public sealed class DiscoverySlotCandidateTests
     [Theory]
     [InlineData(null)]
     [InlineData("SIMULATED_SCAN")]
-    public async Task ExistingCandidateRouteSeparatesStructuralAndPublicWireFields(string? purpose)
+    public async Task ExistingCandidateRouteUsesStructuralWireFieldsForBothModes(string? purpose)
     {
         var site = Guid.NewGuid();
         var version = Guid.NewGuid();
         var batch = new DiscoveryCandidateBatch(At, At, null, null,
             [new(site, Guid.NewGuid(), version, true,
-                [new(Guid.NewGuid(), "ELIGIBLE", "OCCUPIED", At) { Eligible = true, FixedBackup = false }])]);
+                [new(Guid.NewGuid(), true, false)])]);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<ReadDiscoverySlotCandidatesHandler>());
@@ -292,19 +292,11 @@ public sealed class DiscoverySlotCandidateTests
         var json = JsonSerializer.SerializeToElement(response.Value, JsonSerializerOptions.Web);
         var member = json.GetProperty("data").GetProperty("items")[0];
         var item = member.GetProperty("slots")[0];
-        if (purpose is null)
-        {
-            Assert.True(member.GetProperty("complete").GetBoolean());
-            Assert.Equal("OCCUPIED", item.GetProperty("physicalState").GetString());
-            Assert.False(item.TryGetProperty("eligible", out _));
-        }
-        else
-        {
-            Assert.True(member.GetProperty("registeredMembershipComplete").GetBoolean());
-            Assert.Equal(new[] { "eligible", "fixedBackup", "slotId" }, item.EnumerateObject().Select(x => x.Name).Order());
-            Assert.True(item.GetProperty("eligible").GetBoolean());
-            Assert.False(item.GetProperty("fixedBackup").GetBoolean());
-        }
+        Assert.False(member.TryGetProperty("complete", out _));
+        Assert.True(member.GetProperty("registeredMembershipComplete").GetBoolean());
+        Assert.Equal(new[] { "eligible", "fixedBackup", "slotId" }, item.EnumerateObject().Select(x => x.Name).Order());
+        Assert.True(item.GetProperty("eligible").GetBoolean());
+        Assert.False(item.GetProperty("fixedBackup").GetBoolean());
     }
 
     private sealed class CandidateFixture(DiscoveryCandidateBatch batch) : IDiscoverySlotCandidateReader

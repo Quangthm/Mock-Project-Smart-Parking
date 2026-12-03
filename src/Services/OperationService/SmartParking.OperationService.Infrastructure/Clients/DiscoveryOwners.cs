@@ -70,7 +70,7 @@ public sealed class DiscoveryOwners(IHttpClientFactory clients, DiscoveryOrigins
         using var request = CandidateRequest();
         request.Content = JsonContent.Create(new { sites = sites.Select(s => new { s.SiteId, s.ConfigurationVersion }),
             filter.VehicleType, at, startAt = filter.StartAt?.ToUniversalTime(), endAt = filter.EndAt?.ToUniversalTime() });
-        return await Read<CandidateBatch>("discovery-facility", request, ct);
+        return await Read<CandidateBatch>("discovery-facility", request, ct, ScanJson);
     }
 
     public async Task<PriceBatch> Prices(PricingSiteScope[] sites, SearchFilter filter, DateTimeOffset at, CancellationToken ct)

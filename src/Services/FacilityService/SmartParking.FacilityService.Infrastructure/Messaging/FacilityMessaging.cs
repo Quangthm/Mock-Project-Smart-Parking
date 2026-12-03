@@ -14,7 +14,6 @@ public static class FacilityMessaging
         IConfiguration configuration)
     {
         var layoutOutboxEnabled = configuration.GetValue<bool>("Messaging:LayoutOutboxEnabled");
-        var sagaEnabled = configuration.GetValue<bool>("ReservationAdmission:SagaConsumersEnabled");
         var deliveryConfigured = configuration["Messaging:OutboxDeliveryEnabled"];
         var deliveryExplicitlyEnabled = !string.IsNullOrWhiteSpace(deliveryConfigured) && configuration.GetValue<bool>("Messaging:OutboxDeliveryEnabled");
         var deliveryEnabled = configuration.GetValue("Messaging:OutboxDeliveryEnabled", true);
@@ -32,25 +31,27 @@ public static class FacilityMessaging
 
         var restrictedUser = configuration["ReservationAdmission:BrokerUser"];
         var restrictedPassword = configuration["ReservationAdmission:BrokerPassword"];
-        if (sagaEnabled && (string.IsNullOrWhiteSpace(restrictedUser) || string.IsNullOrWhiteSpace(restrictedPassword)))
+        var reservationBrokerConfigured = !string.IsNullOrWhiteSpace(restrictedUser) &&
+            !string.IsNullOrWhiteSpace(restrictedPassword);
+        if (string.IsNullOrWhiteSpace(restrictedUser) != string.IsNullOrWhiteSpace(restrictedPassword))
             throw new InvalidOperationException("Configure restricted Facility broker credentials.");
 
         var amqp = configuration["RabbitMq:ConnectionString"]
             ?? configuration.GetConnectionString("RabbitMq");
-        var hasUri = !sagaEnabled && !string.IsNullOrWhiteSpace(amqp) && Uri.TryCreate(amqp, UriKind.Absolute, out _);
+        var hasUri = !reservationBrokerConfigured && !string.IsNullOrWhiteSpace(amqp) && Uri.TryCreate(amqp, UriKind.Absolute, out _);
         var hostName = configuration["SMARTPARK_RABBITMQ_HOST"] ?? "127.0.0.1";
         var port = configuration.GetValue<ushort?>("SMARTPARK_RABBITMQ_PORT") ?? 5672;
         var vhost = configuration["SMARTPARK_RABBITMQ_VHOST"] ?? "smartpark";
-        var user = sagaEnabled ? restrictedUser! : (configuration["SMARTPARK_RABBITMQ_USER"] ?? "smartpark");
-        var password = sagaEnabled ? restrictedPassword : configuration["SMARTPARK_RABBITMQ_PASSWORD"];
+        var user = reservationBrokerConfigured ? restrictedUser! : (configuration["SMARTPARK_RABBITMQ_USER"] ?? "smartpark");
+        var password = reservationBrokerConfigured ? restrictedPassword : configuration["SMARTPARK_RABBITMQ_PASSWORD"];
 
-        var hasBrokerConfig = sagaEnabled || hasUri || !string.IsNullOrWhiteSpace(password);
+        var hasBrokerConfig = reservationBrokerConfigured || hasUri || !string.IsNullOrWhiteSpace(password);
         if (!hasBrokerConfig && (layoutOutboxEnabled || deliveryExplicitlyEnabled))
             throw new InvalidOperationException("Configure RabbitMq:ConnectionString or SMARTPARK_RABBITMQ_PASSWORD when broker delivery or layout outbox is enabled.");
 
         services.AddMassTransit(registration =>
         {
-            if (sagaEnabled)
+            if (reservationBrokerConfigured)
                 registration.AddConsumer<ReservationSlotConsumer>();
 
             registration.AddEntityFrameworkOutbox<ParkingDbContext>(outbox =>
@@ -83,7 +84,7 @@ public static class FacilityMessaging
                         });
                     }
 
-                    if (sagaEnabled)
+                    if (reservationBrokerConfigured)
                     {
                         bus.ReceiveEndpoint("facility-reservation-slot-v1", endpoint =>
                         {

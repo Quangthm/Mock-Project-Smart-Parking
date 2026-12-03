@@ -23,7 +23,7 @@ public sealed class PhaseBFacilityHarnessTests(ITestOutputHelper output)
     [StructurePostgresFact, Trait("Category", "Postgres"), Trait("Category", "PhaseB"), Trait("PhaseBScope", "404-406-Temporal")]
     public async Task PhaseB_404_406_TemporalHalfOpenBoundary_EvaluatesAtDbSnapshotWithoutSyntheticExpiryWrite()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
         var version = Guid.NewGuid();
         var windowStart = BaseAt;
         var windowEnd = BaseAt.AddMinutes(10);
@@ -57,14 +57,14 @@ public sealed class PhaseBFacilityHarnessTests(ITestOutputHelper output)
         Assert.Equal((true, "ELIGIBLE"), await ReadBothAsync(windowEnd));
 
         // Reads never synthesize cancelled_at / audit expiry rows or overwrite OCCUPIED state.
-        Assert.Equal("OCCUPIED", await f.SlotStateAsync());
-        Assert.Equal(0L, await f.ScalarLongAsync($"SELECT count(*) FROM structure_maintenance_windows WHERE site_id='{f.SiteId}' AND cancelled_at IS NOT NULL"));
+        Assert.Equal("OCCUPIED", await f.ScalarAsync<string>($"SELECT physical_state FROM parking_slots WHERE id='{f.SlotId}'"));
+        Assert.Equal(0L, await f.ScalarAsync<long>($"SELECT count(*) FROM structure_maintenance_windows WHERE site_id='{f.SiteId}' AND cancelled_at IS NOT NULL"));
     }
 
     [StructurePostgresFact, Trait("Category", "Postgres"), Trait("Category", "PhaseB"), Trait("PhaseBScope", "407A2-512KiB")]
     public async Task PhaseB_407A2_RealQuery_2048Slots_SerializedPayloadWithin512KiB_And2049SentinelFailsClosed()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
         var version = Guid.NewGuid();
         await f.ExecuteAsync($"""
             INSERT INTO facility_discovery_publications(site_id,tenant_id,configuration_version,lot_type,categories)
@@ -100,7 +100,7 @@ public sealed class PhaseBFacilityHarnessTests(ITestOutputHelper output)
     [StructurePostgresFact, Trait("Category", "Postgres"), Trait("Category", "PhaseB"), Trait("PhaseBScope", "408-Motorcycle")]
     public async Task PhaseB_408_IsolatedDisjointAndPooledDemoEquivalent_AndCarReservationRegression()
     {
-        await using var f = await OccupancyProjectionFixture.CreateAsync(PublicationSchema);
+        await using var f = await FacilityDiscoveryFixture.CreateAsync(PublicationSchema);
         var disjointVersion = Guid.NewGuid();
         var pooledSiteId = Guid.NewGuid();
         var pooledUnitId = Guid.NewGuid();

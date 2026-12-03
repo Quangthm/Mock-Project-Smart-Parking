@@ -127,29 +127,8 @@ public static class InfrastructureDependencyInjection
         services.AddScoped<IPaymentPassTermsPort>(provider =>
             provider.GetRequiredService<PaymentPassTermsHttpAdapter>());
 
-        AddOutboxPublisher(services, configuration);
+        services.AddHostedService<OccupancyOutboxWorker>();
 
         return services;
-    }
-
-    private static void AddOutboxPublisher(IServiceCollection services, IConfiguration configuration)
-    {
-        var connectionString = configuration["RabbitMq:ConnectionString"]
-            ?? configuration.GetConnectionString("RabbitMq");
-        var exchange = configuration["RabbitMq:OccupancyExchange"] ?? "smartpark.occupancy";
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            services.AddSingleton<IOutboxEventPublisher, DisabledOutboxEventPublisher>();
-            return;
-        }
-
-        services.Configure<RabbitMqOutboxOptions>(options =>
-        {
-            options.ConnectionString = connectionString;
-            options.Exchange = exchange;
-        });
-        services.AddSingleton<IOutboxEventPublisher, RabbitMqOutboxPublisher>();
-        services.AddHostedService<OccupancyOutboxWorker>();
     }
 }

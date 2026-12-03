@@ -76,7 +76,6 @@ internal sealed partial class FacilitySlice3IsolatedDatabaseEnv : IAsyncDisposab
             {
                 "scripts/database/microservices/02-facility-service-db.sql",
                 "scripts/database/microservices/03a-parking-structure-ops-service-db.sql",
-                "scripts/database/integration/realtime-projection.sql",
                 "scripts/database/integration/facility-transactional-outbox.sql"
             })
             {
@@ -121,7 +120,6 @@ internal sealed partial class FacilitySlice3IsolatedDatabaseEnv : IAsyncDisposab
         services.AddScoped<IParkingStructureRepository, PostgresParkingStructureRepository>();
         services.AddScoped<IMaintenanceWindowStore, PostgresMaintenanceWindowStore>();
         services.AddScoped<IEmergencyRestrictionStore, PostgresEmergencyRestrictionStore>();
-        services.AddScoped<IOccupancyProjectionRepository, OccupancyProjectionRepository>();
         services.AddApplicationServices();
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
