@@ -445,7 +445,7 @@ export function CheckInOut({
     setPreparedCheckout({ siteId: lot.id, referenceId: input.referenceId, isTest: isTestPayOs, imageData: input.imageData, result: prepared })
     if (prepared.order?.status === "PAID") {
       setPaymentMessage("Payment is already recorded. Refreshing parking history…")
-      setHistoryRefresh(current => current + 1)
+      if (!onDataChanged) invalidateOperatorParkingSessions(lot.id, "mutation")
       onDataChanged?.()
       return "PENDING"
     }

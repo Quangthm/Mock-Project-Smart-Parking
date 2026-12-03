@@ -90,6 +90,8 @@ public class CheckoutRealtimeTests
         Assert.Equal("SnapshotRequired", message.EventType);
         Assert.Equal(session.SiteId, message.SiteId);
         Assert.Contains("bookings", message.Payload, StringComparison.Ordinal);
+        Assert.Contains("full-layout", message.Payload, StringComparison.Ordinal);
+        Assert.Contains("capacity-summary", message.Payload, StringComparison.Ordinal);
         Assert.Null(message.PublishedAt);
     }
 
