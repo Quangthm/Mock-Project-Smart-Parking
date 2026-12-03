@@ -616,7 +616,7 @@ export function CheckInOut({
           imageData,
         })
         if (settlement === "PENDING") {
-          if (payment === "CASH") setHistoryRefresh((current) => current + 1)
+          if (payment === "CASH") invalidateOperatorParkingSessions(lot.id, "mutation")
           return
         }
         session = settlement === "FREE"
