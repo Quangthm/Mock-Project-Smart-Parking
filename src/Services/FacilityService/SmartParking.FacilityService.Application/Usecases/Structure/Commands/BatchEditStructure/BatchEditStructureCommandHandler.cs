@@ -21,12 +21,7 @@ public sealed class BatchEditStructureCommandHandler(
         if (request.Items is null || request.Items.Count == 0 || request.Items.Count > 50)
             throw new StructureException("INVALID_STRUCTURE", "A batch must contain 1-50 items.");
 
-        // Security check H-2: If any batch item performs markBackup, check BACKUP_MARK authority
-        var requiredPermission = request.Items.Any(i => string.Equals(i.Action, "markBackup", StringComparison.OrdinalIgnoreCase))
-            ? "BACKUP_MARK"
-            : "PARKING_MANAGE";
-
-        await scopeResolver.ResolveAsync(request.TenantId, ct, requiredPermission);
+        await scopeResolver.ResolveAsync(request.TenantId, ct);
 
         var edit = new StructureEdit("batch", BatchItems: request.Items
             .Select(item => new StructureBatchItem(item.ResourceId, item.Action, item.ExpectedUpdatedAt))

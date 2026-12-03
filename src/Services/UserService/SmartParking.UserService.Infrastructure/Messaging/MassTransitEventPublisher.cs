@@ -2,6 +2,7 @@ using MassTransit;
 using UserService.Application.Profiles.Events;
 using UserService.Application.Common.Interfaces.MessageBroker;
 using UserService.Application.Common.Interfaces.Services;
+using SmartParking.NotificationAuditService.Application.Contracts.Audit;
 
 namespace UserService.Infrastructure.Messaging;
 
@@ -24,6 +25,12 @@ public sealed class MassTransitEventPublisher(IPublishEndpoint publishEndpoint) 
             {
                 context.MessageId = access.EventId;
                 context.CorrelationId = access.OperationId;
+            }
+            else if (message is AuditProjectionEvent audit)
+            {
+                context.MessageId = audit.EventId;
+                if (!string.IsNullOrWhiteSpace(audit.CorrelationId))
+                    context.Headers.Set("correlation-id", audit.CorrelationId);
             }
         }, cancellationToken);
 

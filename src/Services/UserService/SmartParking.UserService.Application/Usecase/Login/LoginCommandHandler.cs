@@ -24,26 +24,28 @@ public sealed class LoginCommandHandler(IUnitOfWork unitOfWork, IPasswordService
         if (user is null || user.DeletedOn != null)
             return new(null, "AUTH_FAILED");
         var now = clock.GetUtcNow();
-        if (user.Status == UserStatus.Locked)
+        if (user.Status == UserStatus.Locked && user.LockedUntil is not null && user.LockedUntil <= now)
         {
-            // Null means an administrative lock; timed locks expire automatically.
-            if (user.LockedUntil is null || user.LockedUntil > now)
-                return new(null, "ACCOUNT_LOCKED");
+            // Timed brute-force locks expire automatically; administrator flags are never cleared here.
             user.Status = UserStatus.Active;
             user.LockedUntil = null;
             user.FailedLoginAttempts = 0;
         }
-        if (user.Status != UserStatus.Active || AccountRolePolicy.CurrentRole(user) is null)
+        var blocked = user.AdminLockedAt is not null || user.AdminDisabledAt is not null
+            || user.Status != UserStatus.Active || user.LockedUntil > now
+            || AccountRolePolicy.CurrentRole(user) is null;
+        if (blocked)
         {
             // Only valid credentials may disclose why account access is blocked.
             if (!passwords.Verify(request.Password, user.PasswordHash)) return new(null, "AUTH_FAILED");
-            if (user.Status == UserStatus.Active && SmartParking.UserService.Domain.Entities.OperatorActivation.NeedsContactVerification(user))
+            if (user.AdminLockedAt is null && user.AdminDisabledAt is null && user.Status == UserStatus.Active
+                && SmartParking.UserService.Domain.Entities.OperatorActivation.NeedsContactVerification(user))
             {
                 SmartParking.UserService.Domain.Entities.OperatorActivation.RequireVerification(user);
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
-            return new(null, SignInErrors.ForStatus(user.Status).Code);
+            return new(null, SignInErrors.ForUser(user, now).Code);
         }
         if (!passwords.Verify(request.Password, user.PasswordHash))
         {

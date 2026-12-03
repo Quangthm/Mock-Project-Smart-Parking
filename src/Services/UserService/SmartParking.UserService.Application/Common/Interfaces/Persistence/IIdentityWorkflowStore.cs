@@ -49,11 +49,15 @@ public interface IIdentityWorkflowStore
     Task<List<UserLoginActivity>> ReadLoginActivityAsync(Guid id, CancellationToken ct);
     Task<User?> LockOptionalUserAsync(Guid id, CancellationToken ct);
     Task<int> RevokeActiveSessionsAsync(Guid id, CancellationToken ct);
+    Task<int> RevokeActiveSessionsForUserAsync(Guid userId, CancellationToken ct);
+    Task<int> RevokeActiveSessionsForAccountAsync(Guid userId, Guid accountId, CancellationToken ct);
+    Task<User?> LockTargetUserAndAccountsAsync(Guid userId, CancellationToken ct);
+    Task<UserAccessAuditEvent?> FindAuditEventByIdempotencyKeyAsync(Guid actorUserId, string idempotencyKey, CancellationToken ct);
     Task<(List<User> Items, int Total)> SearchUsersAsync(UserSearchDto query, CancellationToken ct);
     Task<User?> FindManagedUserAsync(Guid id, CancellationToken ct);
     Task LoadUserRolesAsync(User user, CancellationToken ct);
-    Task<List<Guid>> LockPermissionRowsAsync(Guid id, string permission, CancellationToken ct);
-    Task<Guid[]> ReadOwnerTenantsAsync(Guid actor, string permission, CancellationToken ct);
+    Task<List<Guid>> LockActiveAdminAccountsAsync(Guid id, CancellationToken ct);
+    Task<Guid[]> ReadOwnerTenantsAsync(Guid actor, CancellationToken ct);
     Guid PendingOtpRecipient(string destination);
     Task<int> CancelDriverOtpDeliveriesAsync(Guid userId, CancellationToken ct);
     Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct);

@@ -51,30 +51,23 @@ WHERE a.user_id = u.id
   AND a.deleted_at IS NULL
   AND a.role_code = 'SITE_OPERATOR';
 
--- Delegable operator permissions supported by the current overlay.
-INSERT INTO operator_grants (account_id, created_by, permissions)
+-- Operator–Site assignment + creator audit record (SPARK-237: fixed SITE_OPERATOR
+-- role plus active site assignment; no granular permission array).
+INSERT INTO operator_grants (account_id, created_by)
 SELECT a.id,
        (
            SELECT u2.id
            FROM users u2
            WHERE lower(u2.email) = lower(:'owner_email')
              AND u2.deleted_at IS NULL
-       ),
-       ARRAY[
-           'DEVICE_MANAGE',
-           'DEVICE_STATUS_VIEW',
-           'CASH_COLLECT',
-           'APPEAL_REVIEW',
-           'SLOT_OVERRIDE'
-       ]::text[]
+       )
 FROM accounts a
 JOIN users u ON u.id = a.user_id
 WHERE lower(u.email) = lower(:'operator_email')
   AND a.deleted_at IS NULL
   AND a.role_code = 'SITE_OPERATOR'
 ON CONFLICT (account_id) DO UPDATE
-SET permissions = EXCLUDED.permissions,
-    created_by = EXCLUDED.created_by;
+SET created_by = EXCLUDED.created_by;
 
 -- The Assistant vehicle card needs one approved, owner-bound Driver vehicle.
 -- Keep the demo row image-free so it works when media storage is disabled;

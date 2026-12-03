@@ -36,7 +36,7 @@ public sealed class AuthSessionService(IAccessTokenService tokens, IAuthSessionS
         if (previous.UserId != user.Id || !SessionLifetime.CanRefresh(previous, now))
             throw AuthException.InvalidToken();
         var account = user.Accounts.SingleOrDefault(a => a.Id == previous.AccountId && a.Id != null
-            && a.UserId == user.Id && a.Status == "ACTIVE" && a.DeletedOn == null);
+            && a.UserId == user.Id && a.Status == "ACTIVE" && a.DeletedOn == null && a.AdminDisabledAt == null);
         if (account is null || AccountRolePolicy.CurrentRole(account) is null)
             throw AuthException.InvalidToken();
         var id = Guid.NewGuid();

@@ -15,8 +15,8 @@ public sealed class ConfigureBackupPolicyCommandHandler(
     public async Task Handle(ConfigureBackupPolicyCommand request, CancellationToken ct)
     {
         logger.LogInformation("Configuring backup policy for unit {UnitId} in site {SiteId}", request.UnitId, request.SiteId);
-        // Requires BACKUP_CONFIGURE permission
-        var owner = await scopeResolver.ResolveAsync(request.TenantId, ct, "BACKUP_CONFIGURE");
+        // Owner structure configuration is authorized by owned lot/tenant scope.
+        var owner = await scopeResolver.ResolveAsync(request.TenantId, ct);
         await using var session = await mediator.Send(new BeginStructureEditCommand(owner, request.SiteId), ct);
         session.Structure.ConfigureBackup(
             request.UnitId == Guid.Empty ? null : request.UnitId,

@@ -21,6 +21,7 @@ const roleLabel = (role: string) => ROLE_LABELS[role.toLowerCase()] ?? "Driver"
 const STATUS_TONES: Record<string, BadgeTone> = {
   active: "success",
   locked: "danger",
+  disabled: "danger",
   pendingVerification: "warning",
   pending_verification: "warning",
   pendingApproval: "warning",
@@ -32,6 +33,7 @@ const statusTone = (status: string): BadgeTone => STATUS_TONES[status] ?? "muted
 const STATUS_LABELS: Record<string, string> = {
   active: "Active",
   locked: "Locked",
+  disabled: "Disabled",
   pendingVerification: "Pending Verification",
   pending_verification: "Pending Verification",
   pendingApproval: "Pending Approval",
@@ -125,9 +127,14 @@ export function UsersTable({ model }: { model: UsersViewModel }) {
 
                           {/* Status */}
                           <td role="cell" data-label="Status" className="px-4 py-3.5">
-                            <Badge tone={statusTone(account.status)} className={account.status === "locked" ? "!text-[var(--badge-danger-strong)]" : ""}>
+                            <Badge tone={statusTone(account.status)} className={account.status === "locked" ? "!text-[var(--badge-danger-strong)]" : account.status === "disabled" ? "!bg-[var(--occupied)]/15 !text-[var(--badge-danger-strong)] ring-1 ring-[var(--occupied)]/40" : ""}>
                               {statusLabel(account.status)}
                             </Badge>
+                            {(account.isAdminLocked || account.isAdminDisabled) && (
+                              <div className="mt-1 text-[10px] font-semibold uppercase text-[var(--muted)]">
+                                {account.isAdminDisabled ? "Admin disabled" : "Admin locked"}
+                              </div>
+                            )}
                           </td>
 
                           {/* Action Button */}

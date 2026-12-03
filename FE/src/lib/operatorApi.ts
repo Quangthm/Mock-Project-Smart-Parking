@@ -156,7 +156,6 @@ export interface OperatorSite {
   modelUrl?: string
   modelFileName?: string
   lotType?: LotType
-  assignmentPermissions?: string[]
   operationalLayout?: OperationalLayoutProjection | null
   layout?: OperationalLayoutProjection | null
   slots: OperatorSlot[]
@@ -471,12 +470,12 @@ async function fetchOperatorSites(user: User): Promise<OperatorSite[]> {
 
 export async function refreshOperatorSite(site: OperatorSite): Promise<OperatorSite> {
   const updated = await readAssignedOperatorSite({
-    siteId: site.id, tenantId: site.tenantId, permissions: site.assignmentPermissions ?? [],
+    siteId: site.id, tenantId: site.tenantId,
   })
   return { ...updated, modelUrl: site.modelUrl ?? updated.modelUrl }
 }
 
-async function readAssignedOperatorSite(assignment: { siteId: string; tenantId: string; permissions: string[] }): Promise<OperatorSite> {
+async function readAssignedOperatorSite(assignment: { siteId: string; tenantId: string }): Promise<OperatorSite> {
       const projection = await readOperatorLayout(() => parkingApi.operationalLayout(assignment.siteId))
       if (projection?.siteId && projection.siteId !== assignment.siteId) {
         throw new Error("The parking service returned a layout for a different site.")
@@ -484,7 +483,7 @@ async function readAssignedOperatorSite(assignment: { siteId: string; tenantId: 
       if (projection && projection.siteId === assignment.siteId &&
           typeof projection.siteCode === "string" && typeof projection.siteName === "string" &&
           Array.isArray(projection.floors) && Array.isArray(projection.slots)) {
-        return { ...siteFromOperationalLayout(projection, assignment.tenantId), assignmentPermissions: assignment.permissions }
+        return { ...siteFromOperationalLayout(projection, assignment.tenantId) }
       }
 
       // shortcut: older Facility deployments can return an incomplete projection; use their scoped Operator layout until upgraded.
@@ -493,7 +492,7 @@ async function readAssignedOperatorSite(assignment: { siteId: string; tenantId: 
           !Array.isArray(legacy.units) || !Array.isArray(legacy.slots) || !Array.isArray(legacy.capacityViews)) {
         throw new Error("The parking service returned an incomplete layout for this assigned site.")
       }
-      return { ...siteFromStructure(legacy), assignmentPermissions: assignment.permissions }
+      return { ...siteFromStructure(legacy) }
 }
 
 function toBooking(reservation: GateReservation): Booking {

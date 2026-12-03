@@ -13,7 +13,6 @@ interface SlotManagementProps {
   siteName: string
   slots: OperatorSlot[]
   slotView: (slot: OperatorSlot) => SlotView
-  hasOverridePermission: boolean
 }
 
 interface OperationalSpaceItem {
@@ -23,7 +22,7 @@ interface OperationalSpaceItem {
   physicalState: string
 }
 
-export function SlotManagement({ siteId, siteName, slots, slotView, hasOverridePermission }: SlotManagementProps) {
+export function SlotManagement({ siteId, siteName, slots, slotView }: SlotManagementProps) {
   // Form states for designating a new backup slot
   const [selectedSlotId, setSelectedSlotId] = useState("")
   const [designateReason, setDesignateReason] = useState("")
@@ -67,7 +66,7 @@ export function SlotManagement({ siteId, siteName, slots, slotView, hasOverrideP
   // Handle Mark Slot as Backup
   async function handleDesignateBackup(e: React.FormEvent) {
     e.preventDefault()
-    if (!hasOverridePermission || !eligibleSlots.some(slot => slot.id === selectedSlotId) || !designateReason.trim() || busy) return
+    if (!eligibleSlots.some(slot => slot.id === selectedSlotId) || !designateReason.trim() || busy) return
 
     setBusy(true)
     setFeedback(null)
@@ -97,7 +96,7 @@ export function SlotManagement({ siteId, siteName, slots, slotView, hasOverrideP
 
   // Handle Release Backup Slot
   async function handleReleaseBackup(spaceId: string) {
-    if (!hasOverridePermission || busy) return
+    if (busy) return
     setBusy(true)
     setFeedback(null)
 
@@ -124,19 +123,6 @@ export function SlotManagement({ siteId, siteName, slots, slotView, hasOverrideP
 
   return (
     <div className="space-y-4">
-      {/* Permission Alert if missing */}
-      {!hasOverridePermission && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-700 dark:text-amber-400">
-          <div className="flex items-center gap-2 font-bold">
-            <UntitledIcon name="alert" size={16} />
-            <span>Restricted Operator Permission</span>
-          </div>
-          <p className="mt-1">
-            Your current operator profile does not possess the <code className="font-mono font-bold">SLOT_OVERRIDE</code> permission for this facility. You may inspect backup allocations, but designating or releasing backup spaces requires elevated rights.
-          </p>
-        </div>
-      )}
-
       {/* Feedback Banner */}
       {feedback && (
         <div
@@ -186,7 +172,7 @@ export function SlotManagement({ siteId, siteName, slots, slotView, hasOverrideP
                 id="operator-backup-slot"
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--fg)] outline-none focus:border-[var(--primary)] font-mono font-semibold"
                 value={selectedSlotId}
-                disabled={!hasOverridePermission || busy || eligibleSlots.length === 0}
+                disabled={busy || eligibleSlots.length === 0}
                 onChange={(e) => setSelectedSlotId(e.target.value)}
                 required
               >
@@ -215,7 +201,7 @@ export function SlotManagement({ siteId, siteName, slots, slotView, hasOverrideP
                 maxLength={2000}
                 placeholder="e.g. Reserved for emergency services, VIP overflow buffer, or maintenance offset"
                 value={designateReason}
-                disabled={!hasOverridePermission || busy}
+                disabled={busy}
                 onChange={(e) => setDesignateReason(e.target.value)}
                 required
               />
@@ -225,7 +211,7 @@ export function SlotManagement({ siteId, siteName, slots, slotView, hasOverrideP
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={!hasOverridePermission || !eligibleSlots.some(slot => slot.id === selectedSlotId) || !designateReason.trim() || busy}
+              disabled={!eligibleSlots.some(slot => slot.id === selectedSlotId) || !designateReason.trim() || busy}
               className="btn-primary"
             >
               <UntitledIcon name="shield" size={14} />
@@ -305,7 +291,7 @@ export function SlotManagement({ siteId, siteName, slots, slotView, hasOverrideP
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        disabled={!hasOverridePermission || busy}
+                        disabled={busy}
                         className="text-xs text-red-600 hover:text-red-700 font-semibold px-2 py-1 rounded border border-red-500/30 hover:bg-red-500/10 transition disabled:opacity-50"
                         onClick={() => setReleasingSlot({ id: space.id, code: space.code })}
                       >

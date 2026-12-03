@@ -4,7 +4,23 @@
 -- or the current table set. Do not use this file to initialize a database.
 -- Current runtime source: scripts/database/microservices/*.sql only.
 -- See docs/02-architecture/database/README.md and report 10.
+--
+-- SPARK-237 alignment (29 Nov 2026): the `users`, `accounts`, `roles`,
+-- `operator_grants` and `user_access_audit_events` definitions below were
+-- refreshed to the implemented User & Access model (admin lock/disable pair
+-- columns, `accounts.role_code`, retired permission arrays, access audit
+-- table). This file still is NOT executable truth: the canonical runtime
+-- schema remains scripts/database/microservices/01-user-access-service-db.sql
+-- and existing databases require the reviewed manual migration
+-- scripts/database/migrations/20261129_user_admin_access_and_drop_permissions.sql.
 -- ======================================================================================
+CREATE TABLE roles (
+    code VARCHAR(50) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     phone VARCHAR(20),
@@ -15,33 +31,43 @@ CREATE TABLE users (
     avatar_url TEXT,
     failed_login_attempts INT NOT NULL DEFAULT 0,
     locked_until TIMESTAMPTZ,
-    status VARCHAR(50) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL')),
+    access_version BIGINT NOT NULL DEFAULT 0,
+    email_verified_at TIMESTAMPTZ,
+    phone_verified_at TIMESTAMPTZ,
+    status VARCHAR(50) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL', 'PENDING_VERIFICATION', 'REJECTED')),
+    admin_locked_at TIMESTAMPTZ,
+    admin_locked_reason VARCHAR(500),
+    admin_disabled_at TIMESTAMPTZ,
+    admin_disabled_reason VARCHAR(500),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_users_admin_lock_pair CHECK (
+        (admin_locked_at IS NULL AND admin_locked_reason IS NULL)
+        OR (admin_locked_at IS NOT NULL AND admin_locked_reason IS NOT NULL AND length(btrim(admin_locked_reason)) > 0)
+    ),
+    CONSTRAINT chk_users_admin_disable_pair CHECK (
+        (admin_disabled_at IS NULL AND admin_disabled_reason IS NULL)
+        OR (admin_disabled_at IS NOT NULL AND admin_disabled_reason IS NOT NULL AND length(btrim(admin_disabled_reason)) > 0)
+    )
 );
 CREATE TABLE accounts (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role_code VARCHAR(50) NOT NULL REFERENCES roles(code) ON DELETE RESTRICT,
     tenant_id UUID, 
     site_id UUID, 
-    status VARCHAR(50) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL')),
+    status VARCHAR(50) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING_APPROVAL', 'PENDING_VERIFICATION')),
+    admin_disabled_at TIMESTAMPTZ,
+    admin_disabled_reason VARCHAR(500),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMPTZ
-);
-CREATE TABLE roles (
-    code VARCHAR(50) PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    description TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE account_roles (
-    account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    role_code VARCHAR(50) NOT NULL REFERENCES roles(code) ON DELETE RESTRICT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (account_id, role_code)
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT AK_accounts_id_user_id UNIQUE (id, user_id),
+    CONSTRAINT chk_accounts_admin_disable_pair CHECK (
+        (admin_disabled_at IS NULL AND admin_disabled_reason IS NULL)
+        OR (admin_disabled_at IS NOT NULL AND admin_disabled_reason IS NOT NULL AND length(btrim(admin_disabled_reason)) > 0)
+    )
 );
 CREATE TABLE vehicles (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -95,12 +121,39 @@ CREATE TABLE owner_applications (
 CREATE TABLE operator_grants (
     account_id UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
     created_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    permissions TEXT[] NOT NULL,
-    CHECK (cardinality(permissions) BETWEEN 1 AND 4),
-    CHECK (array_position(permissions, NULL) IS NULL),
-    CHECK (permissions <@ ARRAY['DEVICE_MANAGE','DEVICE_STATUS_VIEW','CASH_COLLECT','APPEAL_REVIEW']::TEXT[])
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE user_access_audit_events (
+    event_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    actor_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    actor_role VARCHAR(50) NOT NULL,
+    target_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    target_account_id UUID,
+    scope VARCHAR(20) NOT NULL CHECK (scope IN ('USER', 'ACCOUNT')),
+    action VARCHAR(30) NOT NULL CHECK (action IN ('LOCK_USER', 'UNLOCK_USER', 'DISABLE_USER', 'RE_ENABLE_USER', 'DISABLE_ACCOUNT', 'RE_ENABLE_ACCOUNT')),
+    prior_state JSONB NOT NULL,
+    resulting_state JSONB NOT NULL,
+    reason VARCHAR(500) NOT NULL CHECK (length(btrim(reason)) > 0),
+    idempotency_key VARCHAR(128),
+    request_fingerprint VARCHAR(128),
+    correlation_id VARCHAR(128),
+    revoked_session_count INT NOT NULL DEFAULT 0 CHECK (revoked_session_count >= 0),
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_user_access_audit_target_account
+        FOREIGN KEY (target_account_id, target_user_id)
+        REFERENCES accounts(id, user_id) ON DELETE RESTRICT,
+    CONSTRAINT chk_user_access_audit_scope_target CHECK (
+        (scope = 'USER' AND target_account_id IS NULL)
+        OR (scope = 'ACCOUNT' AND target_account_id IS NOT NULL)
+    ),
+    CONSTRAINT chk_user_access_audit_scope_action CHECK (
+        (scope = 'USER' AND action IN ('LOCK_USER', 'UNLOCK_USER', 'DISABLE_USER', 'RE_ENABLE_USER'))
+        OR (scope = 'ACCOUNT' AND action IN ('DISABLE_ACCOUNT', 'RE_ENABLE_ACCOUNT'))
+    )
+);
+CREATE INDEX idx_user_access_audit_target_user ON user_access_audit_events (target_user_id, occurred_at);
+CREATE INDEX idx_user_access_audit_target_account ON user_access_audit_events (target_account_id, occurred_at) WHERE target_account_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_user_access_audit_idempotency ON user_access_audit_events (actor_user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE tenants (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

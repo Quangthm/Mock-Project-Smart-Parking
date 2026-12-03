@@ -1,4 +1,3 @@
-using FluentValidation;
 using MediatR;
 using SmartParking.UserService.Domain.Entities;
 using SmartParking.UserService.Domain.Enum;
@@ -6,29 +5,10 @@ using UserService.Application.Common.Interfaces.Persistence;
 using UserService.Application.Common.Interfaces.Services;
 using UserService.Application.Common.Interfaces.MessageBroker;
 using UserService.Application.Common.Models.Exceptions;
-using UserService.Application.Common.Validation;
 using UserService.Application.DTOs;
 
 namespace UserService.Application.Usecase.IdentityAccess;
 
-public sealed record CreateOperatorCommand(Guid Actor, CreateOperatorDto Body) : IRequest<OperatorDto>;
-public sealed class CreateOperatorValidator : AbstractValidator<CreateOperatorCommand>
-{
-    public CreateOperatorValidator()
-    {
-        RuleFor(x => x.Actor).NotEmpty();
-        RuleFor(x => x.Body).NotNull();
-        When(x => x.Body is not null, () =>
-        {
-            RuleFor(x => x.Body.FullName).NotEmpty().MaximumLength(255);
-            RuleFor(x => x.Body.Email).NotEmpty().MaximumLength(255).Must(SignInContact.IsValidEmail);
-            RuleFor(x => x.Body.SiteIds).Must(ids => ids is { Length: > 0 and <= 100 } &&
-                ids.All(id => id != Guid.Empty) && ids.Distinct().Count() == ids.Length);
-            RuleFor(x => x.Body.Permissions).Must(p => p is { Length: > 0 and <= 5 } &&
-                p.All(v => v is not null && CreateOperatorDto.DelegablePermissions.Contains(v)) && p.Distinct().Count() == p.Length);
-        });
-    }
-}
 public sealed class CreateOperatorHandler(IIdentityAccessRepository repository, IUnitOfWork unitOfWork,
     IOperatorInvitationFactory invitationFactory, TimeProvider clock, IParkingDirectory parking, IEventPublisher events, IAccountAuthorizationService authorization)
     : IRequestHandler<CreateOperatorCommand, OperatorDto>
@@ -38,7 +18,6 @@ public sealed class CreateOperatorHandler(IIdentityAccessRepository repository, 
         var ownerId = request.Actor;
         var body = request.Body;
         var siteIds = body.SiteIds.Order().ToArray();
-        var permissions = body.Permissions.Order(StringComparer.Ordinal).ToArray();
         var email = body.Email.Trim().ToLowerInvariant();
         // Remote validation is outside the local transaction. Recheck current identity grants under lock afterwards.
         await authorization.RequireOwnerManagementAsync(ownerId, false, cancellationToken);
@@ -84,8 +63,7 @@ public sealed class CreateOperatorHandler(IIdentityAccessRepository repository, 
                 AccountId = account.Id.Value,
                 Account = account,
                 CreatedBy = ownerId,
-                CreatedAt = now,
-                Permissions = permissions.ToArray()
+                CreatedAt = now
             });
         }
         var invitation = invitationFactory.Create(user.Id.Value, ownerId, email, now);
@@ -96,13 +74,13 @@ public sealed class CreateOperatorHandler(IIdentityAccessRepository repository, 
             challenge.Id, ownerId, sites.Select(site => site.TenantId).Distinct().ToArray(), "pending_verification"), cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new(user.Id.Value, user.FullName, email, "operator", "pending_verification", ownerId, siteIds, permissions, delivery.Id);
+        return new(user.Id.Value, user.FullName, email, "operator", "pending_verification", ownerId, siteIds, delivery.Id);
     }
 
     private async Task<Guid[]> RequireAuthorizedTenantIdsAsync(Guid actor, CancellationToken cancellationToken)
     {
-        var tenantIds = await repository.OwnerTenantsAsync(actor, "OPERATOR_MANAGE", cancellationToken);
-        if (tenantIds.Length == 0) throw new AuthException("FORBIDDEN", "Current Owner permission is required.", 403);
+        var tenantIds = await repository.OwnerTenantsAsync(actor, cancellationToken);
+        if (tenantIds.Length == 0) throw new AuthException("FORBIDDEN", "Current Owner access is required.", 403);
         return tenantIds;
     }
 

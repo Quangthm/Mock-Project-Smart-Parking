@@ -92,7 +92,9 @@ public partial class AppDbContext : IIdentityWorkflowStore
         db.AuthChallenges.SingleAsync(c => c.UserId == userId && c.Purpose == "OWNER_CONTACT" && c.Channel == "email", ct);
     Task<bool> IIdentityWorkflowStore.IsActiveAdminAsync(Guid id, CancellationToken ct) =>
         db.Users.AnyAsync(u => u.Id == id && u.DeletedOn == null && u.Status == UserStatus.Active &&
-            u.Accounts.Any(a => a.DeletedOn == null && a.Status == "ACTIVE" &&
+            u.AdminLockedAt == null && u.AdminDisabledAt == null &&
+            (u.LockedUntil == null || u.LockedUntil <= DateTimeOffset.UtcNow) &&
+            u.Accounts.Any(a => a.DeletedOn == null && a.Status == "ACTIVE" && a.AdminDisabledAt == null &&
                 (a.RoleCode == "PLATFORM_ADMIN" || a.RoleCode == "ADMIN")), ct);
     Task<List<OwnerApplication>> IIdentityWorkflowStore.ListOwnerApplicationsAsync(CancellationToken ct) =>
         db.OwnerApplications.AsNoTracking().Include(a => a.User)
@@ -126,12 +128,32 @@ public partial class AppDbContext : IIdentityWorkflowStore
     }
     Task<List<UserLoginActivity>> IIdentityWorkflowStore.ReadLoginActivityAsync(Guid id, CancellationToken ct) =>
         db.AuthSessions.AsNoTracking().Where(s => s.UserId == id).OrderByDescending(s => s.CreatedAt)
-            .Take(50).Select(s => new UserLoginActivity(s.CreatedAt, s.ExpiresAt, s.IsRevoked)).ToListAsync(ct);
+            .Take(50).Select(s => new UserLoginActivity(s.CreatedAt, s.ExpiresAt, s.IsRevoked, s.AccountId)).ToListAsync(ct);
     Task<User?> IIdentityWorkflowStore.LockOptionalUserAsync(Guid id, CancellationToken ct) =>
         db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
     Task<int> IIdentityWorkflowStore.RevokeActiveSessionsAsync(Guid id, CancellationToken ct) =>
         db.AuthSessions.Where(s => s.UserId == id && !s.IsRevoked)
                 .ExecuteUpdateAsync(s => s.SetProperty(s => s.IsRevoked, true), ct);
+    Task<int> IIdentityWorkflowStore.RevokeActiveSessionsForUserAsync(Guid userId, CancellationToken ct) =>
+        db.AuthSessions.Where(s => s.UserId == userId && !s.IsRevoked)
+                .ExecuteUpdateAsync(s => s.SetProperty(s => s.IsRevoked, true), ct);
+    Task<int> IIdentityWorkflowStore.RevokeActiveSessionsForAccountAsync(Guid userId, Guid accountId, CancellationToken ct) =>
+        db.AuthSessions.Where(s => s.UserId == userId && s.AccountId == accountId && !s.IsRevoked)
+                .ExecuteUpdateAsync(s => s.SetProperty(s => s.IsRevoked, true), ct);
+    async Task<User?> IIdentityWorkflowStore.LockTargetUserAndAccountsAsync(Guid userId, CancellationToken ct)
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Administrator restriction mutations require the use case transaction.");
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'", ct);
+        var user = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id={userId} FOR UPDATE").SingleOrDefaultAsync(ct);
+        if (user is null) return null;
+        await db.Accounts.FromSqlInterpolated($"SELECT * FROM accounts WHERE user_id={userId} ORDER BY id FOR UPDATE").LoadAsync(ct);
+        await db.Entry(user).Collection(u => u.Accounts).LoadAsync(ct);
+        return user;
+    }
+    Task<UserAccessAuditEvent?> IIdentityWorkflowStore.FindAuditEventByIdempotencyKeyAsync(Guid actorUserId, string idempotencyKey, CancellationToken ct) =>
+        db.UserAccessAuditEvents.AsNoTracking()
+            .SingleOrDefaultAsync(e => e.ActorUserId == actorUserId && e.IdempotencyKey == idempotencyKey, ct);
     private IQueryable<User> ManagedUsers => db.Users.Where(u => u.DeletedOn == null).Include(u => u.Accounts);
     async Task<(List<User> Items, int Total)> IIdentityWorkflowStore.SearchUsersAsync(UserSearchDto query, CancellationToken ct)
     {
@@ -144,8 +166,18 @@ public partial class AppDbContext : IIdentityWorkflowStore
         }
         if (query.Status != null)
         {
-            var status = Enum.Parse<UserStatus>(query.Status, true);
-            users = users.Where(u => u.Status == status);
+            var now = DateTimeOffset.UtcNow;
+            users = query.Status switch
+            {
+                "disabled" => users.Where(u => u.AdminDisabledAt != null || u.Status == UserStatus.Inactive),
+                "locked" => users.Where(u => u.AdminLockedAt != null || u.Status == UserStatus.Locked),
+                "active" => users.Where(u => u.Status == UserStatus.Active && u.AdminLockedAt == null
+                    && u.AdminDisabledAt == null && (u.LockedUntil == null || u.LockedUntil <= now)),
+                "pendingVerification" => users.Where(u => u.Status == UserStatus.PendingVerification),
+                "pendingApproval" => users.Where(u => u.Status == UserStatus.PendingApproval),
+                "rejected" => users.Where(u => u.Status == UserStatus.Rejected),
+                _ => users
+            };
         }
         if (query.Role != null)
         {
@@ -161,18 +193,19 @@ public partial class AppDbContext : IIdentityWorkflowStore
     }
     Task<User?> IIdentityWorkflowStore.FindManagedUserAsync(Guid id, CancellationToken ct) => ManagedUsers.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
     Task IIdentityWorkflowStore.LoadUserRolesAsync(User user, CancellationToken ct) => db.Entry(user).Collection(u => u.Accounts).Query().LoadAsync(ct);
-    async Task<List<Guid>> IIdentityWorkflowStore.LockPermissionRowsAsync(Guid id, string permission, CancellationToken ct)
+    async Task<List<Guid>> IIdentityWorkflowStore.LockActiveAdminAccountsAsync(Guid id, CancellationToken ct)
     {
         return await db.Database.SqlQuery<Guid>($"""
             SELECT a.id AS "Value" FROM accounts a JOIN users u ON u.id=a.user_id
             WHERE u.id={id} AND u.status='ACTIVE' AND u.deleted_at IS NULL AND a.status='ACTIVE' AND a.deleted_at IS NULL
-            AND (({permission}='ACCOUNT_ADMIN' AND a.role_code IN ('ADMIN','PLATFORM_ADMIN'))
-              OR ({permission} IN ('OPERATOR_MANAGE','PARKING_MANAGE','BACKUP_CONFIGURE','BACKUP_MARK') AND a.role_code='BUSINESS_OWNER'))
-            AND ((a.permissions IS NULL AND {permission}<>'BACKUP_MARK') OR {permission}=ANY(a.permissions))
+            AND u.admin_locked_at IS NULL AND u.admin_disabled_at IS NULL
+            AND (u.locked_until IS NULL OR u.locked_until <= CURRENT_TIMESTAMP)
+            AND a.admin_disabled_at IS NULL
+            AND a.role_code IN ('ADMIN','PLATFORM_ADMIN')
             ORDER BY a.id FOR SHARE OF u,a
             """).ToListAsync(ct);
     }
-    Task<Guid[]> IIdentityWorkflowStore.ReadOwnerTenantsAsync(Guid actor, string permission, CancellationToken ct) => new Repositories.IdentityAccessRepository(db).OwnerTenantsAsync(actor, permission, ct);
+    Task<Guid[]> IIdentityWorkflowStore.ReadOwnerTenantsAsync(Guid actor, CancellationToken ct) => new Repositories.IdentityAccessRepository(db).OwnerTenantsAsync(actor, ct);
     async Task<IUnitOfWorkTransaction> IIdentityWorkflowStore.BeginTransactionAsync(CancellationToken ct) => new WorkflowTransaction(await Database.BeginTransactionAsync(ct));
     Task IIdentityWorkflowStore.CommitCurrentTransactionAsync(CancellationToken ct) => Database.CurrentTransaction!.CommitAsync(ct);
     void IIdentityWorkflowStore.Stage<T>(T entity) => Set<T>().Add(entity);
