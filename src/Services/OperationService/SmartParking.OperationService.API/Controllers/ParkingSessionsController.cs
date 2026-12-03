@@ -30,6 +30,16 @@ public sealed class ParkingSessionsController(IMediator mediator, IWebHostEnviro
         return Ok(new { success = true, data = session });
     }
 
+    [HttpGet("active/lookup")]
+    public async Task<IActionResult> LookupActiveSession(
+        [FromQuery] Guid siteId,
+        [FromQuery] string plate,
+        CancellationToken ct)
+    {
+        var sessionId = await Mediator.Send(new FindActiveParkingSessionByPlateQuery(siteId, plate), ct);
+        return Ok(new { success = true, data = new { sessionId } });
+    }
+
     [HttpPost("walk-in/check-in")]
     public async Task<IActionResult> CheckInWalkIn(
         [FromQuery] Guid siteId,

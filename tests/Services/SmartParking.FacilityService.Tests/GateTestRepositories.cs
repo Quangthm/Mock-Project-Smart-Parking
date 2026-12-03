@@ -138,5 +138,16 @@ internal sealed class GateTestRepositories : IReservationRepository, IParkingSes
         Reservation?.Id == id && Reservation.TenantId == tenant && Reservation.SiteId == site ? Reservation : null;
 
     public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsAsync(Guid tenant, Guid site, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
+    public Task<IReadOnlyList<ParkingSessionRow>> FindActiveByPlateAsync(
+        Guid tenant, Guid site, string normalizedPlate, CancellationToken ct)
+    {
+        Calls.Add("active-plate-lookup");
+        return Task.FromResult<IReadOnlyList<ParkingSessionRow>>(
+            new[] { Session, OtherSession }.OfType<ParkingSessionRow>()
+                .Where(session => session.TenantId == tenant && session.SiteId == site &&
+                    session.NormalizedPlate == normalizedPlate && session.ExitTime is null &&
+                    (session.SessionStatus == "ACTIVE" || session.SessionStatus == "PENDING_PAYMENT"))
+                .ToArray());
+    }
     public Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenant, Guid site, string plate, CancellationToken ct) => Task.FromResult<WalkInParkingSession?>(null);
 }

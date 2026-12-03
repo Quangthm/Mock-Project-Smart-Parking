@@ -143,6 +143,12 @@ internal sealed class CancellationTestHarness :
         Task.FromResult(Sessions.FirstOrDefault(s => s.TenantId == tenantId && s.SiteId == siteId && s.ReservationId == reservationId && (active ? s.ExitTime == null : s.ExitTime != null)));
     Task<ParkingSessionRow?> IParkingSessionRepository.FindForUpdateAsync(Guid tenantId, Guid siteId, Guid sessionId, CancellationToken cancellationToken) => Task.FromResult<ParkingSessionRow?>(null);
     public Task<IReadOnlyList<ParkingSessionHistoryEntry>> ListSessionsAsync(Guid tenantId, Guid siteId, CancellationToken ct) => Task.FromResult<IReadOnlyList<ParkingSessionHistoryEntry>>([]);
+    public Task<IReadOnlyList<ParkingSessionRow>> FindActiveByPlateAsync(
+        Guid tenantId, Guid siteId, string normalizedPlate, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ParkingSessionRow>>(
+            Sessions.Where(s => s.TenantId == tenantId && s.SiteId == siteId &&
+                s.NormalizedPlate == normalizedPlate && s.ExitTime is null &&
+                (s.SessionStatus == "ACTIVE" || s.SessionStatus == "PENDING_PAYMENT")).ToArray());
     public Task<WalkInParkingSession?> FindActiveWalkInAsync(Guid tenantId, Guid siteId, string plate, CancellationToken ct) => Task.FromResult<WalkInParkingSession?>(null);
     public Task<bool> HasActivePlateAsync(Guid tenantId, Guid siteId, string plate, CancellationToken ct) => Task.FromResult(false);
     public Task AddAsync(ParkingSessionRow entity, CancellationToken cancellationToken = default) { Sessions.Add(entity); return Task.CompletedTask; }

@@ -841,6 +841,12 @@ export const reservationApi = {
     )
   },
 
+  findActiveParkingSessionByPlate(siteId: string, plate: string) {
+    return parkingSessionRequest<{ sessionId: string }>(
+      `/active/lookup?siteId=${encodeURIComponent(siteId)}&plate=${encodeURIComponent(plate)}`,
+    )
+  },
+
   scanParkingSession(siteId: string, referenceId: string, slotId: string) {
     return parkingSessionRequest<ParkingSessionHistoryEntry>(
       `/${encodeURIComponent(referenceId)}/scan?siteId=${encodeURIComponent(siteId)}`,

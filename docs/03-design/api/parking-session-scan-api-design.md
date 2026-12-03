@@ -78,6 +78,47 @@ The actual response includes the parking-session history fields returned by `Par
 
 Repeated scans of an open session return its persisted location. If Operations fails to persist a Facility claim, the existing lease attempts to release the slot.
 
+### Manual scan lookup
+
+Operators without a camera can enter a plate from an available, unassigned slot. The lookup resolves an existing active session; it does not create a walk-in session or move one that already has a location. The client then submits the resolved session ID to the existing scan endpoint, which remains the only writer for slot assignment.
+
+| Item | Contract |
+| --- | --- |
+| Method / URL | `GET /api/parking-sessions/active/lookup?siteId={siteId}&plate={plate}` |
+| Authentication | Existing operator authentication and site identity resolution through `IOperatorIdentityClient` |
+| Resource scope | Exactly one active session in the operator's tenant and requested site |
+| Active session | `ACTIVE` or `PENDING_PAYMENT`, with no exit time |
+| Manual-scan eligibility | The session has neither a recorded location timestamp nor a current slot |
+| Plate matching | Normalized plate comparison |
+| Image | Not accepted or changed by this lookup/scan flow |
+
+#### Request sample
+
+```http
+GET /api/parking-sessions/active/lookup?siteId=693ee998-fb1c-413b-9130-27c983bf9327&plate=29A-12345
+```
+
+#### Response sample
+
+```json
+{
+  "success": true,
+  "data": {
+    "sessionId": "f531d005-1904-43a0-b165-9344442a8b0d"
+  }
+}
+```
+
+| HTTP status | Machine code | Trigger |
+| --- | --- | --- |
+| 400 | Validation error | Missing site ID or invalid plate |
+| 403 | `SITE_ACCESS_DENIED` | Operator cannot access the requested site |
+| 404 | `PARKING_SESSION_NOT_FOUND` | No active session matches the normalized plate in this site |
+| 409 | `AMBIGUOUS_ACTIVE_PARKING_SESSION` | More than one active session matches the plate |
+| 409 | `PARKING_SESSION_ALREADY_LOCATED` | The matching session already has a current slot or location timestamp |
+
+On successful lookup, the client calls `POST /api/parking-sessions/{sessionId}/scan?siteId={siteId}` with the selected `slotId`. If the session or slot changes between lookup and scan, the scan endpoint rechecks the authoritative state and may reject the write; clients must not report success unless the returned `currentSlotId` matches the selected slot.
+
 ## Simulated departure after checkout payment
 
 PaymentService owns financial settlement. Operations binds the prepared checkout order to the parking session. When the payment success event matches that order and session scope, Operations records the settlement and automatically invokes the simulated gate departure. The departure uses the event timestamp as the exit time, completes the session, releases its local allocation, and requests Facility release for the scanned slot after the Operations commit. The simulated gate has no device integration. A booking deposit event does not match the session's bound checkout order.

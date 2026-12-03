@@ -51,6 +51,16 @@ public sealed class ParkingSessionRepository(ReservationDbContext db)
         }).ToArray();
     }
 
+    public async Task<IReadOnlyList<ParkingSessionRow>> FindActiveByPlateAsync(
+        Guid tenantId, Guid siteId, string normalizedPlate, CancellationToken ct) =>
+        await db.ParkingSessions.AsNoTracking()
+            .Where(s => s.TenantId == tenantId && s.SiteId == siteId &&
+                (s.SessionStatus == "ACTIVE" || s.SessionStatus == "PENDING_PAYMENT") &&
+                s.ExitTime == null && s.NormalizedPlate == normalizedPlate)
+            .OrderByDescending(s => s.EntryTime)
+            .ThenByDescending(s => s.CreatedAt)
+            .ToArrayAsync(ct);
+
     public async Task<WalkInParkingSession?> FindActiveWalkInAsync(
         Guid tenantId, Guid siteId, string plate, CancellationToken ct)
     {

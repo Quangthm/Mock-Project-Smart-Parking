@@ -1,3 +1,4 @@
+import { useState } from "react"
 import type { OperatorSite, OperatorSlot } from "../../../lib/operatorApi"
 import { Modal } from "../../../components/ui/Modal"
 import { formatStatus } from "../../../lib/formatStatus"
@@ -34,12 +35,17 @@ const RESERVATION_STATE_TONE: Record<ReservationState, string> = {
   BACKUP: "",
 }
 
-export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: {
+export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose, onManualScan }: {
   lot: OperatorSite
   inspectedSlot: OperatorSlot | null
   isOutdoor: boolean
   onClose: () => void
+  onManualScan: (plate: string, slotId: string) => Promise<void>
 }) {
+  const [manualPlate, setManualPlate] = useState("")
+  const [manualError, setManualError] = useState("")
+  const [manualSuccess, setManualSuccess] = useState(false)
+  const [manualSubmitting, setManualSubmitting] = useState(false)
   const physicalState = inspectedSlot?.physicalState ?? "UNKNOWN"
   const reservationState = inspectedSlot?.reservationState ?? "UNRESERVED"
   const visualState = mapSlotVisualState({ physicalState, reservationState })
@@ -55,6 +61,24 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
         }
       : undefined
   const isBookable = inspectedSlot?.isBookable === true
+  const canManualScan = inspectedSlot?.physicalState === "AVAILABLE" &&
+    !inspectedSlot.demoSession && !inspectedSlot.demoPlate && !inspectedSlot.demoImageUrl
+
+  async function submitManualScan(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!inspectedSlot || manualSubmitting) return
+    setManualError("")
+    setManualSuccess(false)
+    setManualSubmitting(true)
+    try {
+      await onManualScan(manualPlate.trim(), inspectedSlot.id)
+      setManualSuccess(true)
+    } catch (error) {
+      setManualError(error instanceof Error ? error.message : "Could not manually scan this parking slot.")
+    } finally {
+      setManualSubmitting(false)
+    }
+  }
 
   if (!inspectedSlot) return null
 
@@ -103,7 +127,7 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
         </div>
 
         <div className="flex justify-between items-center">
-          <span className="text-[var(--muted)]">AI plate result:</span>
+          <span className="text-[var(--muted)]">Assigned plate:</span>
           <span className="font-mono font-bold text-[var(--primary)]">
             {inspectedSlot.demoPlate ?? "Not scanned"}
           </span>
@@ -118,6 +142,47 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
 
       </div>
 
+      {canManualScan && (
+        <section className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+          <h4 className="text-sm font-bold text-[var(--fg)]">Manual scan (no camera)</h4>
+          <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+            Enter the plate of an active session that has not been assigned to a slot. No image will be uploaded.
+          </p>
+          {!manualSuccess && (
+            <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={submitManualScan}>
+              <label className="sr-only" htmlFor="manual-slot-plate">Vehicle license plate</label>
+              <input
+                id="manual-slot-plate"
+                aria-label="Vehicle license plate"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm text-[var(--fg)]"
+                autoComplete="off"
+                maxLength={50}
+                  onChange={(event) => {
+                    setManualPlate(event.target.value)
+                    setManualError("")
+                  }}
+                placeholder="Enter license plate"
+                required
+                value={manualPlate}
+              />
+              <button
+                className="btn-primary shrink-0 text-sm"
+                disabled={manualSubmitting || !manualPlate.trim()}
+                type="submit"
+              >
+                {manualSubmitting ? "Submitting…" : "Submit"}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+      {manualError && <p className="mt-2 text-xs text-red-600" role="alert">{manualError}</p>}
+      {manualSuccess && (
+        <p className="mt-4 text-xs font-medium text-green-700" role="status">
+          Active parking session assigned to slot {formatSlotLabel(inspectedSlot.number)}.
+        </p>
+      )}
+
       {(inspectedSlot.demoSession || inspectedSlot.demoImageUrl) && (
         <section className="mt-4">
           <div className="mb-2 flex items-center justify-between">
@@ -126,7 +191,7 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
                 Parking Session
               </span>
               <h4 className="text-sm font-bold text-[var(--fg)]">
-                {inspectedSlot.demoSession ? "Session detail after AI assignment" : "Check-in image awaiting scan"}
+                {inspectedSlot.demoSession ? "Session details" : "Check-in image awaiting scan"}
               </h4>
             </div>
             {inspectedSlot.demoSession && (
@@ -173,7 +238,7 @@ export function SlotInspectionModal({ lot, inspectedSlot, isOutdoor, onClose }: 
       )}
 
       <p className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--muted)]">
-        This view is read-only. Physical occupancy and maintenance state must be changed through their authoritative service.
+        Manual scan links an active session to this slot. Physical occupancy and maintenance state remain controlled by their authoritative service.
       </p>
     </Modal>
   )

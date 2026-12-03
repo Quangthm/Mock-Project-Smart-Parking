@@ -20,7 +20,8 @@ import {
   type SlotVisualState,
 } from "../../../lib/operationalLayout"
 import { SlotInspectionModal } from "./SlotInspectionModal"
-import type { OperatorSite } from "../../../lib/operatorApi"
+import { reservationApi, type OperatorSite } from "../../../lib/operatorApi"
+import { invalidateOperatorParkingSessions } from "../../../lib/operatorRealtimeResources"
 import type { LayoutConnectionState, LayoutSyncOutcome } from "../../../lib/operatorLayoutLive"
 import { SlotManagement } from "../parking-slots/SlotManagement"
 import { useLotStatus, floorKeyFor, type LotVisualFilter } from "./useLotStatus"
@@ -191,6 +192,7 @@ export function LotStatus({
       </div>
     )
   }
+  const activeSite = site
 
   const dimStyle: CSSProperties | undefined = isStale
     ? { opacity: STALE_DIM_OPACITY }
@@ -200,6 +202,21 @@ export function LotStatus({
   const maintenanceSlots = allSlots.filter(slot => slotView(slot).physicalState === "MAINTENANCE")
   const inspectedLiveSlot = inspectedSlot ? allSlots.find(slot => slot.id === inspectedSlot.id) : undefined
   const inspectedLiveView = inspectedLiveSlot ? slotView(inspectedLiveSlot) : undefined
+
+  async function handleManualScan(plate: string, slotId: string) {
+    const { sessionId } = await reservationApi.findActiveParkingSessionByPlate(activeSite.id, plate)
+    const session = await reservationApi.scanParkingSession(activeSite.id, sessionId, slotId)
+    if (session.currentSlotId !== slotId) {
+      invalidateOperatorParkingSessions(activeSite.id, "invalidation")
+      await refreshLayout()
+      throw new Error(session.currentSlotId
+        ? `This session is already assigned to slot ${session.slotNumber ?? "another slot"}.`
+        : "The session was not assigned to this slot. Refresh and try again.")
+    }
+
+    invalidateOperatorParkingSessions(activeSite.id, "mutation")
+    await refreshLayout()
+  }
 
   return (
     <div className="space-y-6">
@@ -739,13 +756,16 @@ export function LotStatus({
         </div>
       </details>
 
-      <SlotInspectionModal lot={site}
+      <SlotInspectionModal key={inspectedLiveSlot?.id ?? "none"} lot={site}
         inspectedSlot={inspectedLiveSlot && inspectedLiveView ? {
           ...inspectedLiveSlot,
           physicalState: inspectedLiveView.physicalState,
           reservationState: inspectedLiveView.reservationState ?? inspectedLiveSlot.reservationState,
         } : null}
-        isOutdoor={isOutdoor} onClose={() => setInspectedSlot(null)} />
+        isOutdoor={isOutdoor}
+        onClose={() => setInspectedSlot(null)}
+        onManualScan={handleManualScan}
+      />
     </div>
   )
 }

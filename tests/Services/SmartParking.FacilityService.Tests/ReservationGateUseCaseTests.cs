@@ -120,6 +120,115 @@ public sealed class ReservationGateUseCaseTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActiveSessionLookupFindsWalkInAndReservationSessions(bool hasReservation)
+    {
+        var data = new GateTestRepositories();
+        data.Session = ActiveSession(data, "29A12345");
+        data.Session.ReservationId = hasReservation ? Guid.NewGuid() : null;
+        using var services = CreateServices(data);
+
+        var sessionId = await services.GetRequiredService<IMediator>()
+            .Send(new FindActiveParkingSessionByPlateQuery(data.Site, "29A-12345"));
+
+        Assert.Equal(data.Session.Id, sessionId);
+        Assert.Equal(new[] { "identity", "active-plate-lookup" }, data.Calls);
+    }
+
+    [Fact]
+    public async Task ActiveSessionLookupRejectsSessionsAlreadyAssignedToASlot()
+    {
+        var data = new GateTestRepositories
+        {
+            Session = new ParkingSessionRow
+            {
+                Id = Guid.NewGuid(),
+                TenantId = Guid.NewGuid(),
+                SiteId = Guid.NewGuid(),
+                NormalizedPlate = "29A12345",
+                SessionStatus = "ACTIVE",
+                CurrentSlotId = Guid.NewGuid()
+            }
+        };
+        data.Session.TenantId = data.Tenant;
+        data.Session.SiteId = data.Site;
+        using var services = CreateServices(data);
+
+        var error = await Assert.ThrowsAsync<ReservationGateException>(() =>
+            services.GetRequiredService<IMediator>()
+                .Send(new FindActiveParkingSessionByPlateQuery(data.Site, "29A12345")));
+
+        Assert.Equal(409, error.StatusCode);
+        Assert.Equal("PARKING_SESSION_ALREADY_LOCATED", error.Code);
+    }
+
+    [Fact]
+    public async Task ActiveSessionLookupRejectsMissingAndAmbiguousMatches()
+    {
+        var missing = new GateTestRepositories();
+        using (var services = CreateServices(missing))
+        {
+            var error = await Assert.ThrowsAsync<ReservationGateException>(() =>
+                services.GetRequiredService<IMediator>()
+                    .Send(new FindActiveParkingSessionByPlateQuery(missing.Site, "29A12345")));
+            Assert.Equal(404, error.StatusCode);
+            Assert.Equal("PARKING_SESSION_NOT_FOUND", error.Code);
+        }
+
+        var inactive = new GateTestRepositories();
+        inactive.Session = ActiveSession(inactive, "29A12345");
+        inactive.Session.SessionStatus = "COMPLETED";
+        inactive.Session.ExitTime = DateTimeOffset.UtcNow;
+        using (var services = CreateServices(inactive))
+        {
+            var error = await Assert.ThrowsAsync<ReservationGateException>(() =>
+                services.GetRequiredService<IMediator>()
+                    .Send(new FindActiveParkingSessionByPlateQuery(inactive.Site, "29A12345")));
+            Assert.Equal(404, error.StatusCode);
+        }
+
+        var ambiguous = new GateTestRepositories();
+        ambiguous.Session = ActiveSession(ambiguous, "29A12345");
+        ambiguous.OtherSession = ActiveSession(ambiguous, "29A12345");
+        using (var services = CreateServices(ambiguous))
+        {
+            var error = await Assert.ThrowsAsync<ReservationGateException>(() =>
+                services.GetRequiredService<IMediator>()
+                    .Send(new FindActiveParkingSessionByPlateQuery(ambiguous.Site, "29A12345")));
+            Assert.Equal(409, error.StatusCode);
+            Assert.Equal("AMBIGUOUS_ACTIVE_PARKING_SESSION", error.Code);
+        }
+    }
+
+    [Fact]
+    public async Task ActiveSessionLookupRequiresAValidPlateAndAuthorizedSite()
+    {
+        var data = new GateTestRepositories();
+        using var services = CreateServices(data);
+        var mediator = services.GetRequiredService<IMediator>();
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            mediator.Send(new FindActiveParkingSessionByPlateQuery(data.Site, "!")));
+        Assert.Empty(data.Calls);
+
+        var error = await Assert.ThrowsAsync<ReservationGateException>(() =>
+            mediator.Send(new FindActiveParkingSessionByPlateQuery(Guid.NewGuid(), "29A12345")));
+
+        Assert.Equal(403, error.StatusCode);
+        Assert.Equal(new[] { "identity" }, data.Calls);
+    }
+
+    private static ParkingSessionRow ActiveSession(GateTestRepositories data, string plate) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = data.Tenant,
+        SiteId = data.Site,
+        NormalizedPlate = plate,
+        SessionStatus = "ACTIVE"
+    };
+
+    [Theory]
     [InlineData("CONFIRMED", null, 0)]
     [InlineData("CONFIRMED", "RESERVED", 0)]
     [InlineData("ALLOCATED", "RESERVED", 0)]
