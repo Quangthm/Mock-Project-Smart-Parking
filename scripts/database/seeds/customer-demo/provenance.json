@@ -1,9 +1,0 @@
-{
-  "fixture": "CUSTOMER-DEMO-V1",
-  "reviewWorkbook": "SmartPark_Demo_Plan_Data_Review.xlsx",
-  "reviewWorkbookSha256": "4960d40229e84dd93fd09af8929ffefcaacd17932bf73c2e48c55cfa844dfcb5",
-  "manifestSha256": "eb0cbeda7f117e191753c9ac0325f0fd4f16f8bdda75f25ab63a4f7ca3787d33",
-  "dateInterpretation": "Original Z-tagged dates are Vietnam wall-clock values, not UTC instants.",
-  "synthetic": true,
-  "locationAccuracy": "Destination reference pins; real gate coordinates and layouts are unverified."
-}

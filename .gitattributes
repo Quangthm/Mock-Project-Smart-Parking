@@ -1,7 +1,4 @@
 # Publication manifests hash the exact Markdown bytes.
 /docs/03-design/ai/smartparkdocker/knowledge/**/smartpark-knowledge.md -text
 /docs/03-design/ai/smartparkdocker/knowledge/**/publication.json -text whitespace=trailing-space,space-before-tab,cr-at-eol
-
-# Frozen customer-demo input is verified by SHA256 on every platform.
-/scripts/database/seeds/customer-demo/manifest.json -text whitespace=trailing-space,space-before-tab,cr-at-eol
 docs/04-testing/reports/SPARK273_PR103_AI_Chatbot_QA_HOLD_DONG_BO_EXCEL_2026-11-25.docx filter=lfs diff=lfs merge=lfs -text

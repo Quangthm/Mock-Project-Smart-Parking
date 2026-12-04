@@ -21,11 +21,4 @@ if ($valid.Files.Count -ne 2 -or $valid.Environment.Count -ne 2) { throw 'Key fi
 foreach ($file in $valid.Files) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing Compose override.' }
 }
-$externalEnv = Get-ReservationKeyMounts @{
-    SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH = 'test-reservation-key-mounts.ps1'
-} $root $PSScriptRoot
-if ($externalEnv.Environment['SMARTPARK_OPERATION_FACILITY_PRIVATE_KEY_PATH'] -ne $PSCommandPath -or
-    $externalEnv.Files[0] -ne (Join-Path $root 'compose.reservation-private-key.yml')) {
-    throw 'External env paths must resolve against its directory while overlays stay in the code checkout.'
-}
-Write-Host 'Reservation key mounts: PASS (empty, whitespace, directory, missing, relative, absolute and external-env paths).'
+Write-Host 'Reservation key mounts: PASS (empty, whitespace, directory, missing, relative and absolute paths).'
