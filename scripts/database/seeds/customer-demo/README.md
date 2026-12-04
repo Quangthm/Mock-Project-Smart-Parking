@@ -1,5 +1,7 @@
 # CUSTOMER-DEMO-V1
 
+Dev trên máy khác đọc **[SETUP.md](SETUP.md)** để chọn nhánh máy mới, giữ dữ liệu hoặc reset DB local, rồi thực hiện Preview → Apply → Verify. Hướng dẫn có yêu cầu PowerShell/.NET, xử lý container AI và policy mặc định xung đột; không cần copy `outputs` hoặc cấu hình riêng của máy tác giả.
+
 Bộ seed local theo kế hoạch/Excel ngày 03-12-2026. Chạy từ root repository bằng PowerShell 7.5+ trên .NET 10 và Python 3.10+; dùng dependency đã restore của project, không cần pip/npm/package mới.
 
 ## Phạm vi dữ liệu
