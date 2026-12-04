@@ -6,7 +6,7 @@
 - Agent: Main Agent
 - Branch: codex/software-user-manual-20261204
 - Related task: Publish the requested software manual on a new branch and open a PR. No Jira key supplied.
-- Status: In Progress — PR publication; illustrated manual remains a draft.
+- Status: In Progress — publication completed on 5 December 2026; illustrated manual still awaits original screenshots.
 
 ## 2. Objectives
 
@@ -20,6 +20,8 @@
 - Created codex/software-user-manual-20261204 and copied the existing DOCX into docs/demo-report/02-software-user-manual/. The docs/ prefix could not be used because a branch named docs already exists.
 - Added a walkthrough publication note describing scope, draft status and validation limits.
 - Fast-forwarded to origin/develop at 0f5920ed, which introduced the demo-report manual directory. Placed the Word artifact there and linked it from the existing manual rather than creating a separate documentation area.
+- Committed the manual as ce3bbc3f and pushed the documentation branch.
+- Created and read back Draft PR [#144](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/144), open against develop; verified its four-file scope.
 
 ## 4. Technical Decisions
 
@@ -49,18 +51,18 @@
 - DOCX package: all nine XML/relationship parts parsed successfully.
 - Application build/tests: NOT RUN — documentation-only addition.
 - Word rendering: NOT RUN.
-- Publication verification: pending push and PR creation.
+- Publication verification: remote branch pushed; GitHub API confirmed PR #144 is open, draft, targets develop and contains exactly the four intended files.
 
 ## 8. Git Status
 
 - Starting branch: develop, clean.
 - Starting HEAD: 2b6331cd9b7965bd081f1328eda371247884b31d.
-- Commit: pending documentation commit.
+- Manual commit: ce3bbc3f5122f62644f88c58b28f1049b2a17dfd; this session update records the resulting PR.
 - Scope: only the four files listed above; temporary files are excluded.
 
 ## 9. Handoff / Next Steps
 
-- Push the documentation branch and open a Draft PR targeting develop.
+- Publication complete: Draft PR #144 targets develop; no merge performed.
 - Supply original screenshots, embed approved images and inspect the document in Word before declaring the illustrated manual complete.
 - Add Jira linkage when the project owner supplies the correct key.
 
