@@ -1,16 +1,14 @@
 ﻿param(
     [Parameter(Mandatory)][ValidateSet('User','Facility','Parking','Operation','Reservation','Payment','Notification','Assistant','Frontend','All')][string]$Service,
     [switch]$NoBuild,
-    [switch]$NoLogWindow,
-    [string]$EnvPath
+    [switch]$NoLogWindow
 )
 $ErrorActionPreference = 'Stop'
 if ($Service -eq 'Parking') { $Service = 'Facility' } # Legacy CLI alias.
 if ($Service -eq 'Reservation') { $Service = 'Operation' }
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'jwt-environment.ps1')
-$envFile = if ($EnvPath) { (Resolve-Path -LiteralPath $EnvPath).Path } else { Join-Path $root '.env' }
-$envDirectory = Split-Path $envFile -Parent
+$envFile = Join-Path $root '.env'
 $composePath = Join-Path $root 'compose.app.yml'
 $project = 'smartpark-app'
 
@@ -27,7 +25,7 @@ $assistantEnabled = $settings['SMARTPARK_ASSISTANT_DOCKER_ENABLED'] -ceq 'true'
 $composeArgs = @('compose','--project-name',$project,'--env-file',$envFile,'-f',$composePath)
 $userTlsEnvironment = @{}
 . (Join-Path $PSScriptRoot 'reservation-key-mounts.ps1')
-$reservationKeyMounts = Get-ReservationKeyMounts $settings $root $envDirectory
+$reservationKeyMounts = Get-ReservationKeyMounts $settings $root
 foreach ($override in $reservationKeyMounts.Files) { $composeArgs += @('-f', $override) }
 foreach ($name in $reservationKeyMounts.Environment.Keys) {
     $userTlsEnvironment[$name] = $reservationKeyMounts.Environment[$name]
@@ -45,7 +43,7 @@ if ($userTlsEnabled -cnotin @('', 'false', 'true')) {
 }
 if ($userTlsEnabled -ceq 'true') {
     $userTlsPath = [string]$settings['SMARTPARK_USER_DOCKER_TLS_CERTIFICATE_PATH']
-    if ($userTlsPath -and ![IO.Path]::IsPathRooted($userTlsPath)) { $userTlsPath = Join-Path $envDirectory $userTlsPath }
+    if ($userTlsPath -and ![IO.Path]::IsPathRooted($userTlsPath)) { $userTlsPath = Join-Path $root $userTlsPath }
     $userTlsPassword = [string]$settings['SMARTPARK_USER_DOCKER_TLS_CERTIFICATE_PASSWORD']
     $userTlsAbsolute = [IO.Path]::IsPathRooted($userTlsPath)
     if ([IO.Path]::DirectorySeparatorChar -eq '\') {
@@ -216,7 +214,7 @@ try {
         $signingKeyFile = $env:SMARTPARK_JWT_PRIVATE_KEY_FILE
         if (!$signingKeyFile) { $signingKeyFile = $settings['SMARTPARK_JWT_PRIVATE_KEY_FILE'] }
         if ($signingKeyFile) {
-            $env:SMARTPARK_JWT_PRIVATE_KEY_PEM = Read-JwtPrivateKeyFile $signingKeyFile $envDirectory
+            $env:SMARTPARK_JWT_PRIVATE_KEY_PEM = Read-JwtPrivateKeyFile $signingKeyFile $root
         }
     }
     $upExit = Invoke-Docker -Arguments ($composeArgs + $upArgs)
