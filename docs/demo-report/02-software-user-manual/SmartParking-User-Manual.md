@@ -1,5 +1,7 @@
 # SmartParking user manual
 
+[Vietnamese guided-walkthrough Word draft](smartparking-software-user-manual-v1.0-draft.docx) · [Scope and screenshot completion status](vietnamese-walkthrough-draft.md). This supplemental draft ends at pending VietQR payment and still needs original screenshots.
+
 SmartParking helps Drivers find parking, reserve a space and review payments. Owners configure and operate parking sites, Operators record visits, and Administrators review applications and govern platform policy. Guests can explore the public map before signing in.
 
 Open the address supplied by the demo controller in a browser. The local default is `http://localhost:5173`. Obtain a demo account for your role privately. Each task starts from the role’s dashboard unless it says otherwise. The instructions follow the interface at release `2b6331cd9b7965bd081f1328eda371247884b31d`. Current screenshots and a first-time-user walkthrough still require a teammate. [Capture inventory](screenshots/Capture-Inventory.md) · [Demo accounts and sites](../05-demonstration/SmartParking-Demo-Data-Guide.md)
