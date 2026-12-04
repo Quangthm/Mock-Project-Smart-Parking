@@ -1,0 +1,799 @@
+<mxfile host="Electron" agent="Copilot" pages="6">
+  <diagram id="f8-business" name="Flow 8 - Business Flow">
+    <mxGraphModel dx="1084" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="650" math="0" shadow="0" adaptiveColors="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="f8bt" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;fontSize=20;fontStyle=1;fontColor=#000000" value="Flow 8: Check-in a Driver with a Reservation" vertex="1">
+          <mxGeometry height="35" width="800" x="30" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="f8bs" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Driver arrives" vertex="1">
+          <mxGeometry height="60" width="110" x="60" y="132.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f8b1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Present reservation QR code or license plate" vertex="1">
+          <mxGeometry height="80" width="180" x="220" y="122.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f8b2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Verify driver, vehicle, reservation, and open session" vertex="1">
+          <mxGeometry height="80" width="190" x="450" y="122.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f8bd1" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Valid?" vertex="1">
+          <mxGeometry height="95" width="150" x="700" y="115" as="geometry" />
+        </mxCell>
+        <mxCell id="Ahnk4XqTNQesUvMPtUnU-1" edge="1" parent="1" source="f8bno" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="f8b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8bno" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Stop automatic admission" vertex="1">
+          <mxGeometry height="80" width="200" x="670" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="f8b3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Check actual compatible space" vertex="1">
+          <mxGeometry height="80" width="160" x="910" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="f8bd2" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Eligible to enter?" vertex="1">
+          <mxGeometry height="90" width="145" x="917.5" y="275" as="geometry" />
+        </mxCell>
+        <mxCell id="f8bpay" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Calculate and collect any applicable early-entry" vertex="1">
+          <mxGeometry height="75" width="200" x="680" y="405" as="geometry" />
+        </mxCell>
+        <mxCell id="f8b4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Authorize barrier opening" vertex="1">
+          <mxGeometry height="80" width="190" x="420" y="402.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f8b5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Create parking session and update occupancy" vertex="1">
+          <mxGeometry height="80" width="190" x="180" y="402.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f8be" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Check-in complete" vertex="1">
+          <mxGeometry height="60" width="110" x="50" y="412.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f8be1" edge="1" parent="1" source="f8bs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f8b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8be2" edge="1" parent="1" source="f8b1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f8b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8be3" edge="1" parent="1" source="f8b2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f8bd1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8beno" edge="1" parent="1" source="f8bd1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontColor=#000000;" target="f8bno" value="No">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8beyes" edge="1" parent="1" source="f8bd1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontColor=#000000;" target="f8b3" value="Yes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8be4" edge="1" parent="1" source="f8b3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f8bd2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8beno2" edge="1" parent="1" source="f8bd2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontColor=#000000;" target="f8bno" value="No">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8beyes2" edge="1" parent="1" source="f8bd2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontColor=#000000;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="f8bpay" value="Yes">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="950" y="440" as="sourcePoint" />
+            <mxPoint x="820" y="625" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8be5" edge="1" parent="1" source="f8bpay" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f8b4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8be6" edge="1" parent="1" source="f8b4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f8b5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8be7" edge="1" parent="1" source="f8b5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f8be">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="f8-sequence" name="Flow 8 - Sequence Flow">
+    <mxGraphModel dx="1084" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="700" math="0" shadow="0" adaptiveColors="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="f8st" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;fontSize=20;fontStyle=1;fontColor=#000000" value="Flow 8: Check-in Sequence Flow" vertex="1">
+          <mxGeometry height="35" width="700" x="30" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sp1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Driver" vertex="1">
+          <mxGeometry height="45" width="140" x="60" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sp2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Operator" vertex="1">
+          <mxGeometry height="45" width="140" x="280" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sp3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="SmartPark / Operations" vertex="1">
+          <mxGeometry height="45" width="170" x="500" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sp4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Payment" vertex="1">
+          <mxGeometry height="45" width="140" x="760" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sp5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Gate / Barrier" vertex="1">
+          <mxGeometry height="45" width="140" x="960" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sl1" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="425" x="130" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sl2" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="425" x="350" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sl3" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="425" x="585" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sl4" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="425" x="830" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sl5" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="425" x="1030" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sm1" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="1. Arrive and present QR code / license plate">
+          <mxGeometry relative="1" width="220" x="-0.9091" y="5" as="geometry">
+            <mxPoint x="1" as="offset" />
+            <Array as="points">
+              <mxPoint x="240" y="165" />
+            </Array>
+            <mxPoint x="130" y="165" as="sourcePoint" />
+            <mxPoint x="350" y="165" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sm2" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="2. Scan code / enter vehicle identity">
+          <mxGeometry relative="1" width="235" x="-0.7447" y="15" as="geometry">
+            <mxPoint x="1" as="offset" />
+            <mxPoint x="350" y="215" as="sourcePoint" />
+            <mxPoint x="585" y="215" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sm3" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="3. Validate reservation, vehicle, time, open session, and capacity">
+          <mxGeometry relative="1" width="245" x="-0.8776" y="5" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="585" y="265" as="sourcePoint" />
+            <mxPoint x="830" y="265" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sm4" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="4. Return payment status / amount due">
+          <mxGeometry relative="1" width="245" x="0.8776" y="-5" as="geometry">
+            <mxPoint x="1" as="offset" />
+            <mxPoint x="830" y="315" as="sourcePoint" />
+            <mxPoint x="585" y="315" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sm5" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="5. If required, collect applicable charge">
+          <mxGeometry relative="1" width="245" x="-0.8776" y="5" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="585" y="365" as="sourcePoint" />
+            <mxPoint x="830" y="365" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sm6" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="6. Authorize entry after all checks pass">
+          <mxGeometry relative="1" width="445" as="geometry">
+            <mxPoint x="585" y="415" as="sourcePoint" />
+            <mxPoint x="1030" y="415" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sm7" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="7. Open barrier">
+          <mxGeometry relative="1" width="445" as="geometry">
+            <mxPoint x="1030" y="465" as="sourcePoint" />
+            <mxPoint x="585" y="465" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sm8" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="8. Record actual entry and create session once">
+          <mxGeometry relative="1" width="235" x="0.9149" y="-5" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="585" y="515" as="sourcePoint" />
+            <mxPoint x="350" y="515" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sn" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Invalid reservation, identity mismatch, or unknown physical state: stop automated admission and request Operator review." vertex="1">
+          <mxGeometry height="55" width="600" x="250" y="625" as="geometry" />
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Driver" vertex="1">
+          <mxGeometry height="45" width="140" x="60" y="550" as="geometry" />
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Operator" vertex="1">
+          <mxGeometry height="45" width="140" x="280" y="550" as="geometry" />
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="SmartPark / Operations" vertex="1">
+          <mxGeometry height="45" width="170" x="500" y="550" as="geometry" />
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Payment" vertex="1">
+          <mxGeometry height="45" width="140" x="760" y="550" as="geometry" />
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Gate / Barrier" vertex="1">
+          <mxGeometry height="45" width="140" x="960" y="550" as="geometry" />
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-8" edge="1" parent="1" source="f8sp1" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="6f8cjpwhzJ6zsLezENc9-1" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="580" y="380" as="sourcePoint" />
+            <mxPoint x="630" y="330" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-9" edge="1" parent="1" source="f8sp2" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="6f8cjpwhzJ6zsLezENc9-2" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="390" y="162.5" as="sourcePoint" />
+            <mxPoint x="390" y="587.5" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-10" edge="1" parent="1" source="f8sp3" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="6f8cjpwhzJ6zsLezENc9-3" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="490" y="410" as="sourcePoint" />
+            <mxPoint x="490" y="835" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-11" edge="1" parent="1" source="f8sp4" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="6f8cjpwhzJ6zsLezENc9-4" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="500" y="480" as="sourcePoint" />
+            <mxPoint x="500" y="905" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="6f8cjpwhzJ6zsLezENc9-12" edge="1" parent="1" source="f8sp5" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="6f8cjpwhzJ6zsLezENc9-5" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="500" y="550" as="sourcePoint" />
+            <mxPoint x="500" y="975" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="f8-swimlane" name="Flow 8 - Swimlane">
+    <mxGraphModel dx="1717" dy="1203" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1680" pageHeight="760" math="0" shadow="0" adaptiveColors="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="f8sw_lane1body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="105" width="1490" x="170" y="55" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane1header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Driver" vertex="1">
+          <mxGeometry height="105" width="150" x="20" y="55" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane2body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="115" width="1490" x="170" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane2header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Operator" vertex="1">
+          <mxGeometry height="115" width="150" x="20" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane3body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="175" width="1490" x="170" y="275" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane3header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="SmartPark / Operations" vertex="1">
+          <mxGeometry height="175" width="150" x="20" y="275" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane4body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="115" width="1490" x="170" y="450" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane4header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Payment" vertex="1">
+          <mxGeometry height="115" width="150" x="20" y="450" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane5body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="120" width="1490" x="170" y="565" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_lane5header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Gate / Barrier" vertex="1">
+          <mxGeometry height="120" width="150" x="20" y="565" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_start" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#000000;strokeColor=#000000;" value="" vertex="1">
+          <mxGeometry height="18" width="18" x="205" y="96" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_arrive" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Arrive and present reservation QR code / license plate" vertex="1">
+          <mxGeometry height="58" width="185" x="250" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_verify" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Scan plate; verify driver and vehicle evidence" vertex="1">
+          <mxGeometry height="62" width="200" x="475" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_validate" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Validate reservation, vehicle, time, open session, and compatible space" vertex="1">
+          <mxGeometry height="70" width="205" x="715" y="307" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_valid" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=10;fontColor=#000000;align=center;verticalAlign=middle;" value="Reservation or entry eligible?" vertex="1">
+          <mxGeometry height="88" width="135" x="960" y="298" as="geometry" />
+        </mxCell>
+        <mxCell id="KhmncC2fQ6Zj0LGF1sHS-1" edge="1" parent="1" source="f8sw_exception" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.25;entryDx=0;entryDy=0;" target="f8sw_verify">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="918" y="206" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sw_exception" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Stop automated admission; Operator review" vertex="1">
+          <mxGeometry height="62" width="220" x="917.5" y="186.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_payment" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="collect applicable charge if due" vertex="1">
+          <mxGeometry height="65" width="210" x="1150" y="475" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_gate" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Authorize entry and open barrier" vertex="1">
+          <mxGeometry height="58" width="175" x="1375" y="596" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_record" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Record actual entry; create session and update occupancy once" vertex="1">
+          <mxGeometry height="68" width="205" x="1360" y="320" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_end" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" value="" vertex="1">
+          <mxGeometry height="22" width="22" x="1590" y="343" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_e1" edge="1" parent="1" source="f8sw_start" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_arrive" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_e2" edge="1" parent="1" source="f8sw_arrive" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_verify" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_e3" edge="1" parent="1" source="f8sw_verify" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_validate" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_e4" edge="1" parent="1" source="f8sw_validate" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_valid" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_e5" edge="1" parent="1" source="f8sw_valid" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_exception" value="No">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_e6" edge="1" parent="1" source="f8sw_valid" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_payment" value="Yes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_e7" edge="1" parent="1" source="f8sw_payment" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_gate" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1255" y="625" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sw_e8" edge="1" parent="1" source="f8sw_gate" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.75;entryY=1;entryDx=0;entryDy=0;" target="f8sw_record" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1514" y="540" />
+              <mxPoint x="1514" y="540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f8sw_e9" edge="1" parent="1" source="f8sw_record" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f8sw_end" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_footer" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=10;fontColor=#000000;" value="Invalid reservation, identity mismatch, or unknown physical state: stop automated admission and request Operator review." vertex="1">
+          <mxGeometry height="34" width="1320" x="190" y="712" as="geometry" />
+        </mxCell>
+        <mxCell id="f8sw_end_dot" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#000000;strokeColor=#000000;" value="" vertex="1">
+          <mxGeometry height="10" width="10" x="1596" y="349" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="f9-business" name="Flow 9 - Business Flow">
+    <mxGraphModel grid="1" page="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1100" pageHeight="750" math="0" shadow="0" adaptiveColors="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="f9bt" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;fontSize=20;fontStyle=1;fontColor=#000000" value="Flow 9: Check-out Business Flow" vertex="1">
+          <mxGeometry height="35" width="700" x="30" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bs" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Driver show plate" vertex="1">
+          <mxGeometry height="65" width="130" x="-222" y="107.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f9b1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Verify identity, ticket, session" vertex="1">
+          <mxGeometry height="75" width="175" x="-42" y="102.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bd1" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Reservation exists?" vertex="1">
+          <mxGeometry height="90" width="145" x="465" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bA" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Calculate remaining fee" vertex="1">
+          <mxGeometry height="95" width="200" x="680" y="85" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bB" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Calculate parking fee" vertex="1">
+          <mxGeometry height="85" width="200" x="680" y="235" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bmerge" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Send authoritative amount to pay" vertex="1">
+          <mxGeometry height="75" width="165" x="915" y="95" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bd2" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Payment confirmed or prepaid?" vertex="1">
+          <mxGeometry height="90" width="145" x="915" y="335" as="geometry" />
+        </mxCell>
+        <mxCell id="hNmxWSMkdqOrSonP29Yt-11" edge="1" parent="1" source="f9bwait" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;fontSize=12;defaultLabelBackgroundColor=page;labelPadding=0 4;startSize=8;endSize=8;fontColor=#000000" target="f9bd2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bwait" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="not authorize ordinary exit&amp;nbsp;" vertex="1">
+          <mxGeometry height="80" width="205" x="885" y="480" as="geometry" />
+        </mxCell>
+        <mxCell id="hNmxWSMkdqOrSonP29Yt-3" edge="1" parent="1" source="f9bd3" style="edgeStyle=none;curved=1;rounded=0;curveGeometry=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=12;defaultLabelBackgroundColor=page;labelPadding=0 4;startSize=8;endSize=8;fontColor=#000000" target="f9bhold">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hNmxWSMkdqOrSonP29Yt-4" connectable="0" parent="hNmxWSMkdqOrSonP29Yt-3" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;fontSize=12;defaultLabelBackgroundColor=page;labelPadding=0 4;fontColor=#000000" value="No" vertex="1">
+          <mxGeometry relative="1" x="0.0438" y="4" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9bd3" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Identity / session match?" vertex="1">
+          <mxGeometry height="90" width="145" x="188" y="95" as="geometry" />
+        </mxCell>
+        <mxCell id="hNmxWSMkdqOrSonP29Yt-5" edge="1" parent="1" source="f9bhold" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;fontSize=12;defaultLabelBackgroundColor=page;labelPadding=0 4;startSize=8;endSize=8;fontColor=#000000" target="f9b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bhold" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="&amp;nbsp;stop automated check-out;" vertex="1">
+          <mxGeometry height="80" width="165" x="178" y="255" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bopen" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Authorize barrier opening after settlement" vertex="1">
+          <mxGeometry height="75" width="205" x="415" y="590" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bdep" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Verify actual physical departure" vertex="1">
+          <mxGeometry height="75" width="205" x="665" y="590" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bclose" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Close session and release occupancy once" vertex="1">
+          <mxGeometry height="75" width="165" x="905" y="590" as="geometry" />
+        </mxCell>
+        <mxCell id="f9be1" edge="1" parent="1" source="f9bs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f9b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9beA" edge="1" parent="1" source="f9bd1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f9bA" value="Yes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9beB" edge="1" parent="1" source="f9bd1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontColor=#000000" target="f9bB" value="No">
+          <mxGeometry relative="1" x="-0.3227" as="geometry">
+            <Array as="points">
+              <mxPoint x="537.5" y="277.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9be3" edge="1" parent="1" source="f9bA" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f9bmerge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9be4" edge="1" parent="1" source="f9bB" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0.25;entryY=1;entryDx=0;entryDy=0;fontColor=#000000" target="f9bmerge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9be5" edge="1" parent="1" source="f9bmerge" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontColor=#000000" target="f9bd2">
+          <mxGeometry relative="1" x="-0.0105" as="geometry">
+            <Array as="points">
+              <mxPoint x="987.5" y="260" />
+              <mxPoint x="987.5" y="260" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9beno" edge="1" parent="1" source="f9bd2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontColor=#000000" target="f9bwait" value="No">
+          <mxGeometry relative="1" x="-0.5183" as="geometry" />
+        </mxCell>
+        <mxCell id="f9bpass" edge="1" parent="1" source="f9bd2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f9bopen" value="Yes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9be6" edge="1" parent="1" source="f9bopen" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f9bdep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9be7" edge="1" parent="1" source="f9bdep" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontColor=#000000" target="f9bclose">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hNmxWSMkdqOrSonP29Yt-2" edge="1" parent="1" source="f9b1" style="endArrow=classic;html=1;rounded=0;fontSize=12;defaultLabelBackgroundColor=page;labelPadding=0 4;startSize=8;endSize=8;curved=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontColor=#000000" target="f9bd3" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="558" y="415" as="sourcePoint" />
+            <mxPoint x="608" y="365" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="hNmxWSMkdqOrSonP29Yt-6" edge="1" parent="1" source="f9bd3" style="endArrow=classic;html=1;rounded=0;fontSize=12;defaultLabelBackgroundColor=page;labelPadding=0 4;startSize=8;endSize=8;curved=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontColor=#000000" target="f9bd1" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="580" y="390" as="sourcePoint" />
+            <mxPoint x="630" y="340" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="hNmxWSMkdqOrSonP29Yt-9" connectable="0" parent="hNmxWSMkdqOrSonP29Yt-6" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;fontSize=12;defaultLabelBackgroundColor=page;labelPadding=0 4;fontColor=#000000" value="Yes" vertex="1">
+          <mxGeometry relative="1" x="-0.1335" y="3" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="f9-sequence" name="Flow 9 - Sequence Flow">
+    <mxGraphModel dx="1144" dy="802" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="800" math="0" shadow="0" adaptiveColors="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="f9st" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;fontSize=20;fontStyle=1;fontColor=#000000" value="Flow 9: Check-out Sequence Flow" vertex="1">
+          <mxGeometry height="35" width="700" x="30" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Driver" vertex="1">
+          <mxGeometry height="45" width="135" x="30" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Operator" vertex="1">
+          <mxGeometry height="45" width="135" x="230" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="SmartPark / Operations" vertex="1">
+          <mxGeometry height="45" width="170" x="420" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Payment" vertex="1">
+          <mxGeometry height="45" width="135" x="660" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000" value="Gate / Barrier" vertex="1">
+          <mxGeometry height="45" width="150" x="870" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sl1" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="525" x="97" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sl2" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="525" x="297" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sl3" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="525" x="505" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sl4" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="525" x="727" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sl5" parent="1" style="shape=line;strokeColor=#000000;dashed=1;fontColor=#000000" value="" vertex="1">
+          <mxGeometry height="525" x="945" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="f9slabelA" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;fontStyle=1;fontColor=#000000" value="A - Reservation exists and is already paid" vertex="1">
+          <mxGeometry height="505" width="400" x="25" y="145" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sm1" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="1. Request check-out; present QR / plate">
+          <mxGeometry relative="1" x="-0.87" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="97" y="190" as="sourcePoint" />
+            <mxPoint x="297" y="190" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm2" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="2. Verify identity, ticket, and open session">
+          <mxGeometry relative="1" x="-0.875" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="297" y="230" as="sourcePoint" />
+            <mxPoint x="505" y="230" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm3" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="3. Freeze checkout cutoff; calculate booked minimum + extras - prepayment">
+          <mxGeometry relative="1" x="-0.8649" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="505" y="270" as="sourcePoint" />
+            <mxPoint x="727" y="270" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm4" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="4. Return authoritative settlement status / balance">
+          <mxGeometry relative="1" x="0.8649" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="727" y="310" as="sourcePoint" />
+            <mxPoint x="505" y="310" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9slabelB" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;fontStyle=1;fontColor=#000000" value="B - No reservation (walk-in)" vertex="1">
+          <mxGeometry height="295" width="400" x="25" y="355" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sm5" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="5. Request check-out; present plate / ticket">
+          <mxGeometry relative="1" x="-0.87" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="97" y="400" as="sourcePoint" />
+            <mxPoint x="297" y="400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm6" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="6. Verify identity and open walk-in session">
+          <mxGeometry relative="1" x="-0.875" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="297" y="440" as="sourcePoint" />
+            <mxPoint x="505" y="440" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm7" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="7. Freeze cutoff; calculate fee from session duration">
+          <mxGeometry relative="1" x="-0.8649" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="505" y="480" as="sourcePoint" />
+            <mxPoint x="727" y="480" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm8" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="8. Collect remaining balance / confirm settlement">
+          <mxGeometry relative="1" x="0.8649" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="727" y="520" as="sourcePoint" />
+            <mxPoint x="505" y="520" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm9" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="9. Authorize barrier opening after valid settlement">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="505" y="570" as="sourcePoint" />
+            <mxPoint x="945" y="570" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sm10" edge="1" parent="1" style="edgeStyle=none;html=1;endArrow=block;endFill=1;align=left;verticalAlign=bottom;fontColor=#000000" value="10. Confirm actual departure; close session and release occupancy once">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="945" y="620" as="sourcePoint" />
+            <mxPoint x="505" y="620" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sn" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000" value="Mismatch or UNKNOWN payment result: stop automated exit and request review. Handle any reservation surplus refund separately. Barrier opening is not proof of departure." vertex="1">
+          <mxGeometry height="55" width="700" x="170" y="720" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp1bottom" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000;" value="Driver" vertex="1">
+          <mxGeometry height="45" width="135" x="30" y="650" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp2bottom" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000;" value="Operator" vertex="1">
+          <mxGeometry height="45" width="135" x="230" y="650" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp3bottom" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000;" value="SmartPark / Operations" vertex="1">
+          <mxGeometry height="45" width="170" x="420" y="650" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp4bottom" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000;" value="Payment" vertex="1">
+          <mxGeometry height="45" width="135" x="660" y="650" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sp5bottom" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontStyle=1;fontColor=#000000;" value="Gate / Barrier" vertex="1">
+          <mxGeometry height="45" width="150" x="870" y="650" as="geometry" />
+        </mxCell>
+        <mxCell id="0gKEyZzHnJ2kz35sziCa-1" edge="1" parent="1" source="f9sp1" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="f9sp1bottom" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="530" y="430" as="sourcePoint" />
+            <mxPoint x="580" y="380" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="0gKEyZzHnJ2kz35sziCa-2" edge="1" parent="1" source="f9sp2" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="f9sp2bottom" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="300" y="280" as="sourcePoint" />
+            <mxPoint x="300" y="805" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="0gKEyZzHnJ2kz35sziCa-3" edge="1" parent="1" source="f9sp3" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="f9sp3bottom" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="380" y="280" as="sourcePoint" />
+            <mxPoint x="380" y="805" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="0gKEyZzHnJ2kz35sziCa-4" edge="1" parent="1" source="f9sp4" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="f9sp4bottom" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="420" y="280" as="sourcePoint" />
+            <mxPoint x="420" y="805" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="0gKEyZzHnJ2kz35sziCa-5" edge="1" parent="1" source="f9sp5" style="endArrow=none;dashed=1;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="f9sp5bottom" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="450" y="290" as="sourcePoint" />
+            <mxPoint x="450" y="815" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="f9-swimlane" name="Flow 9 - Swimlane">
+    <mxGraphModel dx="1717" dy="1203" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1680" pageHeight="900" math="0" shadow="0" adaptiveColors="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="f9sw_title" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=18;fontStyle=1;fontColor=#000000;" value="Flow 9 ? Check-out | Swimlane" vertex="1">
+          <mxGeometry height="35" width="1500" x="20" y="12" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane1body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="105" width="1490" x="170" y="55" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane1header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Driver" vertex="1">
+          <mxGeometry height="105" width="150" x="20" y="55" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane2body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="125" width="1490" x="170" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane2header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Operator" vertex="1">
+          <mxGeometry height="125" width="150" x="20" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane3body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="220" width="1490" x="170" y="285" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane3header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="SmartPark / Operations" vertex="1">
+          <mxGeometry height="220" width="150" x="20" y="285" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane4body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="155" width="1490" x="170" y="505" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane4header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Payment" vertex="1">
+          <mxGeometry height="155" width="150" x="20" y="505" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane5body" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="145" width="1490" x="170" y="660" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_lane5header" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Gate / Barrier" vertex="1">
+          <mxGeometry height="145" width="150" x="20" y="660" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_start" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#000000;strokeColor=#000000;" value="" vertex="1">
+          <mxGeometry height="18" width="18" x="205" y="96" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_request" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Request check-out; present QR code / license plate" vertex="1">
+          <mxGeometry height="58" width="195" x="250" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_verify" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Verify vehicle, ticket, and open session" vertex="1">
+          <mxGeometry height="62" width="190" x="470" y="191.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_identity" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=10;fontColor=#000000;align=center;verticalAlign=middle;" value="Identity and session match?" vertex="1">
+          <mxGeometry height="82" width="135" x="700" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="JJeVR86XXIrxGxfqO5rf-1" edge="1" parent="1" source="f9sw_exception" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" target="f9sw_verify">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_exception" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Stop automated check-out; Operator review" vertex="1">
+          <mxGeometry height="62" width="220" x="900" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_reservation" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=10;fontColor=#000000;align=center;verticalAlign=middle;" value="Reservation or&lt;br&gt;prepaid exists?" vertex="1">
+          <mxGeometry height="82" width="135" x="700" y="338" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_walkin" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Calculate fee from session duration" vertex="1">
+          <mxGeometry height="65" width="215" x="900" y="405" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_payreserved" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Reconcile prepayment; collect balance if due" vertex="1">
+          <mxGeometry height="60" width="210" x="1165" y="520" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_paywalkin" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Collect walk-in parking fee" vertex="1">
+          <mxGeometry height="60" width="210" x="1165" y="590" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_settled" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=10;fontColor=#000000;align=center;verticalAlign=middle;" value="Payment confirmed?" vertex="1">
+          <mxGeometry height="82" width="135" x="1432" y="520" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_gate" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Authorize barrier opening" vertex="1">
+          <mxGeometry height="52" width="180" x="1409.5" y="671.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_depart" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Verify actual physical departure" vertex="1">
+          <mxGeometry height="52" width="180" x="1409.5" y="741.5" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_close" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;fontSize=11;fontColor=#000000;align=center;verticalAlign=middle;" value="Close session; release occupancy once" vertex="1">
+          <mxGeometry height="65" width="215" x="1165" y="365" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e1" edge="1" parent="1" source="f9sw_start" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_request" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e2" edge="1" parent="1" source="f9sw_request" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_verify" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e3" edge="1" parent="1" source="f9sw_verify" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_identity" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e4" edge="1" parent="1" source="f9sw_identity" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_exception" value="No">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e5" edge="1" parent="1" source="f9sw_identity" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_reservation" value="Yes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e6" edge="1" parent="1" source="f9sw_reservation" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="f9sw_payreserved" value="Yes">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="870" y="379" />
+              <mxPoint x="870" y="550" />
+            </Array>
+            <mxPoint x="900" y="332.5" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sw_e7" edge="1" parent="1" source="f9sw_reservation" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_walkin" value="">
+          <mxGeometry relative="1" x="-1" y="-91" as="geometry">
+            <mxPoint x="-67" y="-30" as="offset" />
+            <Array as="points">
+              <mxPoint x="870" y="379" />
+              <mxPoint x="870" y="438" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="JJeVR86XXIrxGxfqO5rf-3" connectable="0" parent="f9sw_e7" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="No" vertex="1">
+          <mxGeometry relative="1" x="0.7031" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sw_e9" edge="1" parent="1" source="f9sw_walkin" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="f9sw_paywalkin" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1008" y="620" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sw_e10" edge="1" parent="1" source="f9sw_payreserved" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_settled" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e11" edge="1" parent="1" source="f9sw_paywalkin" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_settled" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e12" edge="1" parent="1" source="f9sw_settled" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" target="f9sw_exception" value="No">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1565" y="561" />
+              <mxPoint x="1565" y="221" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sw_e13" edge="1" parent="1" source="f9sw_settled" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_gate" value="Yes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e14" edge="1" parent="1" source="f9sw_gate" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;" target="f9sw_depart" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e15" edge="1" parent="1" source="f9sw_depart" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;" target="f9sw_close" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1140" y="766" />
+              <mxPoint x="1140" y="398" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f9sw_footer" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=10;fontColor=#000000;" value="A prepaid reservation may require no additional collection. Process any surplus refund separately; barrier opening is not proof of departure." vertex="1">
+          <mxGeometry height="34" width="1320" x="205" y="820" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_end" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" value="" vertex="1">
+          <mxGeometry height="22" width="22" x="1410" y="386" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_end_dot" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#000000;strokeColor=#000000;" value="" vertex="1">
+          <mxGeometry height="10" width="10" x="1416" y="392" as="geometry" />
+        </mxCell>
+        <mxCell id="f9sw_e16" edge="1" parent="1" source="f9sw_close" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;" target="f9sw_end" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

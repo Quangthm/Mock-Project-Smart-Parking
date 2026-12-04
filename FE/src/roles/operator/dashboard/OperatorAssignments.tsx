@@ -1,0 +1,151 @@
+import { useEffect, useState } from "react"
+import { operatorsApi, type OperatorAssignment } from "../../../lib/parkingApi"
+import { useApp } from "../../../context/AppContext"
+import { UntitledIcon } from "../../../components/icon/UntitledIcon"
+import { PageHeader } from "../../../components/ui/PageHeader"
+import type { OperatorSite } from "../../../lib/operatorApi"
+
+interface OperatorAssignmentsProps {
+  currentLot?: OperatorSite | null
+  sites?: OperatorSite[]
+  onRefreshSites?: () => void
+}
+
+export function OperatorAssignments({ currentLot, sites = [], onRefreshSites }: OperatorAssignmentsProps) {
+  const { user } = useApp()
+  const [assignments, setAssignments] = useState<OperatorAssignment[]>([])
+  const [error, setError] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    let current = true
+    setLoading(true)
+    setAssignments([])
+    setError("")
+
+    operatorsApi
+      .assignments()
+      .then((result) => {
+        if (current) setAssignments(result)
+      })
+      .catch((err) => {
+        if (current) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to connect to the assignment service.",
+          )
+        }
+      })
+      .finally(() => {
+        if (current) setLoading(false)
+      })
+
+    return () => {
+      current = false
+    }
+  }, [user?.id, reload])
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="My Operator Assignments" description={<>Operational sites and facility roster for {user?.name}.</>} actions={<button
+          type="button"
+          className="btn-outline text-xs py-2 px-3 self-start sm:self-auto"
+          disabled={loading}
+          onClick={() => {
+            setReload((v) => v + 1)
+            onRefreshSites?.()
+          }}
+        >
+          <UntitledIcon name="activity" size={14} /> Refresh Roster
+        </button>} />
+
+      {loading && (
+        <div role="status" className="sr-only">
+          Loading assigned facilities...
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-700 dark:text-amber-400">
+          <div className="flex items-center gap-2 font-semibold">
+            <UntitledIcon name="alert" size={16} />
+            <span>Assignment Service Notice</span>
+          </div>
+          <p className="mt-1">{error}</p>
+        </div>
+      )}
+
+      {/* Operator Profile Details */}
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+        <h2 className="text-base font-bold text-[var(--fg)] mb-3">Operator Identity</h2>
+        <div className="grid gap-3 sm:grid-cols-3 text-xs">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+            <span className="text-[var(--muted)] block">Operator Name:</span>
+            <strong className="text-[var(--fg)] text-sm">{user?.name}</strong>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+            <span className="text-[var(--muted)] block">Assigned Scope:</span>
+            <strong className="text-[var(--primary)] text-sm capitalize">
+              {assignments.length > 1 ? `${assignments.length} assigned facilities` : (currentLot?.name || (assignments.length ? "Assigned facility" : "No site assigned"))}
+            </strong>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+            <span className="text-[var(--muted)] block">Operator Role:</span>
+            <strong className="text-[var(--fg)] text-sm uppercase">
+              Site Operator
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Backend Assignments List */}
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+        <div className="mb-4">
+          <h2 className="text-base font-bold text-[var(--fg)]">Assigned Parking Lots</h2>
+          <p className="text-xs text-[var(--muted)]">
+            Verified sites with delegated operational and gate access
+          </p>
+        </div>
+
+        {loading ? null : assignments.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {assignments.map((assignment) => (
+              <div
+                key={assignment.siteId}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="min-w-0 text-sm font-bold text-[var(--fg)]">
+                    {sites.find(site => site.id === assignment.siteId)?.name || "Assigned parking lot"}
+                    <small className="mt-1 block break-all font-mono text-[var(--muted)]">Site ID: {assignment.siteId}</small>
+                  </span>
+                  <span className="rounded bg-green-500/10 px-2 py-0.5 text-[10px] font-bold text-green-600">
+                    ACTIVE
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[var(--muted)] block mb-1">Assigned Role:</span>
+                  <span className="rounded bg-[var(--card)] border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg)]">
+                    Site Operator
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4 text-xs space-y-2">
+            <div className="flex items-center gap-2 text-[var(--fg)] font-semibold">
+              <UntitledIcon name="building" size={16} />
+              <span>Current Facility Assignment: {currentLot?.name || "No site assigned"}</span>
+            </div>
+            <p className="text-[var(--muted)]">
+              No assigned facilities were returned by the assignment service.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

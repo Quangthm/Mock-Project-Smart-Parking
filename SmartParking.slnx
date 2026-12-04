@@ -1,0 +1,60 @@
+<Solution>
+  <Folder Name="/scripts/payment/">
+    <Project Path="scripts/payment/SmartParking.CheckoutBindingRepair/SmartParking.CheckoutBindingRepair.csproj" />
+  </Folder>
+  <Folder Name="/scripts/architecture/">
+    <Project Path="scripts/architecture/SmartParking.Architecture.Tests/SmartParking.Architecture.Tests.csproj" />
+  </Folder>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Services/" />
+  <Folder Name="/src/Services/FacilityService/">
+    <Project Path="src/Services/FacilityService/SmartParking.FacilityService.Domain/SmartParking.FacilityService.Domain.csproj" />
+    <Project Path="src/Services/FacilityService/SmartParking.FacilityService.API/SmartParking.FacilityService.API.csproj" />
+    <Project Path="src/Services/FacilityService/SmartParking.FacilityService.Application/SmartParking.FacilityService.Application.csproj" />
+    <Project Path="src/Services/FacilityService/SmartParking.FacilityService.Infrastructure/SmartParking.FacilityService.Infrastructure.csproj" />
+    <Project Path="src/Services/FacilityService/SmartParking.FacilityService.Persistence/SmartParking.FacilityService.Persistence.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/OperationService/">
+    <Project Path="src/Services/OperationService/SmartParking.OperationService.Infrastructure/SmartParking.OperationService.Infrastructure.csproj" />
+    <Project Path="src/Services/OperationService/SmartParking.OperationService.Application/SmartParking.OperationService.Application.csproj" />
+    <Project Path="src/Services/OperationService/SmartParking.OperationService.Domain/SmartParking.OperationService.Domain.csproj" />
+    <Project Path="src/Services/OperationService/SmartParking.OperationService.API/SmartParking.OperationService.API.csproj" />
+    <Project Path="src/Services/OperationService/SmartParking.OperationService.Persistence/SmartParking.OperationService.Persistence.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/UserService/">
+    <Project Path="src/Services/UserService/SmartParking.UserService.API/SmartParking.UserService.API.csproj" />
+    <Project Path="src/Services/UserService/SmartParking.UserService.Application/SmartParking.UserService.Application.csproj" />
+    <Project Path="src/Services/UserService/SmartParking.UserService.Domain/SmartParking.UserService.Domain.csproj" />
+    <Project Path="src/Services/UserService/SmartParking.UserService.Infrastructure/SmartParking.UserService.Infrastructure.csproj" />
+    <Project Path="src/Services/UserService/SmartParking.UserService.Persistence/SmartParking.UserService.Persistence.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/PaymentService/">
+    <Project Path="src/Services/PaymentService/SmartParking.PaymentService.API/SmartParking.PaymentService.API.csproj" />
+    <Project Path="src/Services/PaymentService/SmartParking.PaymentService.Application/SmartParking.PaymentService.Application.csproj" />
+    <Project Path="src/Services/PaymentService/SmartParking.PaymentService.Domain/SmartParking.PaymentService.Domain.csproj" />
+    <Project Path="src/Services/PaymentService/SmartParking.PaymentService.Infrastructure/SmartParking.PaymentService.Infrastructure.csproj" />
+    <Project Path="src/Services/PaymentService/SmartParking.PaymentService.Persistence/SmartParking.PaymentService.Persistence.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/NotificationAuditService/">
+    <Project Path="src/Services/NotificationAuditService/SmartParking.NotificationAuditService.API/SmartParking.NotificationAuditService.API.csproj" />
+    <Project Path="src/Services/NotificationAuditService/SmartParking.NotificationAuditService.Application/SmartParking.NotificationAuditService.Application.csproj" />
+    <Project Path="src/Services/NotificationAuditService/SmartParking.NotificationAuditService.Domain/SmartParking.NotificationAuditService.Domain.csproj" />
+    <Project Path="src/Services/NotificationAuditService/SmartParking.NotificationAuditService.Infrastructure/SmartParking.NotificationAuditService.Infrastructure.csproj" />
+    <Project Path="src/Services/NotificationAuditService/SmartParking.NotificationAuditService.Persistence/SmartParking.NotificationAuditService.Persistence.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/Services/">
+    <Project Path="tests/Services/SmartParking.FacilityService.Tests/SmartParking.FacilityService.Tests.csproj" />
+    <Project Path="tests/Services/SmartParking.IoTService.Tests/SmartParking.IoTService.Tests.csproj" />
+    <Project Path="tests/Services/SmartParking.OperationService.Tests/SmartParking.OperationService.Tests.csproj" />
+    <Project Path="tests/Services/SmartParking.NotificationAuditService.Tests/SmartParking.NotificationAuditService.Tests.csproj" />
+    <Project Path="tests/Services/SmartParking.PaymentService.Tests/SmartParking.PaymentService.Tests.csproj" />
+    <Project Path="tests/Services/SmartParking.UserService.Tests/SmartParking.UserService.Tests.csproj" />
+  </Folder>
+  <Folder Name="/src/Services/IoTService/">
+    <Project Path="src/Services/IoTService/SmartParking.IoTService.Persistence/SmartParking.IoTService.Persistence.csproj" />
+    <Project Path="src/Services/IoTService/SmartParking.IoTService.API/SmartParking.IoTService.API.csproj" />
+    <Project Path="src/Services/IoTService/SmartParking.IoTService.Application/SmartParking.IoTService.Application.csproj" />
+    <Project Path="src/Services/IoTService/SmartParking.IoTService.Infrastructure/SmartParking.IoTService.Infrastructure.csproj" />
+  </Folder>
+</Solution>

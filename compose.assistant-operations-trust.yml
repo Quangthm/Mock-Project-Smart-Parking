@@ -1,0 +1,15 @@
+# Public Operations CA only. The Assistant never receives the server PFX or password.
+# May be combined with compose.assistant-trust.yml for existing User TLS trust.
+services:
+  assistant:
+    entrypoint:
+      - /bin/sh
+      - -c
+      - update-ca-certificates > /dev/null && exec dotnet SmartParking.IoTService.API.dll
+    volumes:
+      - type: bind
+        source: ${SMARTPARK_ASSISTANT_DOCKER_OPERATIONS_CA_PATH:?Configure the public Operations TLS CA certificate}
+        target: /usr/local/share/ca-certificates/smartpark-operations.crt
+        read_only: true
+        bind:
+          create_host_path: false

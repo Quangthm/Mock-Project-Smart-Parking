@@ -1,0 +1,7 @@
+namespace UserService.Application.Common.Interfaces.Persistence;
+
+/// <summary>Fresh identity-owned membership facts; the Application layer decides their authority.</summary>
+public interface IAuthorizationScopeStore
+{
+    Task<IReadOnlyList<AccountMembership>> LoadAsync(Guid userId, bool lockRows, CancellationToken ct);
+}
