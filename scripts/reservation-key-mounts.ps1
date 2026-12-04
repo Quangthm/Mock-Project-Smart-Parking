@@ -1,5 +1,5 @@
 # Optional file mounts. Empty paths preserve inline PEM configuration without mounting the repo.
-function Get-ReservationKeyMounts([hashtable]$Settings, [string]$Root) {
+function Get-ReservationKeyMounts([hashtable]$Settings, [string]$Root, [string]$EnvDirectory = $Root) {
     $files = @()
     $environment = @{}
     foreach ($entry in @(
@@ -8,7 +8,7 @@ function Get-ReservationKeyMounts([hashtable]$Settings, [string]$Root) {
     )) {
         $path = [string]$Settings[$entry.Name]
         if ([string]::IsNullOrWhiteSpace($path)) { continue }
-        if (![IO.Path]::IsPathRooted($path)) { $path = Join-Path $Root $path }
+        if (![IO.Path]::IsPathRooted($path)) { $path = Join-Path $EnvDirectory $path }
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "$($entry.Name) must name an existing key file."
         }
