@@ -1,6 +1,6 @@
 # SmartParking user manual
 
-[Vietnamese guided-walkthrough Word draft](smartparking-software-user-manual-v1.0-draft.docx) · [Scope and screenshot completion status](vietnamese-walkthrough-draft.md). This supplemental draft ends at pending VietQR payment and still needs original screenshots.
+[Illustrated English walkthrough — Word](smartparking-software-user-manual-v1.1-en.docx) · [PDF](smartparking-software-user-manual-v1.1-en.pdf) · [Scope and validation](illustrated-walkthrough.md). The walkthrough contains 56 embedded original screenshots and ends at pending VietQR payment.
 
 SmartParking helps Drivers find parking, reserve a space and review payments. Owners configure and operate parking sites, Operators record visits, and Administrators review applications and govern platform policy. Guests can explore the public map before signing in.
 

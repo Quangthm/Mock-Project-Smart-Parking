@@ -6,7 +6,7 @@
 - Agent: Main Agent
 - Branch: codex/software-user-manual-20261204
 - Related task: Publish the requested software manual on a new branch and open a PR. No Jira key supplied.
-- Status: In Progress — publication completed on 5 December 2026; illustrated manual still awaits original screenshots.
+- Status: In Progress — English illustrated revision prepared on 7 December 2026; awaiting PR update verification.
 
 ## 2. Objectives
 
@@ -22,10 +22,13 @@
 - Fast-forwarded to origin/develop at 0f5920ed, which introduced the demo-report manual directory. Placed the Word artifact there and linked it from the existing manual rather than creating a separate documentation area.
 - Committed the manual as ce3bbc3f and pushed the documentation branch.
 - Created and read back Draft PR [#144](https://github.com/Quangthm/Mock-Project-Smart-Parking/pull/144), open against develop; verified its four-file scope.
+- On 7 December the user requested the actual screenshots and English text. The original captures were found under OneDrive/Pictures/Screenshots, matched against the conversation and embedded unchanged.
+- Built the English v1.1 DOCX with 56 images and a companion 60-page PDF. No placeholder figures remain. Excluded the lower Reservations and Parking passes policy images the user asked to omit.
+- Replaced the old draft download links and added image provenance (source filenames, dimensions and SHA-256; no absolute local paths).
 
 ## 4. Technical Decisions
 
-- Publish the existing artifact as a draft; do not invent screenshot files or successful payment results.
+- Replace the placeholder artifact with original screenshots and English instructions. Preserve screenshot contents and identify historical differences in captions rather than altering evidence.
 - Keep temporary generator scripts and package intermediates outside the commit.
 - Use a descriptive docs branch and Conventional Commit without inventing an unavailable Jira key; disclose missing linkage in the PR.
 - No application, schema, configuration, dependency or runtime changes.
@@ -34,21 +37,24 @@
 
 | File | Change | Reason |
 |---|---|---|
-| docs/demo-report/02-software-user-manual/smartparking-software-user-manual-v1.0-draft.docx | Added | Requested Word manual, 14 sections and 36 screenshot placeholders |
-| docs/demo-report/02-software-user-manual/vietnamese-walkthrough-draft.md | Added | Download link, scope and draft limitations |
+| docs/demo-report/02-software-user-manual/smartparking-software-user-manual-v1.0-draft.docx | Superseded / removed | Incomplete placeholder edition replaced by English illustrated edition |
+| docs/demo-report/02-software-user-manual/smartparking-software-user-manual-v1.1-en.docx | Added | English instructions, 56 original embedded screenshots |
+| docs/demo-report/02-software-user-manual/smartparking-software-user-manual-v1.1-en.pdf | Added | 60-page illustrated PDF |
+| docs/demo-report/02-software-user-manual/illustrated-manual-image-sources.json | Added | Source filenames and image integrity evidence |
+| docs/demo-report/02-software-user-manual/illustrated-walkthrough.md | Replaces vietnamese-walkthrough-draft.md | Updated English artifact links, scope and validation |
 | docs/demo-report/02-software-user-manual/SmartParking-User-Manual.md | Modified | Discoverable link to the supplemental Word draft |
 | ai/tasks/active/SESSION-20261204-software-user-manual.md | Added | Publication and handoff record |
 
 ## 6. Issues and Blockers
 
-- Original images are visible in conversation but unavailable as local source files. The document has placeholders, not embedded screenshots.
-- No Word visual rendering or full application acceptance is claimed.
+- Resolved: original images were available in the OneDrive Screenshots folder; the initial search did not locate them. All 56 selected captures are now embedded.
+- Word visual rendering was unavailable. PDF layout and representative rendered pages were checked; exact Word pagination is not claimed.
 - Jira issue key not supplied; do not fabricate one.
 
 ## 7. Validation Results
 
-- SHA-256 equality checked between delivered and repository DOCX copies.
-- DOCX package: all nine XML/relationship parts parsed successfully.
+- DOCX package: all ten XML/relationship parts parsed; 56 image relationships, 56 matching image hashes, zero external image links and no placeholder text.
+- PDF: 60 page objects; all 56 images decoded, zero layout-overflow findings across 60 browser print pages. Representative pages visually inspected.
 - Application build/tests: NOT RUN — documentation-only addition.
 - Word rendering: NOT RUN.
 - Publication verification: remote branch pushed; GitHub API confirmed PR #144 is open, draft, targets develop and contains exactly the four intended files.
@@ -63,7 +69,8 @@
 ## 9. Handoff / Next Steps
 
 - Publication complete: Draft PR #144 targets develop; no merge performed.
-- Supply original screenshots, embed approved images and inspect the document in Word before declaring the illustrated manual complete.
+- Commit and push the English revision to PR #144, update its description and verify the remote head.
+- Optional reviewer follow-up: inspect Microsoft Word pagination; use the supplied PDF for the validated print layout.
 - Add Jira linkage when the project owner supplies the correct key.
 
 ## 10. Context for Next Session
