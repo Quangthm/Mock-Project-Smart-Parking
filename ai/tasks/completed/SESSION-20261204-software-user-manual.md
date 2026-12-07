@@ -6,7 +6,7 @@
 - Agent: Main Agent
 - Branch: codex/software-user-manual-20261204
 - Related task: Publish the requested software manual on a new branch and open a PR. No Jira key supplied.
-- Status: In Progress — English illustrated revision prepared on 7 December 2026; awaiting PR update verification.
+- Status: Completed — English illustrated artifacts and PR update verified on 7 December 2026. Native Word pagination remains an explicitly disclosed validation limit.
 
 ## 2. Objectives
 
@@ -25,6 +25,7 @@
 - On 7 December the user requested the actual screenshots and English text. The original captures were found under OneDrive/Pictures/Screenshots, matched against the conversation and embedded unchanged.
 - Built the English v1.1 DOCX with 56 images and a companion 60-page PDF. No placeholder figures remain. Excluded the lower Reservations and Parking passes policy images the user asked to omit.
 - Replaced the old draft download links and added image provenance (source filenames, dimensions and SHA-256; no absolute local paths).
+- Published English artifact commit 8034c8655c326bcbd67ec8c50d3d6cb13d9511d0 to PR #144 and updated its title and description. GitHub read-back confirmed the two English artifacts and image provenance in the six-file PR diff before this session was archived.
 
 ## 4. Technical Decisions
 
@@ -57,19 +58,19 @@
 - PDF: 60 page objects; all 56 images decoded, zero layout-overflow findings across 60 browser print pages. Representative pages visually inspected.
 - Application build/tests: NOT RUN — documentation-only addition.
 - Word rendering: NOT RUN.
-- Publication verification: remote branch pushed; GitHub API confirmed PR #144 is open, draft, targets develop and contains exactly the four intended files.
+- Publication verification: remote branch pushed; GitHub API confirmed PR #144 is open, draft and targets develop, with the English DOCX/PDF artifacts and screenshot provenance. No merge performed.
 
 ## 8. Git Status
 
 - Starting branch: develop, clean.
 - Starting HEAD: 2b6331cd9b7965bd081f1328eda371247884b31d.
 - Manual commit: ce3bbc3f5122f62644f88c58b28f1049b2a17dfd; this session update records the resulting PR.
-- Scope: only the four files listed above; temporary files are excluded.
+- English artifact commit: 8034c8655c326bcbd67ec8c50d3d6cb13d9511d0. Temporary generators, preview images and contact sheets remain excluded.
 
 ## 9. Handoff / Next Steps
 
 - Publication complete: Draft PR #144 targets develop; no merge performed.
-- Commit and push the English revision to PR #144, update its description and verify the remote head.
+- English revision published and PR description updated; archive this completed session.
 - Optional reviewer follow-up: inspect Microsoft Word pagination; use the supplied PDF for the validated print layout.
 - Add Jira linkage when the project owner supplies the correct key.
 
