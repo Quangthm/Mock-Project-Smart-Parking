@@ -1,0 +1,572 @@
+{
+  "edition": "1.1",
+  "language": "en",
+  "screenshotCount": 56,
+  "expectedPages": 60,
+  "excludedSourceFiles": [
+    "Screenshot 2026-12-04 162546.png",
+    "Screenshot 2026-12-04 162955.png"
+  ],
+  "images": [
+    {
+      "figure": 1,
+      "page": 4,
+      "chapter": "1. ADMIN | PLATFORM SETUP",
+      "title": "Create the platform policy draft",
+      "source": "Screenshot 2026-12-04 165003.png",
+      "width": 1911,
+      "height": 882,
+      "sha256": "dffe9dad52dbed207e487cc6bf30b1a606e4a8cd684dfd662c96caed244e0269"
+    },
+    {
+      "figure": 2,
+      "page": 5,
+      "chapter": "1. ADMIN | PLATFORM SETUP",
+      "title": "Review override limits and save the draft",
+      "source": "Screenshot 2026-12-04 165021.png",
+      "width": 1912,
+      "height": 892,
+      "sha256": "2806d530287098cf66fdc81e5290f944ebb714fc768f5fd278f19b7d4ddf6108"
+    },
+    {
+      "figure": 3,
+      "page": 6,
+      "chapter": "1. ADMIN | PLATFORM SETUP",
+      "title": "Select the policy version to activate",
+      "source": "Screenshot 2026-12-04 165036.png",
+      "width": 1876,
+      "height": 877,
+      "sha256": "5ef76c49356375a55295321814ec330d1845a10abac799a7da53c9526fa994a6"
+    },
+    {
+      "figure": 4,
+      "page": 7,
+      "chapter": "1. ADMIN | PLATFORM SETUP",
+      "title": "Confirm platform activation",
+      "source": "Screenshot 2026-12-04 165042.png",
+      "width": 836,
+      "height": 317,
+      "sha256": "acee3f365494c0ee1962ca3680e64d128d95e514c920a3aaf2c1948324e5bc6f"
+    },
+    {
+      "figure": 5,
+      "page": 8,
+      "chapter": "1. ADMIN | PLATFORM SETUP",
+      "title": "Check the effective policy catalogue",
+      "source": "Screenshot 2026-12-04 165051.png",
+      "width": 1890,
+      "height": 886,
+      "sha256": "af36173ab7ec5765eacca24b4f4656ab4c6c7049532c0974db34693b8a4728a9"
+    },
+    {
+      "figure": 6,
+      "page": 9,
+      "chapter": "2. DRIVER | ACCOUNT AND VEHICLE",
+      "title": "Open Sign In or create a Driver account",
+      "source": "Screenshot 2026-12-04 155802.png",
+      "width": 1697,
+      "height": 915,
+      "sha256": "a92d54f0e2c6bec13e574a82421db1039526ca23b0e780bfa0efe7305ae155d1"
+    },
+    {
+      "figure": 7,
+      "page": 10,
+      "chapter": "2. DRIVER | ACCOUNT AND VEHICLE",
+      "title": "Register a Driver",
+      "source": "Screenshot 2026-12-04 155940.png",
+      "width": 1417,
+      "height": 912,
+      "sha256": "6237a8c717e78be9a79869d8758dccadebf0e58b1be6432a0b235e8da7e8d8de"
+    },
+    {
+      "figure": 8,
+      "page": 11,
+      "chapter": "2. DRIVER | ACCOUNT AND VEHICLE",
+      "title": "Verify the Driver’s email",
+      "source": "Screenshot 2026-12-04 160014.png",
+      "width": 1482,
+      "height": 917,
+      "sha256": "9f7decf9b23b1d4936bdc864bb08fe4981e8aa026ae7c77fcf5f3fdae8d9e0dc"
+    },
+    {
+      "figure": 9,
+      "page": 12,
+      "chapter": "2. DRIVER | ACCOUNT AND VEHICLE",
+      "title": "Enter the vehicle details",
+      "source": "Screenshot 2026-12-04 160416.png",
+      "width": 1255,
+      "height": 872,
+      "sha256": "4d81a889e8e3205069af6c861cfc4d829baec64e166d31e37de8603073f980f2"
+    },
+    {
+      "figure": 10,
+      "page": 13,
+      "chapter": "2. DRIVER | ACCOUNT AND VEHICLE",
+      "title": "Upload the photo and register the vehicle",
+      "source": "Screenshot 2026-12-04 160429.png",
+      "width": 1250,
+      "height": 876,
+      "sha256": "f0812bedc8ca856804d959c3729c9a72b229bdddd824a67ea216beef589f5905"
+    },
+    {
+      "figure": 11,
+      "page": 14,
+      "chapter": "2. DRIVER | ACCOUNT AND VEHICLE",
+      "title": "Confirm the active vehicle",
+      "source": "Screenshot 2026-12-04 160639.png",
+      "width": 1242,
+      "height": 866,
+      "sha256": "807ddd5db1c1e778c366390091afa408e88cba021bcb56870b1414afba8ea926"
+    },
+    {
+      "figure": 12,
+      "page": 15,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Enter Business registration details",
+      "source": "Screenshot 2026-12-04 161012.png",
+      "width": 782,
+      "height": 852,
+      "sha256": "f145e3e077ddeacc6017a02143102be5b76e8b69dfae97d372bc1f7c23e62af0"
+    },
+    {
+      "figure": 13,
+      "page": 16,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Read the partnership terms",
+      "source": "Screenshot 2026-12-04 161024.png",
+      "width": 365,
+      "height": 787,
+      "sha256": "bafa950f89ec57e22d023baeff6f428aa236139458a76085c62b0fa8dc0788f4"
+    },
+    {
+      "figure": 14,
+      "page": 17,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Continue to parking lot setup",
+      "source": "Screenshot 2026-12-04 161044.png",
+      "width": 727,
+      "height": 860,
+      "sha256": "4517a59c132048614679d181af610a8510cc319c883976118433188be7a56099"
+    },
+    {
+      "figure": 15,
+      "page": 18,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Review the VNeID simulation",
+      "source": "Screenshot 2026-12-04 161109.png",
+      "width": 1482,
+      "height": 875,
+      "sha256": "7e1c6e4d226f6cf8bf601279000740bce5a08af63daa7ad54e9796bd468a83f3"
+    },
+    {
+      "figure": 16,
+      "page": 19,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Choose the parking type and 3D model",
+      "source": "Screenshot 2026-12-04 161125.png",
+      "width": 1167,
+      "height": 872,
+      "sha256": "2182fe106bd1aa171df65fe94536ac9f2187c3cd81887d47b712dde6f5d91731"
+    },
+    {
+      "figure": 17,
+      "page": 20,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Enter the site address",
+      "source": "Screenshot 2026-12-04 161342.png",
+      "width": 1106,
+      "height": 868,
+      "sha256": "f2f951eda8ffd94f876e8185c309daa105085d1842f58683c5eef617ec796303"
+    },
+    {
+      "figure": 18,
+      "page": 21,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Confirm the vehicle entrance position",
+      "source": "Screenshot 2026-12-04 161359.png",
+      "width": 1151,
+      "height": 856,
+      "sha256": "58a6e7cd809f4f042c6322bf45890e2850c90f1f41429c5f8accfaf8bb77ea4a"
+    },
+    {
+      "figure": 19,
+      "page": 22,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Set the planned capacity",
+      "source": "Screenshot 2026-12-04 161418.png",
+      "width": 1145,
+      "height": 857,
+      "sha256": "c08a9e4c2ed84f27b38454f38ff5774bcb66fe46a43e9fabe145f8e54876735c"
+    },
+    {
+      "figure": 20,
+      "page": 23,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Declare installed equipment",
+      "source": "Screenshot 2026-12-04 161447.png",
+      "width": 1115,
+      "height": 832,
+      "sha256": "2c7553f6bfa0675f1a093f571c77a09b6f190de315dbe342a2463bd4efe19adb"
+    },
+    {
+      "figure": 21,
+      "page": 24,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Enter registration prices and accept the agreement",
+      "source": "Screenshot 2026-12-04 161501.png",
+      "width": 1133,
+      "height": 858,
+      "sha256": "93d54927ea18683c77172a2a2494e7476220b4af66af9f73a3dbc97baf75088f"
+    },
+    {
+      "figure": 22,
+      "page": 25,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Review the application before signing",
+      "source": "Screenshot 2026-12-04 161534.png",
+      "width": 1017,
+      "height": 852,
+      "sha256": "2bbcdc901dd3cd6f18989816429814f60eb7955b6121c3c45f80943b5b999044"
+    },
+    {
+      "figure": 23,
+      "page": 26,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Sign the Owner draft",
+      "source": "Screenshot 2026-12-04 161555.png",
+      "width": 933,
+      "height": 846,
+      "sha256": "c2f3f00e47f41ff9a3a624d312f3affd2906637a49dbba020a399877ddc5366d"
+    },
+    {
+      "figure": 24,
+      "page": 27,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Save the setup after signing",
+      "source": "Screenshot 2026-12-04 161626.png",
+      "width": 987,
+      "height": 867,
+      "sha256": "8d6cb7f0dec4e9566a68055efd5627bce8a02aa20fcd614d95fb6ef575649137"
+    },
+    {
+      "figure": 25,
+      "page": 28,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Verify the Business email",
+      "source": "Screenshot 2026-12-04 161639.png",
+      "width": 1115,
+      "height": 822,
+      "sha256": "f3b75d08cec3e2be66e0e4378f26d15f9ca86ce0715ee7a08e1b65e8176e001c"
+    },
+    {
+      "figure": 26,
+      "page": 29,
+      "chapter": "3. OWNER | BUSINESS REGISTRATION",
+      "title": "Confirm that the application was submitted",
+      "source": "Screenshot 2026-12-04 161730.png",
+      "width": 1487,
+      "height": 866,
+      "sha256": "01bdbd639ccf3c168bde28dde07183016390db8b3082d87ec8283a1f91036495"
+    },
+    {
+      "figure": 27,
+      "page": 30,
+      "chapter": "4. ADMIN | OWNER APPROVAL",
+      "title": "Sign in as the Administrator",
+      "source": "Screenshot 2026-12-04 161812.png",
+      "width": 1490,
+      "height": 862,
+      "sha256": "98ca57bdae9b4b59932bc3c385f7df1300d4f8b25504ec1024bf4ea8aa375354"
+    },
+    {
+      "figure": 28,
+      "page": 31,
+      "chapter": "4. ADMIN | OWNER APPROVAL",
+      "title": "Inspect the Owner application",
+      "source": "Screenshot 2026-12-04 161844.png",
+      "width": 1732,
+      "height": 867,
+      "sha256": "f43539579bc8997bb47b40d6488b617771a2333eb8ef67a73e25ebafab84f8e7"
+    },
+    {
+      "figure": 29,
+      "page": 32,
+      "chapter": "4. ADMIN | OWNER APPROVAL",
+      "title": "Approve the checked application",
+      "source": "Screenshot 2026-12-04 161906.png",
+      "width": 1908,
+      "height": 817,
+      "sha256": "8f3c7b44cfc4b24ffe00de34eb265d5002a2e441cfe199a0e0307b7dbbec5e6a"
+    },
+    {
+      "figure": 30,
+      "page": 33,
+      "chapter": "4. ADMIN | OWNER APPROVAL",
+      "title": "Check the approved status",
+      "source": "Screenshot 2026-12-04 161917.png",
+      "width": 1902,
+      "height": 861,
+      "sha256": "2770e6fd141badadf6ec1bbbc3b21b8225fdb5521c53d53793460c3f07cd69ff"
+    },
+    {
+      "figure": 31,
+      "page": 34,
+      "chapter": "5. OWNER | LIVE PARKING SLOTS",
+      "title": "Open the newly approved Owner workspace",
+      "source": "Screenshot 2026-12-04 162100.png",
+      "width": 1901,
+      "height": 847,
+      "sha256": "f7b568b819423454ea31d968a89a333c3de47fece486aaa887469412dea1b764"
+    },
+    {
+      "figure": 32,
+      "page": 35,
+      "chapter": "5. OWNER | LIVE PARKING SLOTS",
+      "title": "Inspect the 3D model and structure",
+      "source": "Screenshot 2026-12-04 162218.png",
+      "width": 1917,
+      "height": 856,
+      "sha256": "3beec5e6252bdb577f409ff17662dce9d2f3c2a9404258f9d74157c65fa85e52"
+    },
+    {
+      "figure": 33,
+      "page": 36,
+      "chapter": "5. OWNER | LIVE PARKING SLOTS",
+      "title": "Choose bays for registration",
+      "source": "Screenshot 2026-12-04 162248.png",
+      "width": 1897,
+      "height": 818,
+      "sha256": "7857e6a30da11e589037a92ecc94104c2c2ad124f9fe16088a5c0927372a52f4"
+    },
+    {
+      "figure": 34,
+      "page": 37,
+      "chapter": "5. OWNER | LIVE PARKING SLOTS",
+      "title": "Configure and register the selected slots",
+      "source": "Screenshot 2026-12-04 162302.png",
+      "width": 1887,
+      "height": 862,
+      "sha256": "36e5a6d2bd772afeaa95545d7cdc96071bfbab9e02835fe5050ff44ae1615376"
+    },
+    {
+      "figure": 35,
+      "page": 38,
+      "chapter": "5. OWNER | LIVE PARKING SLOTS",
+      "title": "Verify the registered slots",
+      "source": "Screenshot 2026-12-04 162404.png",
+      "width": 1905,
+      "height": 865,
+      "sha256": "0a70ef5827fa56e448e9592534512ae55193c0217d42266d45c604b10f1f6f70"
+    },
+    {
+      "figure": 36,
+      "page": 39,
+      "chapter": "6. OWNER | SITE POLICY",
+      "title": "Review reservation rules",
+      "source": "Screenshot 2026-12-04 162455.png",
+      "width": 1905,
+      "height": 868,
+      "sha256": "4223b66c36bbfcb473d01dc087965af481263857611ec220c8801203c3f3251f"
+    },
+    {
+      "figure": 37,
+      "page": 40,
+      "chapter": "6. OWNER | SITE POLICY",
+      "title": "Review the advance booking limit",
+      "source": "Screenshot 2026-12-04 162837.png",
+      "width": 1875,
+      "height": 855,
+      "sha256": "a9d81e99dfd4253121d56f353d28fbec9b6df73593afca3c7a009ffba3ea6460"
+    },
+    {
+      "figure": 38,
+      "page": 41,
+      "chapter": "6. OWNER | SITE POLICY",
+      "title": "Review check-in tolerance",
+      "source": "Screenshot 2026-12-04 162915.png",
+      "width": 1882,
+      "height": 862,
+      "sha256": "5c8358ae2695d558c9b0583026bb6b377fa2d57de9ad6f80b8b5621f6528d526"
+    },
+    {
+      "figure": 39,
+      "page": 42,
+      "chapter": "6. OWNER | SITE POLICY",
+      "title": "Publish and verify the site policy",
+      "source": "Screenshot 2026-12-04 165207.png",
+      "width": 1895,
+      "height": 852,
+      "sha256": "7227759826358a1f01c0c332fc07941e5f922696d2c08e8b23447eb7ee7218ed"
+    },
+    {
+      "figure": 40,
+      "page": 43,
+      "chapter": "7. OWNER | EFFECTIVE CAR TARIFF",
+      "title": "Create the Car tariff",
+      "source": "Screenshot 2026-12-04 164309.png",
+      "width": 1886,
+      "height": 860,
+      "sha256": "d94d172484f967456f590a5dcfee161e2cb03c2297f844d7f0136f33564105da"
+    },
+    {
+      "figure": 41,
+      "page": 44,
+      "chapter": "7. OWNER | EFFECTIVE CAR TARIFF",
+      "title": "Confirm the tariff is active",
+      "source": "Screenshot 2026-12-04 164327.png",
+      "width": 1892,
+      "height": 862,
+      "sha256": "e19cfd174a1314d7e4cc5bc45ce8c0066ff3be65c274b5de4582c5d3141a65ea"
+    },
+    {
+      "figure": 42,
+      "page": 45,
+      "chapter": "8. OWNER AND OPERATOR | STAFF ACCESS",
+      "title": "Open Operator Management",
+      "source": "Screenshot 2026-12-04 163127.png",
+      "width": 1902,
+      "height": 552,
+      "sha256": "fe815d01df9b7a0a4841c3ac90b4366b8d9229d1c9ee93c128ff5b6d82a9877c"
+    },
+    {
+      "figure": 43,
+      "page": 46,
+      "chapter": "8. OWNER AND OPERATOR | STAFF ACCESS",
+      "title": "Invite an Operator to the site",
+      "source": "Screenshot 2026-12-04 163147.png",
+      "width": 1892,
+      "height": 853,
+      "sha256": "6174157b47113447d5fd68150c7a841dd15acdf1bc9923b7588ca5d3f54826f1"
+    },
+    {
+      "figure": 44,
+      "page": 47,
+      "chapter": "8. OWNER AND OPERATOR | STAFF ACCESS",
+      "title": "Check invitation and assignment status",
+      "source": "Screenshot 2026-12-04 163246.png",
+      "width": 1906,
+      "height": 861,
+      "sha256": "c1bdc5a5fbb0b9b7adccc58e1660c1daeada4147b12fe2193281c9ba7e51c5e9"
+    },
+    {
+      "figure": 45,
+      "page": 48,
+      "chapter": "8. OWNER AND OPERATOR | STAFF ACCESS",
+      "title": "Confirm Operator sign-in",
+      "source": "Screenshot 2026-12-04 163449.png",
+      "width": 1910,
+      "height": 897,
+      "sha256": "af9cc0e1ffdd83c7b1aca049da8c89bc1c52a7253db4d02455f159a3309ae17e"
+    },
+    {
+      "figure": 46,
+      "page": 49,
+      "chapter": "9. OWNER | PUBLISH THE SITE",
+      "title": "Resolve an entrance position warning",
+      "source": "Screenshot 2026-12-04 163521.png",
+      "width": 557,
+      "height": 432,
+      "sha256": "e2db92d489f9575d93b8fa35fb8049839493f4ced60b27e0351bf0e6c9f091ee"
+    },
+    {
+      "figure": 47,
+      "page": 50,
+      "chapter": "9. OWNER | PUBLISH THE SITE",
+      "title": "Publish the site to the public map",
+      "source": "Screenshot 2026-12-04 163641.png",
+      "width": 1916,
+      "height": 860,
+      "sha256": "1d3068d194a789fca57cccd41272a8aabe5ed27bd2b83d4dbb52bfc645f65e97"
+    },
+    {
+      "figure": 48,
+      "page": 51,
+      "chapter": "10. DRIVER | DISCOVERY AND SLOT SELECTION",
+      "title": "Set parking search filters",
+      "source": "Screenshot 2026-12-04 163724.png",
+      "width": 1892,
+      "height": 897,
+      "sha256": "48b50b1b5809568bfd048ba6e7ca9e99f66eed12f66823258c8f938aaa7a10c0"
+    },
+    {
+      "figure": 49,
+      "page": 52,
+      "chapter": "10. DRIVER | DISCOVERY AND SLOT SELECTION",
+      "title": "Find Vincom Grand Park",
+      "source": "Screenshot 2026-12-04 163734.png",
+      "width": 1915,
+      "height": 901,
+      "sha256": "9e6f1bd6756a9d2d4627defec776b3217794a5e34c0b16db3f72f7bb3d88fcdb"
+    },
+    {
+      "figure": 50,
+      "page": 53,
+      "chapter": "10. DRIVER | DISCOVERY AND SLOT SELECTION",
+      "title": "Open the site details and start booking",
+      "source": "Screenshot 2026-12-04 163745.png",
+      "width": 1903,
+      "height": 900,
+      "sha256": "e31fcc9a0d55d364f5e1f1f9562b00e5af515b5c25adb33bde41ee855e7dbb30"
+    },
+    {
+      "figure": 51,
+      "page": 54,
+      "chapter": "10. DRIVER | DISCOVERY AND SLOT SELECTION",
+      "title": "Inspect the 3D parking layout",
+      "source": "Screenshot 2026-12-04 163755.png",
+      "width": 1912,
+      "height": 902,
+      "sha256": "1cf836601d8e1f6342dc83ef5dc62b44ae02ac797c0ea37a62154f25c144a036"
+    },
+    {
+      "figure": 52,
+      "page": 55,
+      "chapter": "10. DRIVER | DISCOVERY AND SLOT SELECTION",
+      "title": "Continue with Slot 026",
+      "source": "Screenshot 2026-12-04 163953.png",
+      "width": 1910,
+      "height": 912,
+      "sha256": "9b91d4c949b9d98e103d40b1080901ed3c61cee8db1a52f0b119ad06a384e07e"
+    },
+    {
+      "figure": 53,
+      "page": 56,
+      "chapter": "11. DRIVER | CHECKOUT AND PAYMENT QR",
+      "title": "Choose parking time and vehicle",
+      "source": "Screenshot 2026-12-04 164416.png",
+      "width": 1860,
+      "height": 887,
+      "sha256": "86d80c2e83059dfce10e84080977452dd47dba7974d1bb13bedf64307e82a163"
+    },
+    {
+      "figure": 54,
+      "page": 57,
+      "chapter": "11. DRIVER | CHECKOUT AND PAYMENT QR",
+      "title": "Review the estimated price and policies",
+      "source": "Screenshot 2026-12-04 165416.png",
+      "width": 1912,
+      "height": 898,
+      "sha256": "701f829f96c4c08d3e8bfddc074d9102b99494830dd5b32b3288dcae66b223f9"
+    },
+    {
+      "figure": 55,
+      "page": 58,
+      "chapter": "11. DRIVER | CHECKOUT AND PAYMENT QR",
+      "title": "Accept the price and reservation terms",
+      "source": "Screenshot 2026-12-04 165427.png",
+      "width": 1900,
+      "height": 880,
+      "sha256": "a522c1dc6ff7ebb7e2572ea344443524e55eb2218084b6e2f6ec5658675da6ae"
+    },
+    {
+      "figure": 56,
+      "page": 59,
+      "chapter": "11. DRIVER | CHECKOUT AND PAYMENT QR",
+      "title": "View the pending payOS VietQR payment",
+      "source": "Screenshot 2026-12-04 165445.png",
+      "width": 1917,
+      "height": 903,
+      "sha256": "84bf6cbe422f6547e0fbff8e1930b3ccded55984fd6af72d99f608848a448aca"
+    }
+  ]
+}
